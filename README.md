@@ -129,8 +129,8 @@ EasyFramework/
 ```json
 {
   "dependencies": {
-    "cn.efefef.core": "https://gitee.com/AlvinCN/EFramework.git?path=EF_Unity/Packages/cn.efefef.core",
-    "cn.efefef.ui": "https://gitee.com/AlvinCN/EFramework.git?path=EF_Unity/Packages/cn.efefef.ui"
+    "cn.efefef.core": "https://gitee.com/AlvinCN/EFramework.git?path=Packages/cn.efefef.core",
+    "cn.efefef.ui": "https://gitee.com/AlvinCN/EFramework.git?path=Packages/cn.efefef.ui"
   }
 }
 ```
@@ -140,8 +140,8 @@ EasyFramework/
 ```json
 {
   "dependencies": {
-    "cn.efefef.core": "https://github.com/HiWenHao/EFramework.git?path=EF_Unity/Packages/cn.efefef.core&ref=cn.efefef.core-v0.1.0",
-    "cn.efefef.ui": "https://github.com/HiWenHao/EFramework.git?path=EF_Unity/Packages/cn.efefef.ui&ref=cn.efefef.ui-v0.0.1"
+    "cn.efefef.core": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.core&ref=cn.efefef.core-v0.1.0",
+    "cn.efefef.ui": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.ui&ref=cn.efefef.ui-v0.0.1"
   }
 }
 ```
@@ -160,7 +160,7 @@ git clone https://github.com/HiWenHao/EFramework.git
 ```json
 {
   "dependencies": {
-    "cn.efefef.core": "file:../../EFramework/EF_Unity/Packages/cn.efefef.core"
+    "cn.efefef.core": "file:../../EFramework/Packages/cn.efefef.core"
   }
 }
 ```
