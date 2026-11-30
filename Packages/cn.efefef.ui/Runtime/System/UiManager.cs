@@ -87,38 +87,5 @@ namespace EasyFramework.Ui
         /// </summary>
         [SerializeField, HeaderPro("UI视窗开关动画", "UI view switching animation")]
         private UiAnimationConfig animationConfig;
-
-        /// <summary>
-        /// 单个父面板下的子面板集合：同时维护保序列表与按类型索引
-        /// <para>Child views under one parent: keeps an ordered list and a by-type index.</para>
-        /// </summary>
-        private sealed class ChildViewCollection
-        {
-            // 全部子面板（按添加顺序）
-            public readonly List<IUiView> All = new List<IUiView>();
-            // 按类型分组索引
-            public readonly Dictionary<Type, List<IUiView>> ByType = new Dictionary<Type, List<IUiView>>();
-
-            // 添加一个子面板
-            public void Add(IUiView child)
-            {
-                All.Add(child);
-                Type type = child.GetType();
-                if (!ByType.TryGetValue(type, out var list))
-                    ByType[type] = list = new List<IUiView>();
-                list.Add(child);
-            }
-
-            // 移除一个子面板
-            public void Remove(IUiView child)
-            {
-                All.Remove(child);
-                Type type = child.GetType();
-                if (!ByType.TryGetValue(type, out var list)) return;
-                list.Remove(child);
-                if (list.Count == 0)
-                    ByType.Remove(type);
-            }
-        }
     }
 }

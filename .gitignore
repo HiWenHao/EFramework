@@ -13,7 +13,7 @@ yoo/
 Assets/StreamingAssets/
 Assets/StreamingAssets.meta
 .idea
-EF_Unity.sln.DotSettings.user
 Assets/HybridCLRData
 Assets/HybridCLRData.meta
 ProjectSettings/EFPackageCache.json
+*.user
