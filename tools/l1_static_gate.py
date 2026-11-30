@@ -17,7 +17,7 @@ import os
 import re
 import sys
 
-PKG_REL_PATH = os.path.join("EF_Unity", "Packages")
+PKG_REL_PATH = os.path.join("Packages")
 PKG_PREFIX = "cn.efefef."
 CORE_PKG = "cn.efefef.core"
 SKIP_DIRS = {"DotNet~", "obj", "Library", "Temp", ".git"}

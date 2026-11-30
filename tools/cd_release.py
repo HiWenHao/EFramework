@@ -24,7 +24,10 @@ import re
 import subprocess
 import sys
 
-PKG_REL = os.path.join("EF_Unity", "Packages")
+PKG_REL = os.path.join("Packages")
+# Historical release tags were created before the EF_Unity shell was removed;
+# their package.json lives at EF_Unity/Packages/... . Keep it for old refs only.
+LEGACY_PKG_REL = os.path.join("EF_Unity", "Packages")
 PKG_PREFIX = "cn.efefef."
 
 
@@ -49,23 +52,28 @@ def package_dirs(root):
 
 
 def read_version(root, name, ref=None):
-    # git paths must always use forward slashes, even on Windows
-    path = "%s/%s/package.json" % (PKG_REL.replace(os.sep, "/"), name)
-    if ref:
+    # git paths must always use forward slashes, even on Windows.
+    # Current layout first; fall back to the pre-migration path for old tags.
+    for pkg_rel in (PKG_REL, LEGACY_PKG_REL):
+        path = "%s/%s/package.json" % (pkg_rel.replace(os.sep, "/"), name)
+        if ref:
+            try:
+                txt = git("show", "%s:%s" % (ref, path))
+            except RuntimeError:
+                continue
+        else:
+            full = os.path.join(root, path)
+            if not os.path.isfile(full):
+                continue
+            with open(full, "r", encoding="utf-8-sig") as f:
+                txt = f.read()
         try:
-            txt = git("show", "%s:%s" % (ref, path))
-        except RuntimeError:
-            return None
-    else:
-        full = os.path.join(root, path)
-        if not os.path.isfile(full):
-            return None
-        with open(full, "r", encoding="utf-8-sig") as f:
-            txt = f.read()
-    try:
-        return json.loads(txt).get("version")
-    except Exception:
-        return None
+            version = json.loads(txt).get("version")
+            if version:
+                return version
+        except Exception:
+            continue
+    return None
 
 
 def latest_tag(root, name):
@@ -109,9 +117,10 @@ def commits_since(root, name, since_ref):
     tag whose mapped package equals `name`. Untagged commits and cross-cutting
     maintenance commits ([ Build ], 【大更新】, etc.) are excluded entirely.
     """
-    path = "%s/%s" % (PKG_REL.replace(os.sep, "/"), name)
+    paths = ["%s/%s" % (rel.replace(os.sep, "/"), name)
+             for rel in (PKG_REL, LEGACY_PKG_REL)]
     rng = "%s..HEAD" % since_ref if since_ref else "HEAD"
-    out = git("log", "--no-merges", "--pretty=format:%s", rng, "--", path, check=False)
+    out = git("log", "--no-merges", "--pretty=format:%s", rng, "--", *paths, check=False)
 
     result = []
     seen = set()
