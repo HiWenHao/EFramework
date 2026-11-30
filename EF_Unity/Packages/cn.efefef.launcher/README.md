@@ -2,6 +2,33 @@
 
 Unity 热更的 **AOT 启动内核**（当前形态：**Core 留 AOT**）。负责：YooAsset 初始化 → 版本检查 → 下载 → 补 AOT 元数据 → 加载热更程序集 → 调热更入口。
 
+## 包信息
+
+| 项 | 值 |
+|---|---|
+| 包名 / 显示名 | `cn.efefef.launcher` / EF.Launcher |
+| 版本 / Unity | 0.1.0 / 2022.3.10f1+ |
+| 依赖 | `cn.efefef.core`、YooAsset 2.3.19、HybridCLR 8.11.0、UniTask 2.5.10 |
+| 程序集 | `EF.Launcher`（Runtime，AOT）、`EF.Launcher.Editor`（Editor）、`EF.LauncherSample`（Samples~） |
+| 命名空间 | `EasyFramework.Launcher`；Editor 侧 `EasyFramework.Launcher.Editor` |
+| 核心类型 | `Launcher` / `LauncherConfig` / `ILauncherView` / `ILauncherHook` / `LauncherState` / `LauncherErrorCode` |
+
+## 核心能力
+
+- 按固定顺序完成 YooAsset 初始化、版本检查、下载、AOT 元数据补充、热更程序集加载与入口调用。
+- 全流程基于 `async UniTask`，取消令牌来自 `GetCancellationTokenOnDestroy()`，销毁即静默取消。
+- `ILauncherView` 只接收状态 / 进度 / 错误码，界面文案由实现方解析；内置 AOT 边界校验与热更列表同步工具。
+
+## 快速开始
+
+1. 场景空物体挂 `Launcher`（菜单 `EF/Launcher`），创建 `LauncherConfig`（`Assets/Create/EF/Launcher Config`）并拖入。
+2. 同一物体挂一个 `ILauncherView` 实现，参考 `Samples~/BootScene`。
+3. 立即 `Configure(config)`；启动开始后不再接受配置注入。
+4. 填 `PlayMode`（编辑器 `EditorSimulateMode`，出包 `HostPlayMode`）、`PackageName`、`AotMetadataDlls`、拓扑序 `HotfixDlls`、`EntryType` / `EntryMethod`。
+5. CDN 地址只在 `ProjectConfig.ResourcesArea` 配置；确认 `EF.Launcher` 不在 HybridCLR 热更列表。
+
+完整说明见下文「三、接入步骤」与「四、界面为什么必须自己写」。
+
 ---
 
 ## 一、形态与铁律（违反必炸）
@@ -251,6 +278,53 @@ Unity -batchmode -quit -projectPath <proj> \
   它早于 Launcher 的 `Assembly.Load`。若 `EFC` 在初始化阶段按依赖链创建热更层单例，此时类型还没加载。
   需把「容器初始化」与「单例解析」拆成两段，后者延后到热更入口。
 - 本包只管「把热更层拉起来」，不管分包下载、资源热更策略——那些属于热更层的 `EF.Patch`。
+
+## 边界与注意
+
+- `EF.Launcher` 属于 AOT 启动内核，Runtime 只允许引用 `EF.Core` 与第三方 AOT 程序集；违反会被 `LauncherBoundaryValidator` 在重编译与打包时拦下。
+- 启动界面只能用 AOT 侧的 UGUI / TextMeshPro，`EF.UI` 在热更层，启动时不可用。
+- 更多已知边界（资源地址真源、重试默认值、日志开关、`EFC` 时序等）见下文「七、已知边界」。
+
+## API 速查
+
+| 成员 | 作用 |
+|---|---|
+| `Launcher.Run()` | 启动流水线（场景挂载后由内部调用） |
+| `Launcher.Configure(LauncherConfig config)` | 注入配置；流程开始后不再接受 |
+| `Launcher.Retry()` | 失败后重试，带次数上限与退避 |
+| `ILauncherView.OnStateChanged(LauncherState)` | 状态回调，文案由实现方解析 |
+| `ILauncherView.OnProgress(long currentCount, long totalCount, long currentBytes, long totalBytes)` | 下载进度（无下载时 totalCount=0） |
+| `ILauncherView.OnError(LauncherErrorCode code, Action retry)` | 失败回调，retry 可为空 |
+| `ILauncherHook.OnBoot(Action onComplete)` | YooAsset 初始化前的插入点；**必须调用 onComplete** |
+| `ILauncherEnterConfirm` | 进入热更前的确认插入点 |
+| `LauncherState` / `LauncherErrorCode` | 状态与错误码枚举，每个值带中英双语注释 |
+| `LauncherConfig.PlayMode` / `PackageName` / `TimeoutSeconds` / `DownloadingMaxNumber` / `FailedTryAgain` | 资源包与下载参数 |
+| `LauncherConfig.MaxRetryCount` / `RetryDelaySeconds` / `AutoRetryOnFailure` | 重试参数；0 走内置默认（3 次 / 2 秒） |
+| `LauncherConfig.AotMetadataDlls` / `HotfixDlls` / `EntryType` / `EntryMethod` | 元数据、热更程序集（拓扑序）与入口 |
+| `LauncherBoundaryValidator.ValidateFromCommandLine()` | CI 校验 AOT 边界，退出码 1 表示被破坏 |
+| `LauncherHotUpdateListTool` / `LauncherHotfixEntryBinder` | 热更列表添加 / 移除与条目同步 |
+
+## 目录结构
+
+```
+cn.efefef.launcher/
+├── Runtime/Launcher.cs / LauncherConfig.cs / LauncherTypes.cs
+├── Runtime/ILauncherView.cs / ILauncherHook.cs / ILauncherEnterConfirm.cs
+├── Editor/LauncherBoundaryValidator.cs      # AOT 边界门禁
+├── Editor/LauncherHotUpdateListTool.cs      # 菜单入口
+├── Editor/LauncherHotfixEntryBinder.cs      # 补条目 / 绑 Location / 拓扑排序
+├── Editor Resources/Description/Editorlanguages.json
+└── Samples~/BootScene                       # UGUI 启动界面示例
+```
+
+## 资料来源
+
+- `package.json`：版本、依赖、samples
+- `Runtime/Launcher.cs:179,192,209`：`Run` / `Configure` / `Retry`
+- `Runtime/ILauncherView.cs:27,33,41`：界面回调契约
+- `Runtime/ILauncherHook.cs:27`：`OnBoot` 与 onComplete 约束
+- `Runtime/LauncherConfig.cs:23,42,49,52,55,58,61,69,72,75,83,94,97`：配置字段
+- `Editor/LauncherBoundaryValidator.cs:39`：边界校验入口
 
 ## 安装
 
