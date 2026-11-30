@@ -30,6 +30,7 @@
 - [推荐仓库](#-推荐仓库)
 - [贡献指南](#-贡献指南)
 - [联系方式](#-联系方式)
+- [使用声明](#-使用声明)
 - [许可证](#-许可证)
 
 ---
@@ -215,6 +216,14 @@ EFramework/
 
 - **QQ 群**：[点击加入【EF】](https://jq.qq.com/?_wv=1027&k=4GvMJd6w)
 - **GitHub Issues**：[问题反馈](https://github.com/HiWenHao/EFramework/issues)
+
+---
+
+## 🏷️ 使用声明
+
+EasyFramework 采用 MIT 许可证，分发时请保留 `LICENSE.md` 中的版权声明。
+
+若你的产品使用了本框架，欢迎在致谢页或文档中标注 `Powered by EasyFramework`，也欢迎通过 [GitHub Issues](https://github.com/HiWenHao/EFramework/issues) 或 [QQ 群](https://jq.qq.com/?_wv=1027&k=4GvMJd6w) 告知我们。**这是倡议，不是 MIT 许可证的附加条件**，不影响 MIT 授予的任何权利。详见 [NOTICE.md](NOTICE.md)。
 
 ---
 
