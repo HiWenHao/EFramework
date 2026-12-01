@@ -11,6 +11,8 @@
  */
 
 using System;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 
@@ -19,6 +21,35 @@ namespace EasyFramework.Ui
     public partial class UiManager
     {
         #region Animation - 动画相关
+
+        // 每个视图的当前动画取消源：弱键表避免视图销毁后残留引用。
+        // 关闭视图时取消入场动画，避免开/关两个 UniTask 并发写同一 RectTransform。
+        private static readonly ConditionalWeakTable<IUiView, CancellationTokenSource> ViewAnimationCts = new();
+
+        private static CancellationTokenSource BeginViewAnimation(IUiView uiView)
+        {
+            // 同一视图的新动画开始时，先取消未完成的旧动画
+            if (ViewAnimationCts.TryGetValue(uiView, out var old))
+            {
+                old.Cancel();
+                old.Dispose();
+                ViewAnimationCts.Remove(uiView);
+            }
+
+            var cts = new CancellationTokenSource();
+            ViewAnimationCts.Add(uiView, cts);
+            return cts;
+        }
+
+        private static void EndViewAnimation(IUiView uiView, CancellationTokenSource cts)
+        {
+            // 只清理自己那一份：若期间已被新动画替换，不能误 dispose 新 CTS
+            if (ViewAnimationCts.TryGetValue(uiView, out var current) && ReferenceEquals(current, cts))
+            {
+                ViewAnimationCts.Remove(uiView);
+                current.Dispose();
+            }
+        }
 
         /// <summary>
         /// 依据父节点计算滑入起始偏移量
@@ -43,7 +74,7 @@ namespace EasyFramework.Ui
         /// 播放入场动画（从起始位置/缩放 → 归位）
         /// </summary>
         private static async UniTask AnimateOpen(RectTransform rect, UiViewAnimationType type, float duration,
-            AnimationCurve curve)
+            AnimationCurve curve, CancellationToken token)
         {
             if (duration <= 0f) return;
 
@@ -55,7 +86,8 @@ namespace EasyFramework.Ui
 
             while (elapsed < duration)
             {
-                if (rect == null) return;
+                // 取消时静默退出：关闭动画已接管该 RectTransform，旧动画不能再写终值
+                if (rect == null || token.IsCancellationRequested) return;
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float curveValue = curve?.Evaluate(t) ?? t;
@@ -68,6 +100,7 @@ namespace EasyFramework.Ui
                 await UniTask.Yield(PlayerLoopTiming.Update);
             }
 
+            if (token.IsCancellationRequested) return;
             if (type == UiViewAnimationType.Scale)
                 rect.localScale = Vector3.one;
             else
@@ -78,7 +111,7 @@ namespace EasyFramework.Ui
         /// 播放退场动画（从归位 → 滑出/缩小）
         /// </summary>
         private static async UniTask AnimateClose(RectTransform rect, UiViewAnimationType type, float duration,
-            AnimationCurve curve)
+            AnimationCurve curve, CancellationToken token)
         {
             if (duration <= 0f) return;
 
@@ -101,7 +134,7 @@ namespace EasyFramework.Ui
 
             while (elapsed < duration)
             {
-                if (rect == null) return;
+                if (rect == null || token.IsCancellationRequested) return;
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
                 float curveValue = curve?.Evaluate(t) ?? t;
@@ -123,29 +156,41 @@ namespace EasyFramework.Ui
         private async UniTask ViewEnableWithAnim(IUiView uiView, Action beforeAnim = null, bool isChild = false)
         {
             var type = uiView.Binding.ViewAnimationType;
-            if (type == UiViewAnimationType.None || animationConfig is null)
+            // 无论是否播放动画，都要先取消该视图在飞的动画（可能来自上一次 Open/Close）
+            var cts = BeginViewAnimation(uiView);
+            // 先缓存 token：beforeAnim 回调可能重入关闭同一视图，触发 BeginViewAnimation
+            // 取消并 Dispose 当前 cts；回调之后再访问 cts.Token 会抛 ObjectDisposedException。
+            var token = cts.Token;
+            try
             {
-                ViewEnable(uiView, isChild);
-                beforeAnim?.Invoke();
-                return;
-            }
+                if (type == UiViewAnimationType.None || animationConfig is null)
+                {
+                    ViewEnable(uiView, isChild);
+                    beforeAnim?.Invoke();
+                    return;
+                }
 
-            animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out var duration, out var curve);
-            if (duration > 0f)
-            {
-                if (type == UiViewAnimationType.Scale)
-                    uiView.View.localScale = Vector3.zero;
+                animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out var duration, out var curve);
+                if (duration > 0f)
+                {
+                    if (type == UiViewAnimationType.Scale)
+                        uiView.View.localScale = Vector3.zero;
+                    else
+                        uiView.View.anchoredPosition = GetSlideOffset(type, uiView.View);
+
+                    ViewEnable(uiView, isChild);
+                    beforeAnim?.Invoke();
+                    await AnimateOpen(uiView.View, type, duration, curve, token);
+                }
                 else
-                    uiView.View.anchoredPosition = GetSlideOffset(type, uiView.View);
-
-                ViewEnable(uiView, isChild);
-                beforeAnim?.Invoke();
-                await AnimateOpen(uiView.View, type, duration, curve);
+                {
+                    ViewEnable(uiView, isChild);
+                    beforeAnim?.Invoke();
+                }
             }
-            else
+            finally
             {
-                ViewEnable(uiView, isChild);
-                beforeAnim?.Invoke();
+                EndViewAnimation(uiView, cts);
             }
         }
 
@@ -155,17 +200,26 @@ namespace EasyFramework.Ui
         private async UniTask ViewCloseWithAnim(IUiView uiView, bool immediateDestroy, bool onlyDisable)
         {
             var type = uiView.Binding.ViewAnimationType;
-            if (type == UiViewAnimationType.None || !uiView.Binding.CloseViewReverseAnimation ||
-                animationConfig is null)
+            // 关闭时先取消入场动画，避免两个任务并发写 RectTransform
+            var cts = BeginViewAnimation(uiView);
+            try
             {
-                ViewClose(uiView, immediateDestroy, onlyDisable);
-                return;
-            }
+                if (type == UiViewAnimationType.None || !uiView.Binding.CloseViewReverseAnimation ||
+                    animationConfig is null)
+                {
+                    ViewClose(uiView, immediateDestroy, onlyDisable);
+                    return;
+                }
 
-            animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out float duration, out AnimationCurve curve);
-            if (uiView.View is not null && uiView.View.gameObject.activeSelf && duration > 0f)
-                await AnimateClose(uiView.View, type, duration, curve);
-            ViewClose(uiView, immediateDestroy, onlyDisable);
+                animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out float duration, out AnimationCurve curve);
+                if (uiView.View is not null && uiView.View.gameObject.activeSelf && duration > 0f)
+                    await AnimateClose(uiView.View, type, duration, curve, cts.Token);
+                ViewClose(uiView, immediateDestroy, onlyDisable);
+            }
+            finally
+            {
+                EndViewAnimation(uiView, cts);
+            }
         }
 
         #endregion

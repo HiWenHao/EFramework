@@ -416,7 +416,8 @@ namespace EasyFramework.Ui
         /// </summary>
         public void SetTotalCount(int count)
         {
-            ClearAll();
+            // Initialize 内部已调用 ClearAll，此处无需重复清理：
+            // 双重 ClearAll 会触发两次回调、反复销毁对象池。
             Initialize(count);
         }
 
@@ -426,7 +427,7 @@ namespace EasyFramework.Ui
         /// </summary>
         public void PrependData(int count)
         {
-            if (count <= 0) return;
+            if (count <= 0 || _contentRect == null) return;
 
             float originalScroll = GetContentScrollOffset();
 
@@ -460,6 +461,9 @@ namespace EasyFramework.Ui
         /// </summary>
         public void AppendData(int count)
         {
+            // 未 Initialize 时 _content 尚未创建，直接访问会 NRE
+            if (!IsInitialized || _contentRect == null || count <= 0) return;
+
             for (int i = 0; i < count; i++)
             {
                 _itemSizes.Add(GetItemSize(_itemSizes.Count));
@@ -639,6 +643,7 @@ namespace EasyFramework.Ui
         /// </summary>
         public void InsertAt(int index)
         {
+            if (!IsInitialized || _contentRect == null) return;
             if (index < 0 || index > _itemSizes.Count) return;
             CancelLayoutAnimationForStructuralChange();
             float insertedSize = GetItemSize(index);
@@ -654,6 +659,7 @@ namespace EasyFramework.Ui
         /// </summary>
         public void InsertRange(int index, int count)
         {
+            if (!IsInitialized || _contentRect == null) return;
             if (index < 0 || index > _itemSizes.Count || count <= 0) return;
             CancelLayoutAnimationForStructuralChange();
             float insertedTotal = 0f;

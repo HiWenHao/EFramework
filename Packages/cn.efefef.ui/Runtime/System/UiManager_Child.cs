@@ -340,12 +340,22 @@ namespace EasyFramework.Ui
             if (child == null || child.Binding == null)
                 return;
             var type = child.Binding.ViewAnimationType;
-            if (type != UiViewAnimationType.None && child.Binding.CloseViewReverseAnimation &&
-                animationConfig is not null && child.View is not null && child.View.gameObject.activeSelf)
+            // 与主视图路径一致：关闭前取消在飞动画，并纳入 per-view CTS 生命周期，
+            // 避免签名变更后遗漏 token 参数导致编译失败。
+            var cts = BeginViewAnimation(child);
+            try
             {
-                animationConfig.GetDurationAndCurve(child.Binding.ViewType, out float duration, out var curve);
-                if (duration > 0f)
-                    await AnimateClose(child.View, type, duration, curve);
+                if (type != UiViewAnimationType.None && child.Binding.CloseViewReverseAnimation &&
+                    animationConfig is not null && child.View is not null && child.View.gameObject.activeSelf)
+                {
+                    animationConfig.GetDurationAndCurve(child.Binding.ViewType, out float duration, out var curve);
+                    if (duration > 0f)
+                        await AnimateClose(child.View, type, duration, curve, cts.Token);
+                }
+            }
+            finally
+            {
+                EndViewAnimation(child, cts);
             }
             CloseChildView(child);
         }

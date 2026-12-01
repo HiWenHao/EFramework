@@ -12,6 +12,7 @@
 
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace EasyFramework.Ui
 {
@@ -120,6 +121,16 @@ namespace EasyFramework.Ui
             if (InViewList<T>(out uiView, UIViewType.Cache))
             {
                 _viewStackDic[UIViewType.Cache].Remove(uiView);
+
+                // Cache 复用前必须复位 Transform：关闭动画可能把 anchoredPosition/localScale
+                // 留在滑出位置或缩小态，复用后若不复位会导致界面不可见或错位。
+                // 复位早于 ViewEnableWithAnim 设置动画起始偏移，不会被覆盖。
+                if (uiView.View != null)
+                {
+                    uiView.View.anchoredPosition = Vector2.zero;
+                    uiView.View.localScale = Vector3.one;
+                }
+
                 return true;
             }
 

@@ -86,8 +86,9 @@ namespace EasyFramework.Ui
                 rect.gameObject.AddComponent<CanvasGroup>();
                 cv.overrideSorting = true;
                 cv.sortingOrder = i * 1000;
-                if (i != typeCount - 1)
-                    rect.gameObject.AddComponent<GraphicRaycaster>();
+                // 所有非 Cache 层都要射线检测：Cache(i==0) 已在上面 continue。
+                // 原条件 i != typeCount-1 排除了 Popup（枚举最后一项），导致弹窗内按钮不可点击。
+                rect.gameObject.AddComponent<GraphicRaycaster>();
             }
 
             GameObject eventSystem = UnityEngine.EventSystems.EventSystem.current?.gameObject;

@@ -790,8 +790,11 @@ namespace EasyFramework.Ui
                 yield return null;
             }
 
-            // 动画结束后规范化位置（循环模式取模），同时刷新可见项
-            SetScrollPosition(targetPos);
+            // 动画最后一帧(t=1)已用 Raw 写入 targetPos。循环模式下取模会把
+            // GetNearestLoopPosition 算出的超界目标拉回 0~contentSize，造成闪跳，故跳过；
+            // 非循环模式下 Center/Bottom 对齐可能产生负位置，仍须钳制回有效范围。
+            if (!_enableLoop)
+                SetScrollPosition(targetPos);
             UpdateVisibleItems();
 
             SelectedIndex = targetIndex;
@@ -815,8 +818,9 @@ namespace EasyFramework.Ui
                 yield return null;
             }
 
-            // 动画结束后规范化位置
-            SetScrollPosition(targetPos);
+            // 同上：循环模式不取模重设（避免闪跳），非循环模式仍钳制到有效范围
+            if (!_enableLoop)
+                SetScrollPosition(targetPos);
             UpdateVisibleItems();
 
             SelectedIndex = targetIndex;
