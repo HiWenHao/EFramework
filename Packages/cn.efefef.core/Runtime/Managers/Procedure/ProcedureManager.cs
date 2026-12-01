@@ -191,6 +191,18 @@ namespace EasyFramework
                 Error($"Switch to {typeof(T).Name} failed: procedure not registered or depth/chains limit exceeded. Stack is now empty.");
         }
 
+        /// <summary>
+        /// 暂停流程轮询（不影响直接调用流程生命周期方法）
+        /// <para>Pause procedure polling without affecting direct lifecycle calls</para>
+        /// </summary>
+        public void Pause() => IsPaused = true;
+
+        /// <summary>
+        /// 恢复流程轮询
+        /// <para>Resume procedure polling</para>
+        /// </summary>
+        public void Resume() => IsPaused = false;
+
         #endregion
 
         #region 内部函数

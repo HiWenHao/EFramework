@@ -20,8 +20,8 @@ namespace EasyFramework
         #region Properties
 
         /// <summary>
-        /// 暂停, 自身不再轮询迭代
-        /// <para>Is paused, and it is not being updated itself.</para>
+        /// 对象池轮询是否已暂停（EFC.Update 会读取此属性跳过轮询）
+        /// <para>Whether pool polling is paused (read by EFC.Update to skip ticking)</para>
         /// </summary>
         bool IsPaused { get; }
 

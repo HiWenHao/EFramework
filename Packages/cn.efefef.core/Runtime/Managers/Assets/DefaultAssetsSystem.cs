@@ -152,6 +152,13 @@ namespace EasyFramework.Managers.Assets
         public async UniTask Release(string packageName, string path)
         {
             await UniTask.CompletedTask;
+            // 与 Load / LoadAsync / ReleaseAll 一致：Destroy 后字典为 null，直接访问会 NRE
+            if (_assetsDictionary == null)
+            {
+                Error($"Release called before initialization or after destroy: {path}");
+                return;
+            }
+
             ReleaseHelper(path);
             _assetsDictionary.Remove(path);
             Log($"Released: {path}");

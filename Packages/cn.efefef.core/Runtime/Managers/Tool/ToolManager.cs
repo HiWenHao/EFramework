@@ -117,7 +117,8 @@ namespace EasyFramework.Managers
         /// <para>音频的字节数据</para></returns>
         public byte[] AudioClipToBytes(AudioClip clip)
         {
-            float[] samples = new float[clip.samples];
+            // GetData 要求长度为 samples * channels，多声道时原实现只取单声道数据量
+            float[] samples = new float[clip.samples * clip.channels];
 
             clip.GetData(samples, 0);
 
@@ -261,12 +262,20 @@ namespace EasyFramework.Managers
             Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
                 "Failed to get valid 8-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
                 headerOffset);
+
+            // 防御损坏文件：头声明的长度不得超过剩余字节数，否则 Assert 在 Release 下是 no-op 会越界
+            if (wavSize <= 0 || headerOffset + wavSize > source.Length)
+                throw new Exception($"Invalid 8-bit wav data size: declared {wavSize}, available {source.Length - headerOffset}.");
+
             float[] data = new float[wavSize];
-            sbyte maxValue = sbyte.MaxValue;
+            // 8 位 PCM 是无符号 0~255，静音点为 128；须先减 128 再归一化到 -1~1。
+            // 原实现用 sbyte.MaxValue 且未减 128，输出 0~2.0 并带直流偏置。
+            const float midPoint = 128f;
+            const float scale = 128f;
             int idx = 0;
             while (idx < wavSize)
             {
-                data[idx] = (float)source[idx] / maxValue;
+                data[idx] = (source[idx + headerOffset] - midPoint) / scale;
                 ++idx;
             }
 
@@ -367,8 +376,9 @@ namespace EasyFramework.Managers
             ushort bitDepth = 16; //BitDepth (audioClip);
             // NB: Only supports 16 bit
             //Debug.AssertFormat (bitDepth == 16, "Only converting 16 bit is currently supported. The audio clip data is {0} bit.", bitDepth);
-            // total file size = 44 bytes for header format and audioClip.samples * factor due to float to Int16 / sbyte conversion
-            int fileSize = audioClip.samples * BlockSize_16Bit + headerSize; // BlockSize (bitDepth)
+            // total file size = 44-byte header + samples * channels * block size
+            // 原实现漏乘 channels，立体声导出的 RIFF 头只声明了实际数据的一半
+            int fileSize = audioClip.samples * audioClip.channels * BlockSize_16Bit + headerSize;
             // chunk descriptor (riff)
             WriteFileHeader(ref stream, fileSize);
             // file header (fmt)
@@ -435,7 +445,8 @@ namespace EasyFramework.Managers
             byte[] bytes = ConvertAudioClipDataToInt16ByteArray(data);
             byte[] id = Encoding.ASCII.GetBytes("data");
             count += WriteBytesToMemoryStream(ref stream, id, "DATA_ID");
-            int subchunk2Size = Convert.ToInt32(audioClip.samples * BlockSize_16Bit); // BlockSize (bitDepth)
+            // data chunk 大小须与上面写入的字节数一致：samples * channels * block size
+            int subchunk2Size = checked(audioClip.samples * audioClip.channels * BlockSize_16Bit);
             count += WriteBytesToMemoryStream(ref stream, BitConverter.GetBytes(subchunk2Size), "SAMPLES");
             // Validate header
             Debug.AssertFormat(count == total, "Unexpected wav data id byte count: {0} == {1}", count, total);
@@ -477,20 +488,19 @@ namespace EasyFramework.Managers
         #endregion
 
         /// <summary>
-        /// Calculates the bit depth of an AudioClip
-        /// <para>计算音频文件的位深度</para>
+        /// 本框架 WAV 导出固定使用 16 位 PCM。
+        /// <para>Returns the 16-bit PCM depth used by this framework's WAV export.</para>
         /// </summary>
-        /// <returns>The bit depth. Should be 8 or 16 or 32 bit.
-        /// <para>位深度, 应该是8位，16位或32位</para></returns>
-        /// <param name="audioClip">Audio clip.<para>音频文件</para></param>
-        public ushort BitDepth(AudioClip audioClip)
-        {
-            ushort bitDepth =
-                Convert.ToUInt16(audioClip.samples * audioClip.channels * audioClip.length / audioClip.frequency);
-            Debug.AssertFormat(bitDepth == 8 || bitDepth == 16 || bitDepth == 32,
-                "Unexpected AudioClip bit depth: {0}. Expected 8 or 16 or 32 bit.", bitDepth);
-            return bitDepth;
-        }
+        /// <returns>固定返回 16<para>Always returns 16</para></returns>
+        /// <param name="audioClip">音频文件（仅保留参数以兼容旧签名）<para>Audio clip (kept for API compatibility)</para></param>
+        /// <remarks>
+        /// Unity 的 AudioClip 内部以 32 位浮点存储采样，不保留导入时的位深度元数据；
+        /// 原实现用 samples*channels*length/frequency 推算位深度，结果与位深度无关且恒断言失败。
+        /// 本方法保留公开签名以兼容调用方，返回实际导出位深 16。
+        /// <para>Unity stores samples as 32-bit floats and exposes no source bit-depth metadata;
+        /// the former formula was meaningless. Kept for API compatibility, returns the actual export depth 16.</para>
+        /// </remarks>
+        public ushort BitDepth(AudioClip audioClip) => 16;
 
         private int BytesPerSample(ushort bitDepth)
         {

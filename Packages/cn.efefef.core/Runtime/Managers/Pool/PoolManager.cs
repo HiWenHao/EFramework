@@ -39,11 +39,11 @@ namespace EasyFramework
         public float CleanupTick { get; set; } = 5;
 
         public bool IsPaused { get; private set; }
-        
+
         private float _gameObjectPoolCleanupTick;
         private Dictionary<Type, object> _objectPools;
         private Dictionary<GameObject, GameObjectPool> _gameObjectPools;
-        private Transform _gameObjectPoolRoot;          // 共享池根节点的容器，惰性创建
+        private Transform _gameObjectPoolRoot; // 共享池根节点的容器，惰性创建
 
         void ISingleton.Init()
         {
@@ -56,19 +56,19 @@ namespace EasyFramework
         {
             if ((_gameObjectPoolCleanupTick += elapse) < CleanupTick)
                 return;
-            
+
             _gameObjectPoolCleanupTick = 0;
             foreach (var pool in _gameObjectPools.Values)
             {
                 pool.CleanupIdleObjects(Time.time);
             }
         }
-        
+
         void ISingleton.Quit()
         {
             ClearAll();
         }
-        
+
         /// <summary>
         /// 强制销毁所有池（无视占用计数与活跃对象），用于退出或硬重置。
         /// <para>Force-dispose all pools regardless of retain count and active objects,
@@ -86,6 +86,7 @@ namespace EasyFramework
             {
                 gameObjectPools.Add(pool);
             }
+
             _gameObjectPools.Clear();
 
             foreach (GameObjectPool pool in gameObjectPools)
@@ -119,7 +120,8 @@ namespace EasyFramework
         /// <param name="max">最大数量</param>
         /// <param name="idleTimeout">空闲超时销毁时间（秒），≤0 不启用
         /// <para>Idle timeout destruction time (seconds), ≤ 0 means not enabled</para></param>
-        public void CreateGameObjectPool(GameObject prefab, Transform parent, int initial, int max, float idleTimeout = -1f)
+        public void CreateGameObjectPool(GameObject prefab, Transform parent, int initial, int max,
+            float idleTimeout = -1f)
         {
             if (prefab == null)
                 return;
@@ -127,7 +129,7 @@ namespace EasyFramework
             if (_gameObjectPools.TryGetValue(prefab, out var existing))
             {
                 if (!existing.IsAlive)
-                    _gameObjectPools.Remove(prefab);        // 已销毁的残条目，走下方重建
+                    _gameObjectPools.Remove(prefab); // 已销毁的残条目，走下方重建
                 else
                 {
                     // 已有消费者建过池：占用计数加一，只补足预创建差额，绝不重建
@@ -200,7 +202,7 @@ namespace EasyFramework
 
             return _gameObjectPools.TryGetValue(prefab, out var pool) && pool.IsAlive;
         }
-        
+
         /// <summary>
         /// 从对应池中获取一个 GameObject 实例
         /// <para>Obtain an instance of GameObject from the corresponding pool</para>
@@ -214,7 +216,7 @@ namespace EasyFramework
         public GameObject Spawn(GameObject prefab, Vector3 pos, Quaternion rot)
         {
             var go = Spawn(prefab);
-            if (go != null) 
+            if (go != null)
                 go.transform.SetPositionAndRotation(pos, rot);
             return go;
         }
@@ -259,7 +261,7 @@ namespace EasyFramework
             foreach (var p in _gameObjectPools.Values)
                 p.DumpLeaks();
         }
-        
+
         #region 异步预热（UniTask）
 
         /// <summary>
@@ -304,6 +306,7 @@ namespace EasyFramework
                 {
                     pool.CreateOneAndPush();
                 }
+
                 created += toCreate;
                 progress?.Report((created, totalCount));
 
@@ -320,7 +323,8 @@ namespace EasyFramework
         /// <param name="perFrame">每帧创建的数量（建议 1~10）</param>
         /// <param name="cancellationToken">取消令牌</param>
         /// <returns>UniTask，等待预热完成</returns>
-        public UniTask WarmupGameObjectPoolAsync(GameObject prefab, int totalCount, int perFrame = 5, CancellationToken cancellationToken = default)
+        public UniTask WarmupGameObjectPoolAsync(GameObject prefab, int totalCount, int perFrame = 5,
+            CancellationToken cancellationToken = default)
         {
             return WarmupGameObjectPoolAsync(prefab, totalCount, perFrame, null, cancellationToken);
         }
@@ -377,7 +381,7 @@ namespace EasyFramework
                 clearable.Clear();
             return _objectPools.Remove(type);
         }
-        
+
         /// <summary>
         /// 获取已注册的 T类型ObjectPool
         /// <para>Obtain the registered ObjectPool type of T </para>
@@ -432,7 +436,19 @@ namespace EasyFramework
         #endregion
 
         #region 公开函数
-        
+
+        /// <summary>
+        /// 暂停对象池的闲置超时轮询（不影响取用/归还对象）
+        /// <para>Pause idle-timeout polling without affecting spawn/despawn</para>
+        /// </summary>
+        public void Pause() => IsPaused = true;
+
+        /// <summary>
+        /// 恢复对象池的闲置超时轮询
+        /// <para>Resume idle-timeout polling</para>
+        /// </summary>
+        public void Resume() => IsPaused = false;
+
         /// <summary>
         /// 设置开启日志输出
         /// <para>Set to enable log output</para>
@@ -449,9 +465,9 @@ namespace EasyFramework
                 pool.OpenDebug = OpenDebug;
             }
         }
-        
+
         #endregion
-        
+
         #region 私有函数
 
         // 池真正销毁时摘除注册表条目：按值反查键，避免 prefab 已被销毁导致键取不到
@@ -492,7 +508,7 @@ namespace EasyFramework
         {
             return _gameObjectPools.TryGetValue(prefab, out pool);
         }
-        
+
         private void Warning(string msg)
         {
             if (OpenDebug)

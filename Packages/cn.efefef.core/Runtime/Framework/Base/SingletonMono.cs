@@ -60,8 +60,11 @@ namespace EasyFramework
                         Destroy(instance.gameObject);
                     }
 
-                    D.Error(EFC.LogTag + "MonoSingleton " + typeof(T).Name + " 创建后未能注册，已返回 null。");
-                    return null;
+                    // 内部错误（创建了对象却没能注册）必须 fail-fast：返回 null 会让调用方在后续解引用时得到一个难以定位的 NRE，而非明确的初始化失败原因。
+                    // 注意：上方的「框架未运行」分支仍返回 null——大量调用方用 Instance?.Xxx或 Instance != null 做防御，
+                    // 改抛异常会破坏 Editor 预览与退出清理路径。
+                    throw new InvalidOperationException(
+                        $"{EFC.LogTag}MonoSingleton {typeof(T).Name} was created but failed to register. Check EFC.Register / dependency init.");
                 }
                 finally
                 {
