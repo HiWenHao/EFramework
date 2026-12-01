@@ -94,7 +94,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             #region Example
 
             EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.ToggleLeft(LC.Combine("Core.ExampleProject"), _assets.ExampleSwitch);
+            // 接收返回值并写回，否则开关无法点击
+            // Write the returned value back, otherwise the toggle cannot be switched
+            _assets.ExampleSwitch = EditorGUILayout.ToggleLeft(LC.Combine("Core.ExampleProject"), _assets.ExampleSwitch);
             if (GUILayout.Button(LC.Combine(_assets.ExampleSwitch ? "Unload" : "Import"), GUILayout.Width(160f)))
             {
                 if (_assets.ExampleSwitch)
@@ -224,16 +226,24 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             GUILayout.Box(GUIContent.none, GUILayout.Width(3.0f), GUILayout.ExpandHeight(true));
             EditorGUILayout.BeginVertical();
 
-            EditorGUILayout.TextArea(info.Des[0], "CN Message");
+            // 描述可能为空集合（配置缺字段），空集合时显示空文本而不是越界
+            // Des may be empty when the config misses fields; show empty text instead of indexing out of range
+            string description = info.Des != null && info.Des.Count > 0 ? info.Des[0] : string.Empty;
+            EditorGUILayout.TextArea(description, "CN Message");
 
             if (isManager)
             {
                 GUILayout.Box(GUIContent.none, GUILayout.Height(2.0f), GUILayout.ExpandWidth(true));
                 ManagerInfo _manager = (ManagerInfo)info;
                 _managersDesPos = EditorGUILayout.BeginScrollView(_managersDesPos, GUILayout.Height(100f));
-                for (int i = 0; i < _manager.Rely.Count; i++)
+                // Rely 可能为 null（配置缺字段），空集合时跳过绘制
+                // Rely may be null when the config misses fields; skip drawing in that case
+                if (_manager.Rely != null)
                 {
-                    EditorGUILayout.LabelField(_manager.Rely[i], GUILayout.Width(150f));
+                    for (int i = 0; i < _manager.Rely.Count; i++)
+                    {
+                        EditorGUILayout.LabelField(_manager.Rely[i], GUILayout.Width(150f));
+                    }
                 }
 
                 EditorGUILayout.EndScrollView();

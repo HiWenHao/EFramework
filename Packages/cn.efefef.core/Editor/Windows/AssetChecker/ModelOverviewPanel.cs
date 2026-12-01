@@ -108,7 +108,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                         string rootFolder = _ruleView.Settings[i].Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.FBX", SearchOption.AllDirectories);
-                        filePaths.AddRange(fileArr);
+                        // Directory.GetFiles 返回绝对路径，AssetDatabase 只接受 Assets/... 相对路径
+                        // Directory.GetFiles returns absolute paths; AssetDatabase only accepts Assets/... paths
+                        for (int k = 0; k < fileArr.Length; k++)
+                            filePaths.Add(ToAssetPath(fileArr[k]));
                         _count += fileArr.Length;
                     }
                     _fileMaps[_ruleView.Settings[i]] = filePaths.ToArray();
@@ -125,7 +128,7 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 for (int i = 0; i < childFiles.Length; i++)
                 {
                     curFileIndex++;
-                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), curFileIndex / _count);
+                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), _count > 0 ? curFileIndex / (float)_count : 0f);
                     ModelInformation mb = ParseModel(childFiles[i]);
                     mb.AssetDesc = msb.AssetDesc;
 
@@ -143,9 +146,14 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             if (index == 0)
                 return;
 
+            // FiltrateIndex 可能与重新生成的 Filtrates 不同步，先钳制再索引
+            // FiltrateIndex may be out of sync with the rebuilt Filtrates; clamp before indexing
+            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
+            if (Filtrates == null || Filtrates.Length == 0) return;
+            int filtrateIndex = Mathf.Clamp(index, 0, Filtrates.Length - 1);
             for (int i = _showModelInfo.Count - 1; i >= 0; i--)
             {
-                if (!Filtrates[index].Equals(_showModelInfo[i].AssetDesc))
+                if (!Filtrates[filtrateIndex].Equals(_showModelInfo[i].AssetDesc))
                     _showModelInfo.RemoveAt(i);
             }
             ListCount = _showModelInfo.Count;
@@ -195,6 +203,21 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         }
 
         /// <summary>
+        /// 将绝对路径转换为 AssetDatabase 可识别的 Assets 相对路径
+        /// <para>Convert an absolute path to an Assets-relative path accepted by AssetDatabase.</para>
+        /// </summary>
+        private static string ToAssetPath(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return fullPath;
+
+            string normalized = fullPath.Replace('\\', '/');
+            string dataPath = Application.dataPath.Replace('\\', '/');
+            if (normalized.StartsWith(dataPath, System.StringComparison.OrdinalIgnoreCase))
+                return "Assets" + normalized[dataPath.Length..];
+            return normalized;
+        }
+
+        /// <summary>
         /// 解析模型数量
         /// </summary>
         private ModelInformation ParseModel(string filePath)
@@ -206,12 +229,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             };
 
             Object resObj = AssetDatabase.LoadAssetAtPath<Object>(filePath);
+            if (resObj == null) return modelInfo;
+
             GameObject go = Object.Instantiate(resObj) as GameObject;
-            if (go == null)
-            {
-                if (resObj != null) Object.DestroyImmediate(resObj);
-                return modelInfo;
-            }
+            if (go == null) return modelInfo;
             SkinnedMeshRenderer skin = go.GetComponentInChildren<SkinnedMeshRenderer>();
             if (skin != null)
                 ReadSkinMeshRender(skin, modelInfo);

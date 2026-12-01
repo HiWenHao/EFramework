@@ -55,7 +55,9 @@ namespace EasyFramework.Edit
             }
 
             bool changed = SelectPathButton(initialDir, out string picked, PathSelectWidth);
-            if (changed && !string.IsNullOrEmpty(picked))
+            if (changed && string.IsNullOrEmpty(picked))
+                changed = false; // 取消选择不算成功
+            if (changed)
             {
                 string dataPath = Application.dataPath.Replace('\\', '/');
                 string normalized = picked.Replace('\\', '/');
@@ -65,6 +67,7 @@ namespace EasyFramework.Edit
                         "[ EditorGuiToolkit ] 选择的文件夹不在 Assets 目录下，已忽略：{0}",
                         "[ EditorGuiToolkit ] Selected folder is outside Assets, ignored: {0}",
                         picked));
+                    changed = false; // 越界路径被忽略，不应报告为已更改
                 }
                 else
                 {
@@ -110,7 +113,27 @@ namespace EasyFramework.Edit
             }
             if (GUILayout.Button(LC.Combine("SelectPath"), GUILayout.Width(PathSelectWidth)))
             {
-                string folder = Path.Combine(Application.dataPath, property.stringValue);
+                // 配置值是 "Assets/..." 资源路径，直接 Combine 会拼出 Assets/Assets 重复段；
+                // 先剥离 Assets 前缀并校验，再决定初始目录。
+                string folder = Application.dataPath;
+                string rel = property.stringValue?.Replace('\\', '/');
+                if (!string.IsNullOrEmpty(rel))
+                {
+                    if (Path.IsPathRooted(rel))
+                    {
+                        folder = rel;
+                    }
+                    else
+                    {
+                        if (rel.StartsWith(AssetsRoot + "/", System.StringComparison.OrdinalIgnoreCase))
+                            rel = rel[(AssetsRoot + "/").Length..];
+                        else if (rel.Equals(AssetsRoot, System.StringComparison.OrdinalIgnoreCase))
+                            rel = string.Empty;
+
+                        if (!string.IsNullOrEmpty(rel))
+                            folder = Path.Combine(Application.dataPath, rel.TrimEnd('/'));
+                    }
+                }
                 if (!Directory.Exists(folder))
                     folder = Application.dataPath;
 
@@ -148,7 +171,9 @@ namespace EasyFramework.Edit
             string initialDir = Path.IsPathRooted(selectPath) ? selectPath : "";
 
             bool changed = SelectPathButton(initialDir, out string picked, showCopy ? PathSelectWidth : MaxWidth);
-            if (changed && !string.IsNullOrEmpty(picked))
+            if (changed && string.IsNullOrEmpty(picked))
+                changed = false; // 取消选择不算成功
+            else if (changed)
             {
                 selectPath = picked.Replace('\\', '/');
             }

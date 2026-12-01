@@ -52,7 +52,10 @@ namespace EasyFramework.Edit.EditorExpand
         #endregion
 
         private static Dictionary<string, System.Type> _decoratedEditorTypes = new Dictionary<string, System.Type>();
-        private static Dictionary<string, MethodInfo> _decoratedMethods = new Dictionary<string, MethodInfo>();
+        // 复合键 (装饰编辑器类型, 方法名)：同名方法在不同编辑器上对应不同 MethodInfo，单用方法名会串台
+        // <para>Composite key (decorated editor type, method name): the same method name may map to
+        // different MethodInfo across editors.</para>
+        private static readonly Dictionary<(System.Type EditorType, string MethodName), MethodInfo> _decoratedMethods = new();
 
         private static Assembly _editorAssembly = Assembly.GetAssembly(typeof(Editor));
 
@@ -127,10 +130,10 @@ namespace EasyFramework.Edit.EditorExpand
 
             Init();
 
-            // Check CustomEditor types.
-            var originalEditedType = GetCustomEditorType(_decoratedEditorType);
+            // Check CustomEditor types. 任一侧降级为 null（字段改名 / 目标无 CustomEditor）时不强行抛异常
+            var originalEditedType = GetInspectedTypeFromCustomEditor(_decoratedEditorType);
 
-            if (originalEditedType != _editedObjectType)
+            if (originalEditedType != null && _editedObjectType != null && originalEditedType != _editedObjectType)
             {
                 throw new System.ArgumentException(
                     string.Format("GunsType {0} does not match the editor {1} type {2}",
@@ -138,24 +141,28 @@ namespace EasyFramework.Edit.EditorExpand
             }
         }
 
-        private System.Type GetCustomEditorType(System.Type type)
+        /// <summary>
+        /// 从类型的 CustomEditor 特性读取被检查目标类型；内部字段改名或特性缺失时返回 null（降级）
+        /// <para>Read the inspected target type from a type's CustomEditor attribute; returns null
+        /// when the internal field is renamed or the attribute is missing (graceful degradation).</para>
+        /// </summary>
+        private static System.Type GetInspectedTypeFromCustomEditor(System.Type editorType)
         {
-            var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-
-            var attributes = type.GetCustomAttributes(typeof(CustomEditor), true) as CustomEditor[];
-            var field = attributes.Select(editor => editor.GetType().GetField("m_InspectedType", flags)).First();
-
-            return field.GetValue(attributes[0]) as System.Type;
+            if (editorType == null)
+                return null;
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var attributes = editorType.GetCustomAttributes(typeof(CustomEditor), true) as CustomEditor[];
+            if (attributes == null || attributes.Length == 0)
+                return null;
+            // m_InspectedType 被 Unity 改名时 FirstOrDefault 返回 null，不再抛 InvalidOperationException
+            var field = attributes.Select(editor => editor.GetType().GetField("m_InspectedType", flags))
+                .FirstOrDefault(f => f != null);
+            return field?.GetValue(attributes[0]) as System.Type;
         }
 
         private void Init()
         {
-            var flags = BindingFlags.NonPublic | BindingFlags.Instance;
-
-            var attributes = this.GetType().GetCustomAttributes(typeof(CustomEditor), true) as CustomEditor[];
-            var field = attributes.Select(editor => editor.GetType().GetField("m_InspectedType", flags)).First();
-
-            _editedObjectType = field.GetValue(attributes[0]) as System.Type;
+            _editedObjectType = GetInspectedTypeFromCustomEditor(this.GetType());
         }
 
         void OnDisable()
@@ -183,27 +190,24 @@ namespace EasyFramework.Edit.EditorExpand
         protected void CallInspectorMethodWithParams(Editor decoratedEditorInstance, string methodName,
             params object[] args)
         {
-            MethodInfo method = null;
+            if (_decoratedEditorType == null)
+            {
+                Debug.LogError(string.Format("Could not resolve decorated editor type for method {0}", methodName));
+                return;
+            }
 
-            // Add MethodInfo to cache
-            if (!_decoratedMethods.ContainsKey(methodName))
+            // Add MethodInfo to cache（按类型 + 方法名复合键，避免多装饰编辑器共享同名方法时取错）
+            var cacheKey = (_decoratedEditorType, methodName);
+            if (!_decoratedMethods.TryGetValue(cacheKey, out MethodInfo method))
             {
                 var flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
 
                 method = _decoratedEditorType.GetMethod(methodName, flags);
 
                 if (method != null)
-                {
-                    _decoratedMethods[methodName] = method;
-                }
+                    _decoratedMethods[cacheKey] = method;
                 else
-                {
                     Debug.LogError(string.Format("Could not find method {0}", methodName));
-                }
-            }
-            else
-            {
-                method = _decoratedMethods[methodName];
             }
 
             if (method != null)

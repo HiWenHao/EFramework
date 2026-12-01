@@ -65,10 +65,18 @@ namespace EasyFramework.Pool.Editor
         private GUIStyle _cardStyle;
         private GUIStyle _sectionHeaderStyle;
 
+        // 静态缓存纹理：MakeTex 每次 new Texture2D 却不释放，反复开关面板会泄漏 GPU 资源
+        // <para>Static cached texture: MakeTex allocated a new Texture2D on every call without releasing it.</para>
+        private static Texture2D _cardBackgroundTexture;
+        // 静态纹理被多个 Inspector 实例共享，须等最后一个实例销毁才释放，
+        // 否则关闭其中一个窗口会让另一个窗口的背景变成坏引用。
+        private static int _cardBackgroundTextureUsers;
+
         protected override string Title => LC.Combine("Core.PoolDataMonitor");
 
         protected override void OnEditorEnable()
         {
+            _cardBackgroundTextureUsers++; // 本实例持有共享纹理，参与生命周期计数
             _objectPoolsField =
                 typeof(PoolManager).GetField("_objectPools", BindingFlags.NonPublic | BindingFlags.Instance);
             _gameObjectPoolsField =
@@ -85,7 +93,7 @@ namespace EasyFramework.Pool.Editor
             {
                 padding = new RectOffset(8, 8, 6, 6),
                 margin = new RectOffset(5, 5, 3, 3),
-                normal = { background = MakeTex(1, 1, new Color(0.25f, 0.25f, 0.25f, 0.4f)) }
+                normal = { background = GetCardBackgroundTexture() }
             };
 
             _objectPoolInfos = new List<ObjectPoolInfo>();
@@ -326,6 +334,27 @@ namespace EasyFramework.Pool.Editor
                 alignment = TextAnchor.MiddleCenter,
                 normal = { textColor = Color.white }
             });
+        }
+
+        // 复用静态纹理，避免每个面板实例重复创建、又无释放路径
+        private static Texture2D GetCardBackgroundTexture()
+        {
+            if (_cardBackgroundTexture == null)
+                _cardBackgroundTexture = MakeTex(1, 1, new Color(0.25f, 0.25f, 0.25f, 0.4f));
+            return _cardBackgroundTexture;
+        }
+
+        // 面板销毁时释放静态纹理（域重载 / 关闭窗口不残留 GPU 资源）
+        // <para>Release the cached texture on destroy to avoid GPU resource leaks.</para>
+        private void OnDestroy()
+        {
+            _cardBackgroundTextureUsers--;
+            // 还有其它 Inspector 实例在使用，不能销毁共享纹理
+            if (_cardBackgroundTextureUsers > 0 || _cardBackgroundTexture == null)
+                return;
+            DestroyImmediate(_cardBackgroundTexture);
+            _cardBackgroundTexture = null;
+            _cardBackgroundTextureUsers = 0;
         }
 
         private static Texture2D MakeTex(int width, int height, Color col)

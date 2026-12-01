@@ -55,11 +55,16 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             _openColor = EditorGUILayout.BeginFoldoutHeaderGroup(_openColor, LC.Combine("Core.ScoreColorSettings"));
             if (_openColor)
             {
-                AssetsCheckerConfig.ScoreColors[0] = DrawColorInfo("      " + AssetsCheckerConfig.ScoreNames[0], AssetsCheckerConfig.ScoreColors[0], Color.green);
-                AssetsCheckerConfig.ScoreColors[1] = DrawColorInfo("      " + AssetsCheckerConfig.ScoreNames[1], AssetsCheckerConfig.ScoreColors[1], new Color(1.0f, .85f, 0.0f));
-                AssetsCheckerConfig.ScoreColors[2] = DrawColorInfo("      " + AssetsCheckerConfig.ScoreNames[2], AssetsCheckerConfig.ScoreColors[2], new Color(1.0f, 0.5f, 0.0f));
-                AssetsCheckerConfig.ScoreColors[3] = DrawColorInfo("      " + AssetsCheckerConfig.ScoreNames[3], AssetsCheckerConfig.ScoreColors[3], new Color(1.0f, 0.4f, 0.4f));
-                AssetsCheckerConfig.ScoreColors[4] = DrawColorInfo("      " + AssetsCheckerConfig.ScoreNames[4], AssetsCheckerConfig.ScoreColors[4], new Color(0.6f, 0.0f, 0.0f));
+                // 按配置实际长度绘制，避免 XML 中条目少于 5 时固定索引越界
+                // Draw by the actual config length to avoid out-of-range access when XML has fewer than 5 entries
+                int count = Mathf.Min(AssetsCheckerConfig.ScoreColors.Length, AssetsCheckerConfig.ScoreNames.Length);
+                for (int i = 0; i < count; i++)
+                {
+                    AssetsCheckerConfig.ScoreColors[i] = DrawColorInfo(
+                        "      " + AssetsCheckerConfig.ScoreNames[i],
+                        AssetsCheckerConfig.ScoreColors[i],
+                        AssetsCheckerConfig.GetDefaultScoreColor(i));
+                }
             }
             EditorGUILayout.EndFoldoutHeaderGroup();
         }

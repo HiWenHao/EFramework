@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
@@ -144,6 +145,8 @@ namespace EasyFramework.Edit
                     endIndex, strList.Count));
             }
 
+            // 方法名沿用历史命名，实际为线性扫描（列表规模很小，二分收益可忽略），并非二分查找
+            // The name is historical: this is a linear scan (lists are small), not a binary search.
             for (int i = startIndex; i < endIdx; i++)
             {
                 if (nameLength < strList[i].Length)
@@ -263,14 +266,49 @@ namespace EasyFramework.Edit
         /// <returns>写入 .meta 的 GUID<para>The GUID written into the .meta.</para></returns>
         public static string WriteTextWithMeta(string path, string content, string guid = null)
         {
-            File.WriteAllText(path, content);
             string metaGuid = string.IsNullOrEmpty(guid) ? Guid.NewGuid().ToString("N") : guid;
             string importer = Path.GetExtension(path) == ".asmdef"
                 ? "AssemblyDefinitionImporter"
                 : "TextScriptImporter";
             string metaContent = $"fileFormatVersion: 2\nguid: {metaGuid}\n{importer}:\n  externalObjects: {{}}\n  userData: \n  assetBundleName: \n  assetBundleVariant: \n";
-            File.WriteAllText(path + ".meta", metaContent);
+
+            // 先分别写临时文件：两份内容都准备成功后才替换目标，避免"写到一半"的破损文件。
+            // 注意两次替换是顺序执行的，极端情况下（第二个 Replace 失败）仍可能出现文件已更新
+            // 而 .meta 未更新的不一致；Unity 会重新生成 .meta，故可接受，不做跨文件事务。
+            // Write both temp files first to avoid half-written content; note the two replacements
+            // are sequential (Unity regenerates .meta if the second one fails).
+            string suffix = Guid.NewGuid().ToString("N");
+            string tempPath = path + "." + suffix + ".tmp";
+            string tempMetaPath = path + ".meta." + suffix + ".tmp";
+            Encoding utf8NoBom = new UTF8Encoding(false);
+            try
+            {
+                File.WriteAllText(tempPath, content, utf8NoBom);
+                File.WriteAllText(tempMetaPath, metaContent, utf8NoBom);
+
+                // 两份内容都准备成功后才替换目标；显式 UTF-8 无 BOM 避免平台默认编码差异
+                ReplaceTempFile(tempPath, path);
+                ReplaceTempFile(tempMetaPath, path + ".meta");
+            }
+            finally
+            {
+                if (File.Exists(tempPath)) File.Delete(tempPath);
+                if (File.Exists(tempMetaPath)) File.Delete(tempMetaPath);
+            }
+
             return metaGuid;
+        }
+
+        /// <summary>
+        /// 用临时文件替换目标文件：目标存在时走原子替换，不存在时直接移动
+        /// <para>Replace a destination with a temp file: atomic replace when it exists, move otherwise.</para>
+        /// </summary>
+        private static void ReplaceTempFile(string tempPath, string destPath)
+        {
+            if (File.Exists(destPath))
+                File.Replace(tempPath, destPath, null);
+            else
+                File.Move(tempPath, destPath);
         }
 
         #endregion

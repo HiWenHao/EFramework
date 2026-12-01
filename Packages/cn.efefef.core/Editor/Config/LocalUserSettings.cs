@@ -62,8 +62,15 @@ namespace EasyFramework.Edit
         public static void SaveAuthor(string author)
         {
             string value = author == null ? string.Empty : author.Trim();
-            _author = string.IsNullOrEmpty(value) ? Load() : value;
-            EditorPrefs.SetString(Key(AuthorKeySuffix), _author);
+            if (string.IsNullOrEmpty(value))
+            {
+                // 空值直接删掉自定义键，让 Author 回落 Unity 登录名；若把回落值写回，登录名后续变化就不再生效
+                EditorPrefs.DeleteKey(Key(AuthorKeySuffix));
+                _author = null; // 清缓存，下次读取重新解析回落值
+                return;
+            }
+            _author = value;
+            EditorPrefs.SetString(Key(AuthorKeySuffix), value);
         }
 
         private static string Load()

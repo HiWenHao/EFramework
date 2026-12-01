@@ -128,10 +128,14 @@ namespace EasyFramework.Edit.MenuToolkit
         /// </summary>
         private static IEnumerable<string> GetPathsOfAssets(Object[] objects, bool metas)
         {
+            // AssetDatabase 返回的是相对工程根目录的资源路径，Process.Start 不会自动按编辑器 cwd 解析，
+            // 因此必须显式拼接为磁盘绝对路径。
+            string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
             return objects
                     .Select(AssetDatabase.GetAssetPath)
                     .Where(p => !string.IsNullOrEmpty(p))
                     .Select(p => metas ? AssetDatabase.GetTextMetaFilePathFromAssetPath(p) : p)
+                    .Select(p => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(projectRoot, p)))
                     .Select(p => '"' + p.Replace("\"", "\\\"") + '"');
         }
     }

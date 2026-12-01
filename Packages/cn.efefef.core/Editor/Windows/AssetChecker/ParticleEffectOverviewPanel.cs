@@ -108,7 +108,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                         string rootFolder = _ruleView.Settings[i].Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.prefab", SearchOption.AllDirectories);
-                        filePaths.AddRange(fileArr);
+                        // Directory.GetFiles 返回绝对路径，AssetDatabase 只接受 Assets/... 相对路径
+                        // Directory.GetFiles returns absolute paths; AssetDatabase only accepts Assets/... paths
+                        for (int k = 0; k < fileArr.Length; k++)
+                            filePaths.Add(ToAssetPath(fileArr[k]));
                         _count += fileArr.Length;
                     }
                     fileMaps[_ruleView.Settings[i]] = filePaths.ToArray();
@@ -142,7 +145,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             EditorUtility.ClearProgressBar();
             #endregion
 
-            if (index == 0)
+            // index 需落在 Filtrates 有效范围内（列表刷新后 FiltrateIndex 可能已失效）
+            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
+            if (Filtrates == null || index <= 0 || index >= Filtrates.Length)
                 return;
 
             for (int i = _showEffectInfo.Count - 1; i >= 0; i--)
@@ -193,6 +198,21 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         }
 
         /// <summary>
+        /// 将绝对路径转换为 AssetDatabase 可识别的 Assets 相对路径
+        /// <para>Convert an absolute path to an Assets-relative path accepted by AssetDatabase.</para>
+        /// </summary>
+        private static string ToAssetPath(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return fullPath;
+
+            string normalized = fullPath.Replace('\\', '/');
+            string dataPath = Application.dataPath.Replace('\\', '/');
+            if (normalized.StartsWith(dataPath, System.StringComparison.OrdinalIgnoreCase))
+                return "Assets" + normalized[dataPath.Length..];
+            return normalized;
+        }
+
+        /// <summary>
         /// 分析粒子特效
         /// </summary>
         private EffectInformation ParseEffectAsset(string filePath)
@@ -204,7 +224,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             };
 
             Object obj = AssetDatabase.LoadAssetAtPath<Object>(filePath);
+            if (obj == null) return effect;
+
             GameObject go = Object.Instantiate(obj) as GameObject;
+            if (go == null) return effect;
 
             ParticleSystem[] particleArr = go.GetComponentsInChildren<ParticleSystem>();
 

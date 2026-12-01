@@ -150,7 +150,10 @@ namespace EasyFramework.Edit.MenuToolkit
             [InitializeOnLoadMethod]
             private static void InitializeOnLoadMethod()
             {
+                // 禁用域重载时该方法可能被重复调用，先退订再订阅，避免事件回调累积重复执行
+                EditorApplication.projectChanged -= GetProjectDirs;
                 EditorApplication.projectChanged += GetProjectDirs;
+                EditorApplication.projectWindowItemOnGUI -= OnGUI;
                 EditorApplication.projectWindowItemOnGUI += OnGUI;
                 GetProjectDirs();
             }
@@ -190,7 +193,7 @@ namespace EasyFramework.Edit.MenuToolkit
                     fileSize = new FileInfo(path).Length;
                 else return;
 
-                text = GetFormatSizeString((int)fileSize);
+                text = GetFormatSizeString(fileSize);
 
                 var label = EditorStyles.label;
                 var content = new GUIContent(text);
@@ -225,7 +228,7 @@ namespace EasyFramework.Edit.MenuToolkit
                 return _cachedUseDark.Value;
             }
 
-            private static string GetFormatSizeString(int size)
+            private static string GetFormatSizeString(long size)
             {
                 string[] ns = new[] { "Byte", "KB", "MB", "GB", "TB", "PB" };
                 if (size <= 0)

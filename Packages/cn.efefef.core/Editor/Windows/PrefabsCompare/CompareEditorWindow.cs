@@ -44,16 +44,20 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
             }
 
             var gameObjects = Selection.gameObjects;
-            if (Selection.count != 0 && gameObjects.Length == 0)
+            if (gameObjects.Length < 2)
             {
-                D.Warning("Need select the type of gameObject.");
+                if (gameObjects.Length == 0)
+                {
+                    D.Warning("Need select at least one gameObject.");
+                    return;
+                }
+
+                // 单选：只填充左视图，右视图留空由用户手动指定，保留原有单选行为
+                ComparePrefab(gameObjects[0], null);
                 return;
             }
 
-            if (gameObjects.Length == 1)
-                ComparePrefab(gameObjects[0], null);
-            else
-                ComparePrefab(gameObjects[0], gameObjects[1]);
+            ComparePrefab(gameObjects[0], gameObjects[1]);
         }
 
         [MenuItem(MenuItemToolkit.Tools + "⚖️ Prefabs Compare", false, MenuItemToolkit.ToolsPriority + 4)]
@@ -76,8 +80,6 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
         private void OnDestroy()
         {
-            CompareData.CompareCall -= Compare;
-
             OnDisableView();
         }
 
@@ -128,6 +130,9 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
         private void OnDisableView()
         {
+            // 视图销毁时同步退订，避免重新启用后 InitIfNeeded 再次订阅导致回调重复
+            CompareData.CompareCall -= Compare;
+
             if (CompareData.LeftPrefabContent != null)
             {
                 PrefabUtility.UnloadPrefabContents(CompareData.LeftPrefabContent);
@@ -166,6 +171,9 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                 _rightView.Destroy();
                 _rightView = null;
             }
+
+            // 视图已销毁，重置初始化标记，保证下次启用时 InitIfNeeded 会重建视图
+            _initialized = false;
         }
 
         private void OnClickItem(GameObjectCompareInfo info)
@@ -330,6 +338,19 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
         private void CompareImplement()
         {
+            // 重复对比前先卸载旧内容，避免 LoadPrefabContents 累积造成 Prefab 内容泄漏
+            if (CompareData.LeftPrefabContent != null)
+            {
+                PrefabUtility.UnloadPrefabContents(CompareData.LeftPrefabContent);
+                CompareData.LeftPrefabContent = null;
+            }
+
+            if (CompareData.RightPrefabContent != null)
+            {
+                PrefabUtility.UnloadPrefabContents(CompareData.RightPrefabContent);
+                CompareData.RightPrefabContent = null;
+            }
+
             CompareData.LeftPrefabPath = AssetDatabase.GetAssetPath(_leftView.GameObjects);
             CompareData.RightPrefabPath = AssetDatabase.GetAssetPath(_rightView.GameObjects);
 

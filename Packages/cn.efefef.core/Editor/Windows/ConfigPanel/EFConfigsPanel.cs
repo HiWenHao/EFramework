@@ -84,6 +84,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             if (_settings == null || _settings.Count == 0)
                 return; // 无可用面板时避免下面按 _panelIndex 索引越界
 
+            // 域重载后列表长度可能变化，钳制一次即可覆盖下面所有 _settings[_panelIndex] 访问
+            // Domain reload may shrink the list; clamp once for every indexed access below
+            _panelIndex = Mathf.Clamp(_panelIndex, 0, _settings.Count - 1);
+
             EditorGUILayout.BeginHorizontal();
 
             #region Left menu

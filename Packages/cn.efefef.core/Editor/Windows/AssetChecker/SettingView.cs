@@ -28,11 +28,6 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         {
             Settings = new List<T>();
         }
-        ~SettingView()
-        {
-            Settings.Clear();
-            Settings = null;
-        }
 
         internal void OnGUI()
         {

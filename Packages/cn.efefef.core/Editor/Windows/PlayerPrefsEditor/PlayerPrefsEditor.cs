@@ -277,10 +277,23 @@ namespace Sabresaurus.PlayerPrefsEditor
 
                     Dictionary<string, object> parsed = plist as Dictionary<string, object>;
 
+                    // plist 可能反序列化为 null 或根节点不是字典，未判空就取 Count/遍历会抛 NullReferenceException
+                    // (as-cast may yield null; bail out before touching Count or enumerating)
+                    if (parsed == null)
+                    {
+                        return new PlayerPrefPair[0];
+                    }
+
                     // Convert the dictionary data into an array of PlayerPrefPairs
                     List<PlayerPrefPair> tempPlayerPrefs = new List<PlayerPrefPair>(parsed.Count);
                     foreach (KeyValuePair<string, object> pair in parsed)
                     {
+                        // plist 中的 null 值没有类型，跳过以免 GetType() 抛异常
+                        if (pair.Value == null)
+                        {
+                            continue;
+                        }
+
                         if (pair.Value.GetType() == typeof(double))
                         {
                             // Some float values may come back as double, so convert them back to floats
@@ -362,6 +375,8 @@ namespace Sabresaurus.PlayerPrefsEditor
 
                         // Get the value from the registry
                         object ambiguousValue = registryKey.GetValue(valueName);
+                        // GetValue 可能返回 null，直接 GetType() 会 NRE；null 项跳过
+                        if (ambiguousValue == null) continue;
 
                         // Unfortunately floats will come back as an int (at least on 64 bit) because the float is stored as
                         // 64 bit but marked as 32 bit - which confuses the GetValue() method greatly!
@@ -446,8 +461,8 @@ namespace Sabresaurus.PlayerPrefsEditor
                 {
                     _filteredPlayerPrefs.Add(_deserializedPlayerPrefs[i]);
                 }
-                // Else check value
-                else if (_deserializedPlayerPrefs[i].Value.ToString().ToLower().Contains(_searchLower))
+                // Else check value，Value 可能为 null（plist 的 null 项），先判空再 ToString
+                else if (_deserializedPlayerPrefs[i].Value != null && _deserializedPlayerPrefs[i].Value.ToString().ToLower().Contains(_searchLower))
                 {
                     _filteredPlayerPrefs.Add(_deserializedPlayerPrefs[i]);
                 }
@@ -720,7 +735,8 @@ namespace Sabresaurus.PlayerPrefsEditor
                 {
                     // Otherwise fallback to the type of the cached value (for non-encrypted values this will be
                     // correct). For encrypted values when not in auto-decrypt mode, this will return string type
-                    valueType = deserializedValue.GetType();
+                    // 反序列化值可能为 null，GetType 前先判空；null 按空字符串类型处理
+                    valueType = deserializedValue != null ? deserializedValue.GetType() : typeof(string);
                 }
 
                 // Display the PlayerPref key
@@ -1296,6 +1312,8 @@ namespace Sabresaurus.PlayerPrefsEditor
             PlayerPrefPair[] importedPairs = RetrieveSavedPrefs(companyName, productName);
             for (int i = 0; i < importedPairs.Length; i++)
             {
+                // 导入项 Value 可能为 null，跳过避免 GetType() NRE
+                if (importedPairs[i].Value == null) continue;
                 Type type = importedPairs[i].Value.GetType();
                 if (type == typeof(float))
                     SetFloat(importedPairs[i].Key, (float)importedPairs[i].Value);

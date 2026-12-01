@@ -320,7 +320,8 @@ namespace EasyFramework.Edit
 
             _window._totalCount = totalCount;
             _window._currentCount = currentCount > totalCount ? totalCount : currentCount;
-            _window._realProgress = totalCount > 0 ? (float)currentCount / totalCount : 0f;
+            // 进度必须基于裁剪后的计数，避免 currentCount > totalCount 时进度超过 100%
+            _window._realProgress = totalCount > 0 ? (float)_window._currentCount / totalCount : 0f;
             _window._hasRealProgress = totalCount > 0;
         }
 

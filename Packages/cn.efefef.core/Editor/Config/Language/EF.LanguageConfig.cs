@@ -42,6 +42,9 @@ namespace EasyFramework.Edit
         private const string ExternalLanguageDirName = "EFTools/EditorLanguage";            // 工程扩展语言目录（相对工程根）
 
         private const string AutoCode = "Auto";              // 自动跟随系统语言的选择值
+        // 内置拼接分隔符：不依赖键清单中的 "S" 键，避免缺键时 Combine("S") 返回 "[S]" 占位符
+        // <para>Built-in join separator: independent of the "S" key, avoiding a "[S]" placeholder.</para>
+        private const string CombineSeparator = " ";
 
         private static readonly Regex ScopedKeyPattern = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.Compiled); // 语言键词法校验（允许 "包名.键"；枚举生成前键尚不存在，不能依赖 TryParse）
         private static readonly object _lock = new object();   // 加载线程锁
@@ -570,8 +573,8 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
-        /// 使用当前语言的分隔符（键 "S"）拼接多个作用域键
-        /// <para>Combine multiple scoped keys with the current separator (key "S").</para>
+        /// 使用内置分隔符拼接多个作用域键
+        /// <para>Combine multiple scoped keys with the built-in separator.</para>
         /// </summary>
         /// <param name="keys">要拼接的作用域键数组<para>Scoped keys to combine.</para></param>
         /// <returns>拼接后的字符串；空数组返回空串<para>Combined string; empty for no keys.</para></returns>
@@ -593,7 +596,7 @@ namespace EasyFramework.Edit
         /// <returns>拼接后的字符串<para>The combined string.</para></returns>
         private static string JoinTexts(int count, Func<int, string> resolve)
         {
-            string separator = Combine("S");
+            string separator = CombineSeparator;
             var builder = new StringBuilder();
             for (int i = 0; i < count; i++)
             {
@@ -1310,14 +1313,31 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
-        /// 序列化语言文件（缩进 2、UTF-8 无 BOM）
-        /// <para>Serialize a language file (indent 2, UTF-8 without BOM).</para>
+        /// 序列化语言文件（缩进 2、UTF-8 无 BOM；先写临时文件再原子替换，避免中断留下半截语言文件）
+        /// <para>Serialize a language file (indent 2, UTF-8 without BOM); write to a temporary file
+        /// then replace atomically so an interruption cannot leave a truncated language file.</para>
         /// </summary>
         /// <param name="path">目标路径<para>Target path.</para></param>
         /// <param name="model">语言文件模型<para>Language file model.</para></param>
         private static void WriteLanguageFile(string path, LanguageFileModel model)
         {
-            File.WriteAllText(path, JsonConvert.SerializeObject(model, Formatting.Indented), new UTF8Encoding(false));
+            // 唯一临时文件名：避免并发写同一语言文件时争用固定 .tmp 名
+            string tempPath = path + "." + System.Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tempPath, JsonConvert.SerializeObject(model, Formatting.Indented), new UTF8Encoding(false));
+                // 目标已存在时走原子替换（.NET Standard 2.0+）；否则直接把临时文件落位
+                if (File.Exists(path))
+                    File.Replace(tempPath, path, null);
+                else
+                    File.Move(tempPath, path);
+            }
+            finally
+            {
+                // 写入/替换失败时清掉临时文件，避免残留 .tmp 文件污染目录
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
         }
 
         #endregion

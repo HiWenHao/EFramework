@@ -519,13 +519,22 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                 case SerializedPropertyType.Vector3Int:
                     return a.vector3IntValue == b.vector3IntValue;
                 case SerializedPropertyType.RectInt:
-                    return a.rectIntValue == b.rectIntValue;
+                {
+                    // RectInt 未重载 == 运算符，须逐字段比较
+                    var ra = a.rectIntValue;
+                    var rb = b.rectIntValue;
+                    return ra.x == rb.x && ra.y == rb.y && ra.width == rb.width && ra.height == rb.height;
+                }
                 case SerializedPropertyType.BoundsInt:
-                    return a.boundsIntValue == b.boundsIntValue;
+                {
+                    // BoundsInt 同样未重载 == 运算符，逐字段比较（Vector3Int 有 ==）
+                    var ba = a.boundsIntValue;
+                    var bb = b.boundsIntValue;
+                    return ba.position == bb.position && ba.size == bb.size;
+                }
                 case SerializedPropertyType.Enum:
                     return a.enumValueIndex == b.enumValueIndex;
                 case SerializedPropertyType.Character:
-                    return a.intValue == b.intValue;
                 case SerializedPropertyType.LayerMask:
                     return a.intValue == b.intValue;
                 case SerializedPropertyType.AnimationCurve:
@@ -533,7 +542,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                     // 不能比较引用：两个 Prefab 上的曲线是不同对象，数值相同也应判等。
                     var ca = a.animationCurveValue;
                     var cb = b.animationCurveValue;
-                    if (ca == null || cb == null) return ca == cb;
+                    if (ca == null || cb == null) return ReferenceEquals(ca, cb);
                     if (ca.length != cb.length) return false;
                     for (int i = 0; i < ca.length; i++)
                     {

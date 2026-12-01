@@ -106,7 +106,9 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         public static void writeXml(object value, string path)
         {
-            using (StreamWriter writer = new StreamWriter(path))
+            // 默认 StreamWriter 会写 UTF8 BOM，与内存版 UTF8-no-BOM 不一致；显式指定无 BOM 编码
+            // (Default StreamWriter emits a BOM; use UTF8 without BOM to match the in-memory version)
+            using (StreamWriter writer = new StreamWriter(path, false, new System.Text.UTF8Encoding(false)))
             {
                 writer.Write(writeXml(value));
             }
@@ -114,7 +116,8 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         public static void writeXml(object value, Stream stream)
         {
-            using (StreamWriter writer = new StreamWriter(stream))
+            // 同上，流版本也统一为 UTF8 无 BOM，避免头部多出 BOM 字节
+            using (StreamWriter writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
             {
                 writer.Write(writeXml(value));
             }
@@ -887,10 +890,11 @@ namespace Sabresaurus.PlayerPrefsEditor
             byte[] buffer = _objectTable.GetRange(headerPosition + 1, byteCount).ToArray();
             Array.Reverse(buffer);
 
-            // Sabresaurus Note: This wasn't producing the right results with doubles, needed singles anyway, so I
-            // added this line. (original line is commented out)
+            // 原实现固定 ToSingle，8 字节 real(double) 会被误读：plist real 可以是 4 字节(float) 或 8 字节(double)，
+            // 按实际字节数选择解析方式 (Fixed ToSingle misreads 8-byte reals; pick converter by byteCount)
+            if (byteCount == 8)
+                return BitConverter.ToDouble(buffer, 0);
             return BitConverter.ToSingle(buffer, 0);
-            // return BitConverter.ToDouble(RegulateNullBytes(buffer, 8), 0);
         }
 
         private static object parseBinaryAsciiString(int headerPosition)

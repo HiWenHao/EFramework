@@ -107,6 +107,11 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
         protected override void RowGUI(RowGUIArgs args)
         {
             var item = args.item as CompareTreeViewItem<GameObjectCompareInfo>;
+            if (item == null || item.Info == null)
+            {
+                // 非对比项缺少对比信息，跳过图标绘制，避免空引用
+                return;
+            }
 
             var info = item.Info;
 
@@ -147,7 +152,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
             }
             else
             {
-                if (info.MissType != MissType.missRight && info.LeftGameObject != null)
+                if (info.MissType != MissType.missRight && info.RightGameObject != null)
                 {
                     Texture2D gameObjectIcon = PrefabUtility.GetIconForGameObject(info.RightGameObject);
 
@@ -170,6 +175,10 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
             if (onClickItem != null)
             {
                 var item = FindItem(id, _root) as CompareTreeViewItem<GameObjectCompareInfo>;
+                if (item == null || item.Info == null)
+                {
+                    return;
+                }
 
                 onClickItem.Invoke(item.Info);
             }

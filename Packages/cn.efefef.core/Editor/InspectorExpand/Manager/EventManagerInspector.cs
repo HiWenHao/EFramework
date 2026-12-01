@@ -82,8 +82,12 @@ namespace EasyFramework.Events.Editor
 
         protected override void OnEditorDisable()
         {
-            _eventInfos.Clear();
-            _eventInfos = null;
+            // OnDisable 可能在 OnEnable 未初始化时被调用，判空避免空引用
+            if (_eventInfos != null)
+            {
+                _eventInfos.Clear();
+                _eventInfos = null;
+            }
         }
 
         protected override void OnEditorGUI()

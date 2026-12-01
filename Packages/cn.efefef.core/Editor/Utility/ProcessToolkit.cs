@@ -407,6 +407,17 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
+        /// 将单个参数用单引号包裹供 *nix shell 解析；内部的单引号用 '\'' 形式转义
+        /// <para>Quote one argument with single quotes for a *nix shell; inner quotes are escaped as '\''.</para>
+        /// </summary>
+        private static string QuoteShellArgument(string argument)
+        {
+            // 在单引号字符串中无法直接写单引号：先结束引号，补一个转义引号，再重新开启引号。
+            string escaped = (argument ?? string.Empty).Replace("'", "'\\''");
+            return "'" + escaped + "'";
+        }
+
+        /// <summary>
         /// 若目标是批处理/Shell 脚本（.bat/.cmd/.sh），且需要以 UseShellExecute=false 启动（等待/捕获/跨平台模式），
         /// 则包裹为 cmd.exe /c（Windows）或 bash -c（*nix），使脚本在两种模式下均可运行。
         /// 对普通可执行文件完全无影响（原样返回）。
@@ -465,14 +476,14 @@ namespace EasyFramework.Edit
             }
 
             // *nix：.sh 需经 shell 执行（直接 exec 要求具备 shebang 与 +x 权限）。包裹为 bash -c "<script> <args>"。
-            // 注意：参数为单一 -c 字符串，含空格的参数不会被单独引用（脚本调用通常无需空格参数）。
-            var sb = new StringBuilder(resolvedCommand);
+            // 参数是单一 -c 字符串，必须逐项用单引号包裹，否则含空格的参数会被 shell 拆成多个。
+            var sb = new StringBuilder(QuoteShellArgument(resolvedCommand));
             if (arguments != null)
             {
                 foreach (string argument in arguments)
                 {
                     sb.Append(' ');
-                    sb.Append(argument);
+                    sb.Append(QuoteShellArgument(argument));
                 }
             }
 

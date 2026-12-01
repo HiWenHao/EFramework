@@ -73,7 +73,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             EditorGUILayout.LabelField(property.stringValue);
             if (GUILayout.Button(LC.Combine("SelectPath"), GUILayout.Width(140f)))
             {
-                string folder = Path.Combine(Application.dataPath, property.stringValue);
+                // 已保存绝对路径时直接使用，Path.Combine 对绝对路径会以第二参数为准导致语义混乱
+                // Use an already-rooted path as-is; Path.Combine would discard dataPath for rooted inputs
+                string folder = Path.IsPathRooted(property.stringValue)
+                    ? property.stringValue
+                    : Path.Combine(Application.dataPath, property.stringValue);
                 if (!Directory.Exists(folder))
                     folder = Application.dataPath;
                 string path =

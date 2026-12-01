@@ -10,6 +10,7 @@
  */
 
 using System;
+using System.Globalization;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -56,7 +57,7 @@ namespace EasyFramework.Edit.MenuToolkit
                 FileInfo[] files = directoryInfo.GetFiles("*.anim");
                 foreach (FileInfo file in files)
                 {
-                    string relativePath = file.FullName.SafeSubstring("Assets");
+                    string relativePath = ToAssetPath(file.FullName);
                     if (string.IsNullOrEmpty(relativePath)) continue;
                     AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(relativePath);
                     if (clip != null) CullCurves(clip);
@@ -76,9 +77,9 @@ namespace EasyFramework.Edit.MenuToolkit
                 if (Directory.Exists(path))
                 {
                     DirectoryInfo directoryInfo = new DirectoryInfo(path);
-                    string pt = directoryInfo.FullName.RemoveSafeAfter("Assets");
-                    if (string.IsNullOrEmpty(pt)) continue;
-                    pt += ConfigManager.Path.ExtractPath + directoryInfo.Name;
+                    if (string.IsNullOrEmpty(ToAssetPath(directoryInfo.FullName))) continue;
+                    // 以资源相对路径为基准解析为磁盘绝对路径，兼容配置值有/无尾斜杠
+                    string pt = Path.Combine(ToFullPath(ConfigManager.Path.ExtractPath), directoryInfo.Name);
 
                     if (Directory.Exists(pt))
                         Directory.Delete(pt, true);
@@ -89,7 +90,7 @@ namespace EasyFramework.Edit.MenuToolkit
                     {
                         if (!file.Extension.Equals(".fbx", StringComparison.OrdinalIgnoreCase))
                             continue;
-                        string relativePath = file.FullName.SafeSubstring("Assets");
+                        string relativePath = ToAssetPath(file.FullName);
                         if (string.IsNullOrEmpty(relativePath)) continue;
                         AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(relativePath);
                         if (clip != null) ExtractClips(clip, directoryInfo.Name);
@@ -97,7 +98,7 @@ namespace EasyFramework.Edit.MenuToolkit
                 }
                 else
                 {
-                    string relativePath = path.SafeSubstring("Assets");
+                    string relativePath = ToAssetPath(path);
                     if (string.IsNullOrEmpty(relativePath)) continue;
                     AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(relativePath);
                     if (!clip)
@@ -106,8 +107,9 @@ namespace EasyFramework.Edit.MenuToolkit
                         continue;
                     }
 
-                    if (!Directory.Exists(ConfigManager.Path.ExtractPath + "Extract"))
-                        Directory.CreateDirectory(ConfigManager.Path.ExtractPath + "Extract");
+                    string extractDir = Path.Combine(ToFullPath(ConfigManager.Path.ExtractPath), "Extract");
+                    if (!Directory.Exists(extractDir))
+                        Directory.CreateDirectory(extractDir);
                     ExtractClips(clip, "Extract");
                 }
             }
@@ -125,9 +127,12 @@ namespace EasyFramework.Edit.MenuToolkit
             EditorUtility.CopySerialized(clip, tempClip);
             CullCurves(tempClip);
 
+            // CreateAsset 需要正斜杠的资源相对路径，Path.Combine 在 Windows 上产生反斜杠需归一化
             string path = Path.Combine(
-                ConfigManager.Path.ExtractPath + directoryName,
-                EditorUtils.RemovePunctuation(tempClip.name));
+                    ConfigManager.Path.ExtractPath ?? string.Empty,
+                    directoryName,
+                    EditorUtils.RemovePunctuation(tempClip.name))
+                .Replace('\\', '/');
 
             int clipIndex = 0;
             const int maxIndex = 10000;
@@ -148,7 +153,6 @@ namespace EasyFramework.Edit.MenuToolkit
         {
             if (clip == null) return;
             EditorCurveBinding[] binds = AnimationUtility.GetCurveBindings(clip);
-            const string floatFormat = "f3";
 
             foreach (var bind in binds)
             {
@@ -164,12 +168,12 @@ namespace EasyFramework.Edit.MenuToolkit
                 for (int i = 0; i < keys.Length; i++)
                 {
                     Keyframe keyframe = keys[i];
-                    keyframe.time = float.Parse(keyframe.time.ToString(floatFormat));
-                    keyframe.value = float.Parse(keyframe.value.ToString(floatFormat));
-                    keyframe.inTangent = float.Parse(keyframe.inTangent.ToString(floatFormat));
-                    keyframe.outTangent = float.Parse(keyframe.outTangent.ToString(floatFormat));
-                    keyframe.inWeight = float.Parse(keyframe.inWeight.ToString(floatFormat));
-                    keyframe.outWeight = float.Parse(keyframe.outWeight.ToString(floatFormat));
+                    keyframe.time = RoundTo3(keyframe.time);
+                    keyframe.value = RoundTo3(keyframe.value);
+                    keyframe.inTangent = RoundTo3(keyframe.inTangent);
+                    keyframe.outTangent = RoundTo3(keyframe.outTangent);
+                    keyframe.inWeight = RoundTo3(keyframe.inWeight);
+                    keyframe.outWeight = RoundTo3(keyframe.outWeight);
                     keys[i] = keyframe;
                 }
 
@@ -187,16 +191,54 @@ namespace EasyFramework.Edit.MenuToolkit
 
         #region Helpers
 
-        private static string SafeSubstring(this string fullPath, string marker)
+        /// <summary>
+        /// 将磁盘绝对路径或资源相对路径统一为 AssetDatabase 可用的正斜杠资源路径
+        /// <para>Convert a disk path or asset-relative path to a forward-slash path usable by AssetDatabase.</para>
+        /// </summary>
+        private static string ToAssetPath(string path)
         {
-            int idx = fullPath.IndexOf(marker, StringComparison.Ordinal);
-            return idx >= 0 ? fullPath[idx..] : null;
+            if (string.IsNullOrEmpty(path)) return null;
+
+            string normalized = path.Replace('\\', '/');
+            string dataPath = Application.dataPath.Replace('\\', '/');
+
+            // 以 Application.dataPath 定位 Assets 根，避免工程绝对路径中间出现同名 Assets 目录时误截断
+            int idx = normalized.IndexOf(dataPath, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                string rel = normalized[(idx + dataPath.Length)..].TrimStart('/');
+                return string.IsNullOrEmpty(rel) ? null : "Assets/" + rel;
+            }
+
+            // 传入本身已是资源相对路径
+            return normalized.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
+                   || normalized.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase)
+                ? normalized
+                : null;
         }
 
-        private static string RemoveSafeAfter(this string fullPath, string marker)
+        /// <summary>
+        /// 将资源相对路径解析为磁盘绝对路径，兼容配置值有/无尾斜杠与 Windows 分隔符
+        /// <para>Resolve an asset-relative path to a disk path, tolerating optional trailing slashes and Windows separators.</para>
+        /// </summary>
+        private static string ToFullPath(string assetRelativePath)
         {
-            int idx = fullPath.IndexOf(marker, StringComparison.Ordinal);
-            return idx >= 0 ? fullPath.Remove(idx) : null;
+            string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
+            if (string.IsNullOrEmpty(assetRelativePath)) return projectRoot;
+
+            string normalized = assetRelativePath.Replace('\\', '/');
+            return Path.GetFullPath(Path.IsPathRooted(normalized)
+                ? normalized
+                : Path.Combine(projectRoot, normalized));
+        }
+
+        /// <summary>
+        /// 用不随区域变化的小数点格式化并回读，截断到 3 位精度
+        /// <para>Format and re-parse with an invariant decimal separator, truncating to 3 decimal places.</para>
+        /// </summary>
+        private static float RoundTo3(float value)
+        {
+            return float.Parse(value.ToString("f3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
         }
 
         #endregion

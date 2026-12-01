@@ -126,6 +126,12 @@ namespace EasyFramework.Edit.MenuToolkit
             foreach (var dll in SettingsUtil.HotUpdateAssemblyFilesExcludePreserved)
             {
                 string dllPath = $"{hotfixDllSrcDir}/{dll}";
+                // 与 AOT 分支保持一致：缺失时提示并跳过，避免 File.Copy 抛异常中断整批复制
+                if (!File.Exists(dllPath))
+                {
+                    Debug.LogError($"[CopyHotUpdateAssembliesToStreamingAssets] 热更 dll 不存在：{dllPath}，请先编译热更新程序集。");
+                    continue;
+                }
                 string dllBytesPath = $"{hotfixAssembliesDstDir}/{dll}.bytes";
                 File.Copy(dllPath, dllBytesPath, true);
                 Debug.Log($"[CopyHotUpdateAssembliesToStreamingAssets] copy hotfix dll {dllPath} -> {dllBytesPath}");

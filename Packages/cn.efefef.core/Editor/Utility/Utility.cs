@@ -127,7 +127,8 @@ namespace EasyFramework.Edit
                 if (guids == null || guids.Length == 0) return null;
 
                 string assetPath = AssetDatabase.GUIDToAssetPath(guids[0]);
-                string folderPath = Directory.Exists(assetPath)
+                // 资源相对路径依赖编辑器 cwd，Directory.Exists 判定不可靠；用 AssetDatabase 判定文件夹
+                string folderPath = AssetDatabase.IsValidFolder(assetPath)
                     ? assetPath
                     : System.IO.Path.GetDirectoryName(assetPath);
 
@@ -142,18 +143,26 @@ namespace EasyFramework.Edit
             {
                 string endPath = Application.dataPath;
                 if (string.IsNullOrEmpty(path)) return endPath;
+
                 // 传入可能是 Windows 反斜杠绝对路径，先统一为正斜杠再匹配
                 string normalizedPath = path.Replace('\\', '/');
-                int index = normalizedPath.IndexOf("/Assets", System.StringComparison.Ordinal);
-                if (index == -1)
+                string dataPath = Application.dataPath.Replace('\\', '/');
+
+                // 以 Application.dataPath 定位 Assets 根：路径中间若存在同名 Assets 目录，
+                // 首个匹配会切出错误片段。dataPath 本身已含 Assets，故返回值需手动补回前缀。
+                int index = normalizedPath.LastIndexOf(dataPath, System.StringComparison.OrdinalIgnoreCase);
+                if (index >= 0)
                 {
-                    EditorUtility.DisplayDialog("提示", $"必须在Assets目录下", "确定");
-                    return endPath;
+                    string rel = normalizedPath[(index + dataPath.Length)..].TrimStart('/');
+                    return string.IsNullOrEmpty(rel) ? "Assets" : "Assets/" + rel;
                 }
 
-                // 必须从规范化后的字符串切片：若输入是 Windows 反斜杠路径而返回仍带反斜杠，
-                // Unity AssetDatabase 无法识别（如 "Assets\Atlas"）。index 在两串中位置一致（等长替换）
-                endPath = normalizedPath[(index + 1)..];
+                // 传入本身已是资源相对路径
+                if (normalizedPath.StartsWith("Assets/", System.StringComparison.OrdinalIgnoreCase) ||
+                    normalizedPath.Equals("Assets", System.StringComparison.OrdinalIgnoreCase))
+                    return normalizedPath;
+
+                EditorUtility.DisplayDialog("提示", $"必须在Assets目录下", "确定");
                 return endPath;
             }
         }

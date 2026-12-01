@@ -54,7 +54,8 @@ namespace EasyFramework.Edit.MenuToolkit
                     return;
                 }
 
-                string contents = File.ReadAllText(absPath, src);
+                // 防御性剔除解码后可能残留的 BOM 字符，确保写回的是纯 UTF-8（无 BOM）内容
+                string contents = StripLeadingBom(File.ReadAllText(absPath, src));
                 File.WriteAllText(absPath, contents, Utf8NoBom);
                 D.Log($"[ ScriptToolkit ] 已转换为 UTF-8：{assetPath}");
             }
@@ -80,6 +81,7 @@ namespace EasyFramework.Edit.MenuToolkit
                 {
                     Encoding src = DetectEncoding(absPath, out bool hasBom);
                     string[] contents = File.ReadAllLines(absPath, src);
+                    if (contents.Length > 0) contents[0] = StripLeadingBom(contents[0]);
 
                     if (contents.Length < 10) continue;
 
@@ -168,7 +170,8 @@ namespace EasyFramework.Edit.MenuToolkit
             {
                 case >= 3 when bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF:
                     hasBom = true;
-                    return Utf8NoBom; // UTF-8 BOM
+                    // 返回带 BOM 的 UTF-8 编码，与 hasBom 语义一致；避免把 BOM 文件误判为无 BOM 后在写回时叠加 BOM
+                    return Utf8Bom; // UTF-8 BOM
                 // 4 字节 BOM 必须先于 2 字节判断：UTF-32 LE(FF FE 00 00) 与 UTF-16 LE(FF FE) 前缀相同，
                 // 若先匹配 UTF-16 LE 会把 UTF-32 文件按错误编码解码，格式化后损坏源码
                 case >= 4 when bom[0] == 0x00 && bom[1] == 0x00 && bom[2] == 0xFE && bom[3] == 0xFF:
@@ -182,6 +185,15 @@ namespace EasyFramework.Edit.MenuToolkit
             }
 
             return Utf8NoBom;
+        }
+
+        /// <summary>
+        /// 剔除解码后仍残留在首字符的 BOM（U+FEFF），避免写回时重复写入 BOM
+        /// <para>Remove a leading BOM (U+FEFF) left in decoded text so writing it back cannot duplicate the BOM.</para>
+        /// </summary>
+        private static string StripLeadingBom(string text)
+        {
+            return !string.IsNullOrEmpty(text) && text[0] == '\uFEFF' ? text[1..] : text;
         }
     }
 }

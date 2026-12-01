@@ -110,8 +110,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             base.Read(ele);
 
             string minmaps = ele.GetAttribute("MipMaps");
-            if (!string.IsNullOrEmpty(minmaps))
-                MipMaps = Convert.ToBoolean(minmaps);
+            // 非空但非法值（如 "yes"）不应抛 FormatException 打断面板加载
+            if (bool.TryParse(minmaps, out bool parsedMipmaps))
+                MipMaps = parsedMipmaps;
         }
     }
 
@@ -153,9 +154,14 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         {
             base.Read(ele);
 
-            MaxTriangs = Convert.ToInt32(ele.GetAttribute("MaxTriang"));
-            MaxBones = Convert.ToInt32(ele.GetAttribute("MaxBones"));
-            MaxTextureSize = Convert.ToInt32(ele.GetAttribute("MaxTextrueSize"));
+            // 缺字段/非法值保留构造函数给出的默认值，避免 FormatException
+            // Keep constructor defaults when an attribute is missing or malformed
+            if (int.TryParse(ele.GetAttribute("MaxTriang"), out int maxTriang))
+                MaxTriangs = maxTriang;
+            if (int.TryParse(ele.GetAttribute("MaxBones"), out int maxBones))
+                MaxBones = maxBones;
+            if (int.TryParse(ele.GetAttribute("MaxTextrueSize"), out int maxTextureSize))
+                MaxTextureSize = maxTextureSize;
         }
     }
 
@@ -195,8 +201,12 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         {
             base.Read(ele);
 
-            MaxMatrials = Convert.ToInt32(ele.GetAttribute("MaxMatrials"));
-            MaxParticels = Convert.ToInt32(ele.GetAttribute("MaxParticels"));
+            // 同上：解析失败时保留构造函数中来自 AssetsCheckerConfig 的默认值
+            // Same as above: preserve the AssetsCheckerConfig defaults on parse failure
+            if (int.TryParse(ele.GetAttribute("MaxMatrials"), out int maxMatrials))
+                MaxMatrials = maxMatrials;
+            if (int.TryParse(ele.GetAttribute("MaxParticels"), out int maxParticels))
+                MaxParticels = maxParticels;
         }
     }
 }

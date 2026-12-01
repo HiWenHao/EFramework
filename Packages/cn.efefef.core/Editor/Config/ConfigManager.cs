@@ -28,11 +28,16 @@ namespace EasyFramework.Edit
         public const string ConfigEditPath = "Assets/Editor Resources/Configs";
         public const string ConfigRuntimePath = "Assets/Resources/Configs";
 
-        // 按类型缓存：同类配置全局一份，避免每次 Get 都查 AssetDatabase
-        private static readonly Dictionary<Type, ScriptableObject> Cache = new();
+        // 按类型缓存实例列表：同类配置可能有多份（如 TodoListConfig），用列表保留全部实例，
+        // 避免后创建/后加载的实例把先前的引用覆盖掉
+        // <para>Cache instances in a per-type list: a type may have multiple assets (e.g.
+        // TodoListConfig); keeping every instance avoids a later create/load overwriting an earlier one.</para>
+        private static readonly Dictionary<Type, List<ScriptableObject>> Cache = new();
 
-        // 正在创建的类型：防止创建过程里又 Get 同类型导致递归
-        private static Type _creating;
+        // 正在创建的类型集合：防止创建过程里又 Get 同类型导致递归；不同类型允许嵌套，互不覆盖
+        // <para>Types currently being created: prevents same-type reentrancy while allowing nested
+        // creation of different types without overwriting each other.</para>
+        private static readonly HashSet<Type> _creating = new();
 
         public static PathConfig Path => Get<PathConfig>(ConfigEditPath);
         public static ProjectConfig Project => Get<ProjectConfig>(ConfigRuntimePath);
@@ -53,11 +58,26 @@ namespace EasyFramework.Edit
             if (!forceCreate)
             {
                 // cached != null 用 Unity 重载的 == 识别 fake-null：资产被重新导入后旧引用
-                // 仍在字典里但 Unity 层已销毁，`is T` 会误判有效并返回坏对象
-                if (Cache.TryGetValue(typeof(T), out ScriptableObject cached) && cached != null && cached is T typed)
+                // 仍在列表里但 Unity 层已销毁，`is T` 会误判有效并返回坏对象；顺手清理失效条目
+                // 从后往前找：与旧行为一致，优先返回最近一次缓存的实例
+                if (Cache.TryGetValue(typeof(T), out var cachedList))
                 {
-                    if (focusExisting) Focus(typed);
-                    return typed;
+                    for (int i = cachedList.Count - 1; i >= 0; i--)
+                    {
+                        ScriptableObject cached = cachedList[i];
+                        if (cached == null)
+                        {
+                            cachedList.RemoveAt(i);
+                            continue;
+                        }
+                        if (cached is T typed)
+                        {
+                            if (focusExisting) Focus(typed);
+                            return typed;
+                        }
+                    }
+                    if (cachedList.Count == 0)
+                        Cache.Remove(typeof(T));
                 }
 
                 if (EditorUtils.CheckAssets<T>(out string configPath))
@@ -65,17 +85,16 @@ namespace EasyFramework.Edit
                     var loaded = EditorUtils.LoadSettingAtPath<T>(configPath);
                     if (loaded != null)
                     {
-                        Cache[typeof(T)] = loaded;
+                        AddToCache(typeof(T), loaded);
                         if (focusExisting) Focus(loaded);
                         return loaded;
                     }
                 }
             }
 
-            if (_creating == typeof(T))
+            if (!_creating.Add(typeof(T)))
                 return null;
 
-            _creating = typeof(T);
             try
             {
                 string createPath = path ?? ConfigRuntimePath;
@@ -85,7 +104,7 @@ namespace EasyFramework.Edit
                     onCreated?.Invoke(created);
                     EditorUtility.SetDirty(created);
                     AssetDatabase.SaveAssets();
-                    Cache[typeof(T)] = created; // 强制创建时覆盖旧缓存，后续 Get 拿到新资产
+                    AddToCache(typeof(T), created); // 多份同类配置各自入缓存，不覆盖先前实例
                 }
                 else
                     D.Error($"[ConfigManager] 创建 {typeof(T).Name} 失败：路径 '{createPath}' 无效或目录只读。");
@@ -94,8 +113,23 @@ namespace EasyFramework.Edit
             }
             finally
             {
-                _creating = null;
+                _creating.Remove(typeof(T));
             }
+        }
+
+        /// <summary>
+        /// 将实例加入对应类型的缓存列表（去重，保留全部实例）
+        /// <para>Add an instance to its type's cache list (deduplicated, preserving all instances).</para>
+        /// </summary>
+        private static void AddToCache(Type type, ScriptableObject asset)
+        {
+            if (!Cache.TryGetValue(type, out var list))
+            {
+                list = new List<ScriptableObject>();
+                Cache[type] = list;
+            }
+            if (!list.Contains(asset))
+                list.Add(asset);
         }
 
         /// <summary>

@@ -114,11 +114,15 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                         string rootFolder = _ruleView.Settings[i].Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.jpg", SearchOption.AllDirectories);
-                        filePaths.AddRange(fileArr);
+                        // Directory.GetFiles 返回绝对路径，AssetImporter 只接受 Assets/... 相对路径
+                        // Directory.GetFiles returns absolute paths; AssetImporter only accepts Assets/... paths
+                        for (int k = 0; k < fileArr.Length; k++)
+                            filePaths.Add(ToAssetPath(fileArr[k]));
                         count += fileArr.Length;
 
                         fileArr = Directory.GetFiles(rootFolder, "*.png", SearchOption.AllDirectories);
-                        filePaths.AddRange(fileArr);
+                        for (int k = 0; k < fileArr.Length; k++)
+                            filePaths.Add(ToAssetPath(fileArr[k]));
                         count += fileArr.Length;
                     }
                     fileMaps[_ruleView.Settings[i]] = filePaths.ToArray();
@@ -135,7 +139,7 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 for (int i = 0; i < childFiles.Length; i++)
                 {
                     curFileIndex++;
-                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("Holdon"), curFileIndex / count);
+                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("Holdon"), curFileIndex / (float)count);
                     TextureInformation asset = GetTextureInformation(childFiles[i]);
                     asset.AssetDesc = msb.AssetDesc;
                     _showTextureInfo.Add(asset);
@@ -146,7 +150,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             #endregion
 
-            if (index == 0)
+            // index 需落在 Filtrates 有效范围内（列表刷新后 FiltrateIndex 可能已失效）
+            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
+            if (Filtrates == null || index <= 0 || index >= Filtrates.Length)
                 return;
 
             for (int i = _showTextureInfo.Count - 1; i >= 0; i--)
@@ -211,23 +217,45 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             List<TextureInformation> _textures = new List<TextureInformation>();
             for (int i = 0; i < _showTextureInfo.Count; i++)
             {
-                if (_showTextureInfo[i].MipMaps.Equals(_settingMap[_showTextureInfo[i].AssetDesc].MipMaps)) continue;
-                _textures.Add(_showTextureInfo[i]);
+                TextureInformation info = _showTextureInfo[i];
+                // 域重载/重新加载配置后映射可能缺少键值，用 TryGetValue 兜底
+                // The map may miss a key after domain reload; guard with TryGetValue
+                if (!_settingMap.TryGetValue(info.AssetDesc, out TextureSetting setting)) continue;
+                if (info.MipMaps == setting.MipMaps) continue;
+                _textures.Add(info);
             }
 
             for (int i = 0; i < _textures.Count; i++)
             {
                 EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), i / (float)_textures.Count);
-                TextureImporter texImp = AssetImporter.GetAtPath(_textures[i].FilePath) as TextureImporter;
+                TextureInformation info = _textures[i];
+                if (!_settingMap.TryGetValue(info.AssetDesc, out TextureSetting setting)) continue;
+                TextureImporter texImp = AssetImporter.GetAtPath(info.FilePath) as TextureImporter;
                 if (texImp == null) continue;
-                texImp.mipmapEnabled = _settingMap[_textures[i].AssetDesc].MipMaps;
-                _textures[i].MipMaps = _settingMap[_textures[i].AssetDesc].MipMaps;
+                texImp.mipmapEnabled = setting.MipMaps;
+                texImp.SaveAndReimport();
+                info.MipMaps = setting.MipMaps;
             }
 
             _textures.Clear();
             EditorUtility.ClearProgressBar();
             AssetDatabase.SaveAssets();
             EditorApplication.delayCall += AssetDatabase.Refresh;
+        }
+
+        /// <summary>
+        /// 将绝对路径转换为 AssetDatabase 可识别的 Assets 相对路径
+        /// <para>Convert an absolute path to an Assets-relative path accepted by AssetDatabase.</para>
+        /// </summary>
+        private static string ToAssetPath(string fullPath)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return fullPath;
+
+            string normalized = fullPath.Replace('\\', '/');
+            string dataPath = Application.dataPath.Replace('\\', '/');
+            if (normalized.StartsWith(dataPath, System.StringComparison.OrdinalIgnoreCase))
+                return "Assets" + normalized[dataPath.Length..];
+            return normalized;
         }
 
         /// <summary>

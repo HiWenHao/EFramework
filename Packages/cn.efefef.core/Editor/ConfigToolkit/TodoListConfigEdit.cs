@@ -142,7 +142,8 @@ namespace EasyFramework.Edit.TodoList
 
         void ShowListInfo()
         {
-            for (int i = 0; i < _taskCount.intValue; i++)
+            // 每轮重新计算上界：TaskCount 与各并行数组长度可能不一致，且删除任务后数组会缩短
+            for (int i = 0; i < GetTaskDisplayCount(); i++)
             {
                 EditorGUILayout.Space(6f);
                 _enabled.GetArrayElementAtIndex(i).boolValue = EditorGUILayout.BeginFoldoutHeaderGroup(_enabled.GetArrayElementAtIndex(i).boolValue,
@@ -208,8 +209,18 @@ namespace EasyFramework.Edit.TodoList
             }
         }
 
+        // 实际可绘制的任务数：取 TaskCount 与所有并行数组长度的最小值，防脏数据越界
+        // <para>Drawable task count: min of TaskCount and every parallel array length, guarding dirty data.</para>
+        private int GetTaskDisplayCount()
+        {
+            return Mathf.Min(_taskCount.intValue, _mark.arraySize, _title.arraySize,
+                _enabled.arraySize, _progress.arraySize, _description.arraySize);
+        }
+
         GUIStyle TaskStyle(int index, bool mark)
         {
+            // 序列化 Progress 可能是脏数据，钳制到颜色表范围内再作下标
+            index = Mathf.Clamp(index, 0, _contentColors.Length - 1);
             GUIStyle _style = mark ? _taskTitleMarkStyle : _taskTitleStyle;
 
             _style.hover.textColor = _contentColors[index];

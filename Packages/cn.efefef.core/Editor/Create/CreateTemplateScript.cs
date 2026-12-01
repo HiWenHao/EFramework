@@ -58,12 +58,26 @@ namespace EasyFramework.Edit.Create
             string path = "Assets";
             foreach (Object obj in Selection.GetFiltered(typeof(Object), SelectionMode.Assets))
             {
-                path = AssetDatabase.GetAssetPath(obj);
-                if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                string assetPath = AssetDatabase.GetAssetPath(obj);
+                if (string.IsNullOrEmpty(assetPath))
                     continue;
 
-                path = Path.GetDirectoryName(path);
-                break;
+                // 选中文件夹时 File.Exists 对相对资源路径恒为 false，必须用 IsValidFolder 判定
+                if (AssetDatabase.IsValidFolder(assetPath))
+                {
+                    path = assetPath;
+                    break;
+                }
+
+                // 选中文件时按工程根解析绝对路径（相对资源路径依赖编辑器 cwd 不可靠）
+                string fullPath = System.IO.Path.IsPathRooted(assetPath)
+                    ? assetPath
+                    : Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? string.Empty, assetPath);
+                if (File.Exists(fullPath))
+                {
+                    path = Path.GetDirectoryName(assetPath) ?? path;
+                    break;
+                }
             }
 
             return path;
@@ -99,7 +113,8 @@ namespace EasyFramework.Edit.Create
 
                     string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(newScriptPath);
 
-                    text = Regex.Replace(text, Regex.Escape(ScriptName), fileNameWithoutExtension);
+                    // 用 MatchEvaluator 返回替换文本：直接作为替换串时文件名中的 $ / ${} 会被当作捕获组解析
+                    text = Regex.Replace(text, Regex.Escape(ScriptName), _ => fileNameWithoutExtension);
 
                     var encoding = new UTF8Encoding(true, false);
                     using (var writer = new StreamWriter(fullPath, false, encoding))

@@ -68,6 +68,12 @@ namespace EasyFramework.Windows.ScriptTools
         // 待执行的数据刷新（点击只登记意图，真正刷新延后到下一次 Layout 事件）
         private PendingWork _pendingWork = PendingWork.None;
 
+        /// <summary>
+        /// 失效条目触发的自动重扫是否已执行；每次用户主动扫描后重置。
+        /// <para>Whether the auto rescan triggered by invalid entries has been used; reset on every user-initiated scan.</para>
+        /// </summary>
+        private bool _invalidEntryRescanDone;
+
         [MenuItem(MenuItemToolkit.Tools + "🔍 Script Tools", false, MenuItemToolkit.ToolsPriority + 2)]
         private static void OpenWindow()
         {
@@ -119,6 +125,7 @@ namespace EasyFramework.Windows.ScriptTools
                 EditorGUILayout.BeginHorizontal();
                 if (GUILayout.Button(LC.Combine("Find")))
                 {
+                    _invalidEntryRescanDone = false;
                     _pendingWork = PendingWork.MissingScan;
                 }
 
@@ -130,6 +137,7 @@ namespace EasyFramework.Windows.ScriptTools
                 if (_missingOpt != _missingTempOpt)
                 {
                     _missingTempOpt = _missingOpt;
+                    _invalidEntryRescanDone = false;
                     _pendingWork = PendingWork.MissingScan;
                 }
 
@@ -291,8 +299,10 @@ namespace EasyFramework.Windows.ScriptTools
 
             // 目标对象已被销毁（场景/预制体被改动）：登记一次重扫。
             // 注意不能在这里直接重扫——绘制过程中改变数据会让本次 GUI pass 的控件数量与 Layout 缓存不一致，触发 ExitGUIException
-            if (invalidCount > 0)
+            // 一次性标记：自动重扫每轮只登记一次，目标持续失效时不会因每次 Repaint 重复登记而无限刷新
+            if (invalidCount > 0 && !_invalidEntryRescanDone)
             {
+                _invalidEntryRescanDone = true;
                 _pendingWork = PendingWork.MissingScan;
             }
 
