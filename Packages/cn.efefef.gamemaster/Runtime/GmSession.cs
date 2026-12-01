@@ -62,6 +62,10 @@ namespace EasyFramework.GameMaster
         // 会话取消令牌源（Quit 后为 null，作为代际守卫）
         private CancellationTokenSource _sessionCts = new CancellationTokenSource();
 
+        // CancelAll 退役的 CTS：在途命令可能仍持有其 Token，不能立即 Dispose，
+        // 统一留到会话 Dispose 时释放。
+        private readonly List<CancellationTokenSource> _retiredCts = new List<CancellationTokenSource>();
+
         // 是否正在执行（重入保护；只影响本会话）
         private bool _running;
 
@@ -204,8 +208,17 @@ namespace EasyFramework.GameMaster
         /// </summary>
         internal void CancelAll()
         {
-            if (_sessionCts is { IsCancellationRequested: false })
-                _sessionCts.Cancel();
+            var current = _sessionCts;
+            if (current == null) return;
+
+            // 只取消"当前在途"命令：取消后立即换一个新 CTS 供后续命令使用。
+            // 原实现永久 Cancel 同一个 CTS，导致 CancelAll 之后所有命令恒被取消。
+            if (!current.IsCancellationRequested)
+            {
+                current.Cancel();
+                _retiredCts.Add(current);
+                _sessionCts = new CancellationTokenSource();
+            }
         }
 
         /// <summary>
@@ -248,6 +261,9 @@ namespace EasyFramework.GameMaster
             _history.Clear();
             _sessionCts?.Dispose();
             _sessionCts = null;
+            foreach (var retired in _retiredCts)
+                retired.Dispose();
+            _retiredCts.Clear();
         }
 
         #endregion

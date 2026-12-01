@@ -190,8 +190,14 @@ namespace EasyFramework.Managers.Assets
 
             foreach (var cfg in _registeredConfigs)
             {
-                var result = await CheckSubPackageUpdate(cfg);
-                if (result) anyNeedUpdate = true;
+                await CheckSubPackageUpdate(cfg);
+                var info = _subPackages[cfg.PackageName];
+                // 用 Checked 判断检查是否成功完成（返回值只表示"是否需要更新"）：
+                // 版本/Manifest/初始化失败时 Checked 保持 false，必须整体失败。
+                if (!info.Checked)
+                    return false;
+                if (info.NeedUpdate)
+                    anyNeedUpdate = true;
             }
 
             return anyNeedUpdate;
@@ -216,8 +222,10 @@ namespace EasyFramework.Managers.Assets
             await InitializeSubPackage(pkg, cfg);
             if (pkg.InitializeStatus != EOperationStatus.Succeed)
             {
-                info.Checked = true;
-                info.NeedUpdate = false;
+                Error($"[{cfg.PackageName}] 子包初始化失败");
+                // 初始化失败不能标记为"检查完成且无需更新"：会让核心包被静默跳过。
+                info.Checked = false;
+                info.NeedUpdate = true;
                 return false;
             }
 
@@ -227,6 +235,10 @@ namespace EasyFramework.Managers.Assets
             if (versionOp.Status != EOperationStatus.Succeed)
             {
                 Error($"[{cfg.PackageName}] 获取远程版本失败: {versionOp.Error}");
+                // 检查未完成且标记为需要更新：避免调用方把失败当成"无需更新"静默跳过，
+                // 同时也让下次重试能重新检查（Checked 保持 false）。
+                info.Checked = false;
+                info.NeedUpdate = true;
                 return false;
             }
 
@@ -243,7 +255,10 @@ namespace EasyFramework.Managers.Assets
             if (manifestOp.Status != EOperationStatus.Succeed)
             {
                 Error($"[{cfg.PackageName}] 更新 Manifest 失败: {manifestOp.Error}");
-                info.NeedUpdate = false;
+                // 不能置 NeedUpdate=false：否则下载流程会认为无需更新而静默跳过，
+                // 缺包却被判定为更新完成。保持 true 让调用方失败退出、下次重试。
+                info.Checked = false;
+                info.NeedUpdate = true;
                 return false;
             }
 
@@ -379,8 +394,11 @@ namespace EasyFramework.Managers.Assets
                 var info = _subPackages[cfg.PackageName];
                 if (!info.Checked)
                 {
-                    // 还没有检查过，先检查
+                    // 还没有检查过，先检查。检查失败必须中止启动，
+                    // 否则缺包会被判定为"无需更新"而静默跳过，最终带残缺资源进游戏。
                     await CheckSubPackageUpdate(cfg);
+                    if (!info.Checked)
+                        return false;
                 }
 
                 if (!info.NeedUpdate) continue;
@@ -392,9 +410,22 @@ namespace EasyFramework.Managers.Assets
                 // 下载成功后保存版本
                 SaveLocalVersion(cfg.PackageName, info.RemoteVersion);
                 info.LocalVersion = info.RemoteVersion;
+                info.CompletedTagSets.Clear(); // 版本已推进，旧的部分下载记录失效
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 把 tag 集合规范化为稳定的去重键（排序后拼接，避免顺序不同产生不同键）。
+        /// <para>Build a stable dedup key from a tag set (sorted so order does not matter).</para>
+        /// </summary>
+        private static string BuildTagKey(string[] tags)
+        {
+            if (tags == null || tags.Length == 0) return string.Empty;
+            var copy = (string[])tags.Clone();
+            System.Array.Sort(copy, System.StringComparer.Ordinal);
+            return string.Join("\u0001", copy);
         }
 
         /// <summary>
@@ -426,15 +457,34 @@ namespace EasyFramework.Managers.Assets
             }
 
             if (!info.Checked)
+            {
                 await CheckSubPackageUpdate(info.Config);
+                if (!info.Checked) return false; // 检查失败不能当成"无需更新"
+            }
 
             if (!info.NeedUpdate) return true;
+
+            // 部分下载（tags 非空）：按 tag 组合去重，且绝不提交整个包版本——
+            // 否则其它 tag 的资源会因 NeedUpdate 变 false 而永不下载。
+            string tagKey = BuildTagKey(tags);
+            bool isPartial = tags != null && tags.Length > 0;
+            if (isPartial && info.CompletedTagSets.Contains(tagKey))
+                return true;
 
             bool success = await DownloadSubPackage(info, onStart, onProgress, onFinish, onError, tags);
             if (success)
             {
-                SaveLocalVersion(packageName, info.RemoteVersion);
-                info.LocalVersion = info.RemoteVersion;
+                if (isPartial)
+                {
+                    info.CompletedTagSets.Add(tagKey);
+                }
+                else
+                {
+                    // 仅全量下载成功才提交包版本
+                    SaveLocalVersion(packageName, info.RemoteVersion);
+                    info.LocalVersion = info.RemoteVersion;
+                    info.CompletedTagSets.Clear();
+                }
             }
 
             return success;
@@ -557,10 +607,17 @@ namespace EasyFramework.Managers.Assets
                 YooAssets.SetDefaultPackage(_package);
             }
 
-            _isChecked = true;
             if (_package.InitializeStatus != EOperationStatus.Succeed)
                 await CreateInitializeParameters(_package);
-            await GetRemotePackageVersionAsync();
+
+            // 版本请求失败必须让整体检查失败：原来丢弃返回值，失败时仍标记 _isChecked=true
+            // 并继续，_packageVersion 未被赋值，后续 StartUpdatePatches 会落盘空/旧版本。
+            if (!await GetRemotePackageVersionAsync())
+            {
+                _isChecked = false; // 允许下次重试
+                return false;
+            }
+            _isChecked = true;
             return await UpdatePackageManifestAsync() && _isNeedUpdate;
         }
 
@@ -588,15 +645,25 @@ namespace EasyFramework.Managers.Assets
 
             var downloader = await CreateDownloader();
 
+            // 无文件需要下载：Manifest 已是最新，可安全落盘版本（修复版本落盘时机）。
+            // 守卫版本号有效性：版本请求从未成功过时不能落盘空值，否则会污染本地版本缓存。
             if (downloader == null || downloader.TotalDownloadCount == 0)
+            {
+                if (!string.IsNullOrEmpty(_packageVersion))
+                    SaveLocalVersion(PackageName, _packageVersion);
                 return true;
+            }
 
             downloader.DownloadFileBeginCallback = onStartDownloadFile;
             downloader.DownloadUpdateCallback = onDownloadProgressUpdate;
             downloader.DownloadFinishCallback = onDownloadOver;
             downloader.DownloadErrorCallback = onDownloadError;
 
-            return await StartDownloader(downloader);
+            bool success = await StartDownloader(downloader);
+            // 仅下载成功后提交版本：失败/中断时保留旧版本，下次启动仍会继续更新
+            if (success && !string.IsNullOrEmpty(_packageVersion))
+                SaveLocalVersion(PackageName, _packageVersion);
+            return success;
         }
 
         #endregion
@@ -717,8 +784,10 @@ namespace EasyFramework.Managers.Assets
             await operation.ToUniTask();
             if (operation.Status == EOperationStatus.Succeed)
             {
-                // Manifest 更新成功后保存版本
-                SaveLocalVersion(PackageName, _packageVersion);
+                // 此处只更新 Manifest，不落盘版本。
+                // 版本必须在补丁资源真正下载成功后提交（见 StartDownloader）：
+                // 若在检查阶段就写本地版本，一旦下载失败/中断，下次启动会因版本已相等而跳过更新，
+                // 导致游戏带残缺缓存运行。
                 return true;
             }
 

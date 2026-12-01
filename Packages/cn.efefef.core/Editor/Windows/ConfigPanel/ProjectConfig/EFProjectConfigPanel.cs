@@ -149,7 +149,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             if (string.IsNullOrEmpty(_editorUser))
                 _editorUser = Environment.UserName;
 
-            EditorPrefs.SetString($"{ConfigManager.Project.AppConst.AppPrefix}EditorUser", _editorUser);
+            // AppConst 是可选配置（ProjectConfig._appConst 无初始值，全仓无赋值点），
+            // 直接解引用会在首次打开设置面板时 NRE。回退到默认前缀（与 LocalUserSettings 一致）。
+            string appPrefix = ConfigManager.Project?.AppConst?.AppPrefix ?? AppConstConfig.DefaultAppPrefix;
+            EditorPrefs.SetString($"{appPrefix}EditorUser", _editorUser);
 
             _systemInfoSwitch = true;
         }

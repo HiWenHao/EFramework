@@ -602,7 +602,13 @@ namespace EasyFramework.Packages
         /// <exception cref="NotSupportedException">不支持的远端类型<para>Thrown for an unsupported platform.</para></exception>
         public static string GetRawUrl(ServerType platform, string owner, string repo, string branch, string filePath)
         {
-            string encodedPath = Uri.EscapeDataString(filePath);
+            // 必须按路径段分别编码：EscapeDataString 会把 '/' 编码成 %2F，
+            // raw.githubusercontent.com / gitee 不会把 %2F 还原为路径分隔符 → 恒 404。
+            // 逐段编码后保留 '/' 分隔符，仅对空格等非法字符转义。
+            var segments = filePath.Split('/');
+            for (int i = 0; i < segments.Length; i++)
+                segments[i] = Uri.EscapeDataString(segments[i]);
+            string encodedPath = string.Join("/", segments);
             return platform switch
             {
                 ServerType.GitHub => $"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{encodedPath}",

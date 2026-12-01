@@ -52,5 +52,15 @@ namespace EasyFramework.Managers.Assets
         /// <para>The locally cached version string</para>
         /// </summary>
         public string LocalVersion;
+
+        /// <summary>
+        /// 按 tag 部分下载已完成的 tag 组合键集合（键 = 排序后 join 的 tags）。
+        /// 部分下载成功不能提交整个包版本，否则其它 tag 会被误判为无需更新；
+        /// 用此集合记录每个 tag 组合的完成状态，版本变化时清空。
+        /// <para>Completed tag-combination keys for partial downloads. A partial download must not
+        /// commit the whole package version, otherwise other tags would be treated as up-to-date.</para>
+        /// </summary>
+        public System.Collections.Generic.HashSet<string> CompletedTagSets =
+            new System.Collections.Generic.HashSet<string>();
     }
 }

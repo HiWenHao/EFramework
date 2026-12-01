@@ -346,7 +346,9 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
                         for (int i = rightIndex; i < index; i++)
                         {
-                            rightComponent = _rightComponentList[rightIndex];
+                            // 必须用循环变量 i：原来固定取 rightIndex 会把同一个组件重复添加，
+                            // 其余缺失组件永远不显示。
+                            rightComponent = _rightComponentList[i];
 
                             childInfo = AddComponentInfo(info, null, rightComponent, rightComponent.GetType().FullName,
                                 MissType.missLeft);
@@ -428,35 +430,48 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
             if (missType == MissType.allExist)
             {
-                SerializedObject leftSO = new SerializedObject(left);
-                SerializedObject rightSO = new SerializedObject(right);
-
-                var property = leftSO.GetIterator();
-
-                bool enterChildren = true;
-
-                if (property.Next(true)) //跳过base
+                using (SerializedObject leftSO = new SerializedObject(left))
+                using (SerializedObject rightSO = new SerializedObject(right))
                 {
-                    do
+                    // 逐属性比较两侧同路径的值。原实现只遍历左侧属性、从未与右侧比较，
+                    // contentEqual 恒 true，Prefab 组件差异永远不会显示，工具核心结论错误。
+                    var property = leftSO.GetIterator();
+                    bool enterChildren = true;
+
+                    if (property.Next(true)) // 跳过 base
                     {
-                        enterChildren = true;
-
-                        var path = property.propertyPath;
-
-                        if (string.IsNullOrWhiteSpace(path))
+                        do
                         {
-                            continue;
-                        }
+                            enterChildren = true;
+                            var path = property.propertyPath;
+                            if (string.IsNullOrWhiteSpace(path))
+                                continue;
 
-                        if (property.propertyType == SerializedPropertyType.ObjectReference)
-                        {
-                            enterChildren = false;
-                        }
-                    } while (property.Next(enterChildren));
+                            // m_Script 两侧相同（调用方已确保组件类型一致），无需比较
+                            if (path == "m_Script")
+                                continue;
+
+                            var rightProp = rightSO.FindProperty(path);
+                            if (rightProp == null)
+                            {
+                                // 右侧缺该属性 → 内容不等
+                                contentEqual = false;
+                                enterChildren = false;
+                            }
+                            else
+                            {
+                                if (property.propertyType == SerializedPropertyType.ObjectReference)
+                                    enterChildren = false;
+
+                                if (!SerializedPropertiesEqual(property, rightProp))
+                                {
+                                    contentEqual = false;
+                                    enterChildren = false; // 属性不等时不必再比其子节点
+                                }
+                            }
+                        } while (property.Next(enterChildren));
+                    }
                 }
-
-                leftSO.Dispose();
-                rightSO.Dispose();
             }
 
             if (contentEqual)
@@ -465,6 +480,90 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
             }
 
             return info;
+        }
+
+        /// <summary>
+        /// 比较两个同路径 SerializedProperty 的值是否相等。
+        /// 对象引用比较实例 ID（跨 Prefab 时用 GUID/fileID 更准确，此处以引用目标是否为同一对象为准）。
+        /// </summary>
+        private static bool SerializedPropertiesEqual(SerializedProperty a, SerializedProperty b)
+        {
+            if (a.propertyType != b.propertyType) return false;
+
+            switch (a.propertyType)
+            {
+                case SerializedPropertyType.Integer:
+                    return a.intValue == b.intValue;
+                case SerializedPropertyType.Boolean:
+                    return a.boolValue == b.boolValue;
+                case SerializedPropertyType.Float:
+                    return Mathf.Approximately(a.floatValue, b.floatValue);
+                case SerializedPropertyType.String:
+                    return a.stringValue == b.stringValue;
+                case SerializedPropertyType.Color:
+                    return a.colorValue == b.colorValue;
+                case SerializedPropertyType.Vector2:
+                    return a.vector2Value == b.vector2Value;
+                case SerializedPropertyType.Vector3:
+                    return a.vector3Value == b.vector3Value;
+                case SerializedPropertyType.Vector4:
+                    return a.vector4Value == b.vector4Value;
+                case SerializedPropertyType.Rect:
+                    return a.rectValue == b.rectValue;
+                case SerializedPropertyType.Bounds:
+                    return a.boundsValue == b.boundsValue;
+                case SerializedPropertyType.Quaternion:
+                    return a.quaternionValue == b.quaternionValue;
+                case SerializedPropertyType.Vector2Int:
+                    return a.vector2IntValue == b.vector2IntValue;
+                case SerializedPropertyType.Vector3Int:
+                    return a.vector3IntValue == b.vector3IntValue;
+                case SerializedPropertyType.RectInt:
+                    return a.rectIntValue == b.rectIntValue;
+                case SerializedPropertyType.BoundsInt:
+                    return a.boundsIntValue == b.boundsIntValue;
+                case SerializedPropertyType.Enum:
+                    return a.enumValueIndex == b.enumValueIndex;
+                case SerializedPropertyType.Character:
+                    return a.intValue == b.intValue;
+                case SerializedPropertyType.LayerMask:
+                    return a.intValue == b.intValue;
+                case SerializedPropertyType.AnimationCurve:
+                {
+                    // 不能比较引用：两个 Prefab 上的曲线是不同对象，数值相同也应判等。
+                    var ca = a.animationCurveValue;
+                    var cb = b.animationCurveValue;
+                    if (ca == null || cb == null) return ca == cb;
+                    if (ca.length != cb.length) return false;
+                    for (int i = 0; i < ca.length; i++)
+                    {
+                        var ka = ca[i];
+                        var kb = cb[i];
+                        if (!Mathf.Approximately(ka.time, kb.time) ||
+                            !Mathf.Approximately(ka.value, kb.value) ||
+                            !Mathf.Approximately(ka.inTangent, kb.inTangent) ||
+                            !Mathf.Approximately(ka.outTangent, kb.outTangent))
+                            return false;
+                    }
+                    return true;
+                }
+                case SerializedPropertyType.Gradient:
+                {
+                    // Gradient 无公开逐键比较接口，保守判为不等（可能误报，但不会漏报真实差异）
+                    return false;
+                }
+                case SerializedPropertyType.ArraySize:
+                    return a.intValue == b.intValue;
+                case SerializedPropertyType.ObjectReference:
+                    return a.objectReferenceInstanceIDValue == b.objectReferenceInstanceIDValue;
+                case SerializedPropertyType.Generic:
+                case SerializedPropertyType.FixedBufferSize:
+                    // 容器/固定缓冲区本身无标量值，交给子节点递归比较
+                    return true;
+                default:
+                    // 未知类型保守判定为不等，避免漏报差异
+                    return false;
+            }
         }
     }
 }

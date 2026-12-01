@@ -87,10 +87,19 @@ namespace EasyFramework.Archive
                 if (EditorUtility.DisplayDialog(LC.Combine("Archive.ResetSettingsTitle"),
                         LC.Combine("Archive.ResetSettingsHint"), LC.Combine("Reset"), LC.Combine("Cancel")))
                 {
+                    // 加密盐决定 AES 密钥派生：一旦重置/改成默认值，所有既有存档（含备份）
+                    // 都无法解密，属不可逆数据丢失。重置其它字段时必须保留当前盐。
+                    string preservedSalt = _config.encryptionSalt;
+
                     var defaults = ScriptableObject.CreateInstance<ArchiveConfig>();
 
                     // 用 CopySerialized 替代逐字段赋值，新增字段不会遗漏
                     EditorUtility.CopySerialized(defaults, _config);
+
+                    // 恢复唯一盐（空值兜底重新生成，覆盖旧配置可能缺失的情况）
+                    _config.encryptionSalt = string.IsNullOrEmpty(preservedSalt)
+                        ? $"EF.Archive.{System.Guid.NewGuid():N}"
+                        : preservedSalt;
 
                     EditorUtility.SetDirty(_config);
                     AssetDatabase.SaveAssets();

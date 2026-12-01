@@ -721,12 +721,22 @@ namespace EasyFramework.Dataable
             // 原实现用字面量 "Datas/__tables__.xlsx" 等做精确替换，只在默认源路径下成立；
             // 用户自定义 LubanSourcePath 时 conf 里的 fileName 前缀不同，替换静默失效，
             // 单表生成仍指向原始全量表。改为按 schema 文件名匹配任意前缀。
-            text = ReplaceJsonFileName(text, "Defines", Path.Combine(sourceRoot, "Defines"));
+            //
+            // 路径基准：sourceRoot 是数据根（默认 EFTools/Datable/Datas/），
+            // 而 luban.conf 里的 "Defines" 与 dataDir:"Datas" 都相对其父目录 EFTools/Datable/。
+            // 原实现误用 Path.Combine(sourceRoot, "Defines")/("Datas") 多拼了一层 Datas，
+            // 导致单表生成的临时 conf 指向不存在的 Datas/Defines 与 Datas/Datas。
+            string dataRoot = sourceRoot.TrimEnd('/', '\\');
+            // Defines 与 luban.conf 同级（EFTools/Datable），以 conf 实际所在目录为基准，
+            // 不依赖数据源路径的层级关系（自定义 LubanSourcePath 到工程外时仍正确）。
+            string datableRoot = Path.GetDirectoryName(sourceConf) ?? dataRoot;
+
+            text = ReplaceJsonFileName(text, "Defines", Path.Combine(datableRoot, "Defines"));
             text = ReplaceJsonFileName(text, "__tables__.xlsx", tempTables);
-            text = ReplaceJsonFileName(text, "__beans__.xlsx", Path.Combine(sourceRoot, "__beans__.xlsx"));
-            text = ReplaceJsonFileName(text, "__enums__.xlsx", Path.Combine(sourceRoot, "__enums__.xlsx"));
+            text = ReplaceJsonFileName(text, "__beans__.xlsx", Path.Combine(dataRoot, "__beans__.xlsx"));
+            text = ReplaceJsonFileName(text, "__enums__.xlsx", Path.Combine(dataRoot, "__enums__.xlsx"));
             text = text.Replace("\"dataDir\": \"Datas\"",
-                $"\"dataDir\": \"{Path.Combine(sourceRoot, "Datas").Replace('\\', '/')}\"");
+                $"\"dataDir\": \"{dataRoot.Replace('\\', '/')}\"");
 
             File.WriteAllText(targetConf, text);
         }
