@@ -173,12 +173,15 @@ namespace EasyFramework.Ui
                 animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out var duration, out var curve);
                 if (duration > 0f)
                 {
+                    // 先 ViewEnable 完成换父（如从 Cache 容器回到显示容器），GetSlideOffset 才能按
+                    // 显示容器的尺寸计算滑入偏移；否则沿用旧父节点尺寸会导致滑入距离不匹配。
+                    ViewEnable(uiView, isChild);
+
                     if (type == UiViewAnimationType.Scale)
                         uiView.View.localScale = Vector3.zero;
                     else
                         uiView.View.anchoredPosition = GetSlideOffset(type, uiView.View);
 
-                    ViewEnable(uiView, isChild);
                     beforeAnim?.Invoke();
                     await AnimateOpen(uiView.View, type, duration, curve, token);
                 }
@@ -197,7 +200,8 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 播放退场动画后关闭视窗（仅在 reverseOnClose 为 true 时播放）
         /// </summary>
-        private async UniTask ViewCloseWithAnim(IUiView uiView, bool immediateDestroy, bool onlyDisable)
+        private async UniTask ViewCloseWithAnim(IUiView uiView, bool immediateDestroy, bool onlyDisable,
+            bool callDisable = true)
         {
             var type = uiView.Binding.ViewAnimationType;
             // 关闭时先取消入场动画，避免两个任务并发写 RectTransform
@@ -208,14 +212,14 @@ namespace EasyFramework.Ui
                 if (type == UiViewAnimationType.None || !uiView.Binding.CloseViewReverseAnimation ||
                     animationConfig is null)
                 {
-                    ViewClose(uiView, immediateDestroy, onlyDisable);
+                    ViewClose(uiView, immediateDestroy, onlyDisable, callDisable);
                     return;
                 }
 
                 animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out float duration, out AnimationCurve curve);
                 if (uiView.View is not null && uiView.View.gameObject.activeSelf && duration > 0f)
                     await AnimateClose(uiView.View, type, duration, curve, token);
-                ViewClose(uiView, immediateDestroy, onlyDisable);
+                ViewClose(uiView, immediateDestroy, onlyDisable, callDisable);
             }
             finally
             {

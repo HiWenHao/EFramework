@@ -152,7 +152,7 @@ namespace EasyFramework.Ui
                 }
             }
 
-            //检测index是否变化：保留原始的无界计数语义，不做 Clamp
+            //检测index是否变化：索引已取模，始终落在 [0, ElementCount)
             UpdateIndex();
         }
 
@@ -215,19 +215,21 @@ namespace EasyFramework.Ui
 
         #region Private Function
 
-        //  按 header 累积位置反推索引；减 1 用于规避整步长时的浮点舍入误差
+        //  按 header 累积位置反推当前居中元素索引，并取模映射到 [0, ElementCount)
         private void UpdateIndex()
         {
             if (_header == null)
                 return;
 
             float step = GetElementStep();
-            if (step <= 1f)
+            if (step <= 1f || ElementCount <= 0)
                 return;
 
             float position = _moveAxis == AxisType.Horizontal ? _header.localPosition.x : _header.localPosition.y;
-            int index = (int)(position / (step - 1f));
-            _index = index <= 0 ? Mathf.Abs(index) : ElementCount - index;
+            //  header 每移动一个真实步长即切换一个元素；取负号是因为向正方向拖动时居中元素序号前移。
+            //  RoundToInt 消除整步长附近的浮点误差，取模保证索引非负且不越界。
+            int rawIndex = Mathf.RoundToInt(-position / step);
+            _index = ((rawIndex % ElementCount) + ElementCount) % ElementCount;
 
             if (_index != _preIndex)
             {

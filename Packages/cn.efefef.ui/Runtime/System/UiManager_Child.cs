@@ -337,7 +337,7 @@ namespace EasyFramework.Ui
         /// 播放退场动画后关闭子面板（供 CloseView(instance) 走子面板路径时调用）
         /// <para>Close a child after playing the exit animation (used by CloseView(instance) for child views).</para>
         /// </summary>
-        private async UniTask CloseChildWithAnim(IUiView child)
+        private async UniTask CloseChildWithAnim(IUiView child, bool callDisable = true)
         {
             if (child == null || child.Binding == null)
                 return;
@@ -360,20 +360,21 @@ namespace EasyFramework.Ui
             {
                 EndViewAnimation(child, cts);
             }
-            CloseChildView(child);
+            CloseChildView(child, callDisable);
         }
 
         /// <summary>
         /// 关闭子面板：按 AutoDestroy 决定回缓存复用或彻底销毁，并清理登记
         /// <para>Close a child: cache for reuse or destroy per AutoDestroy, then clean up registrations.</para>
         /// </summary>
-        private void CloseChildView(IUiView child)
+        /// <param name="callDisable">是否调用无参 Disable()。带参 CloseView 已触发带参 Disable 时为 false。</param>
+        private void CloseChildView(IUiView child, bool callDisable = true)
         {
             if (child == null) return;
 
             if (child.View != null && child.View.gameObject != null && child.View.gameObject.activeSelf)
             {
-                if (child is IUiDisable disable)
+                if (callDisable && child is IUiDisable disable)
                     disable.Disable();
                 child.View.gameObject.SetActive(false);
             }

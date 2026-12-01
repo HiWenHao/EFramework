@@ -139,14 +139,16 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 关闭视窗：调用 IUiDisable.Disable()（如实现）、SetActive false、缓存或销毁
         /// </summary>
-        private bool ViewClose(IUiView uiView, bool immediateDestroy, bool onlyDisable)
+        /// <param name="callDisable">是否调用无参 Disable()。参数化 CloseView 已调用带参 Disable，
+        /// 此时须传 false，避免同一次关闭触发两个钩子。</param>
+        private bool ViewClose(IUiView uiView, bool immediateDestroy, bool onlyDisable, bool callDisable = true)
         {
             if (null == uiView || null == uiView.View || null == uiView.View.gameObject)
                 return false;
 
             if (uiView.View.gameObject.activeSelf)
             {
-                if (uiView is IUiDisable disable)
+                if (callDisable && uiView is IUiDisable disable)
                     disable.Disable();
                 uiView.View.gameObject.SetActive(false);
             }

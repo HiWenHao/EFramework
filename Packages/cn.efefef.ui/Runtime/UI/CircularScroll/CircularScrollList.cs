@@ -790,10 +790,11 @@ namespace EasyFramework.Ui
                 yield return null;
             }
 
-            // 动画最后一帧(t=1)已用 Raw 写入 targetPos。循环模式下取模会把
-            // GetNearestLoopPosition 算出的超界目标拉回 0~contentSize，造成闪跳，故跳过；
-            // 非循环模式下 Center/Bottom 对齐可能产生负位置，仍须钳制回有效范围。
-            if (!_enableLoop)
+            // 动画最后一帧(t=1)已用 Raw 写入 targetPos。循环模式不能直接取模（会闪跳），
+            // 改为等价归一：取模位置的同时同步平移虚拟索引与 Item 锚点，视觉位置不变且坐标回归规范区间。
+            if (_enableLoop)
+                NormalizeLoopPositionAfterAnimation();
+            else
                 SetScrollPosition(targetPos);
             UpdateVisibleItems();
 
@@ -818,8 +819,10 @@ namespace EasyFramework.Ui
                 yield return null;
             }
 
-            // 同上：循环模式不取模重设（避免闪跳），非循环模式仍钳制到有效范围
-            if (!_enableLoop)
+            // 同上：循环模式做等价归一，非循环模式仍钳制到有效范围
+            if (_enableLoop)
+                NormalizeLoopPositionAfterAnimation();
+            else
                 SetScrollPosition(targetPos);
             UpdateVisibleItems();
 
@@ -895,6 +898,42 @@ namespace EasyFramework.Ui
             _content.anchoredPosition = _direction == Direction.Vertical
                 ? new Vector2(_content.anchoredPosition.x, position)
                 : new Vector2(-position, _content.anchoredPosition.y);
+        }
+
+        /// <summary>
+        /// 循环模式动画结束后做等价归一：把残留位置取模回 [0, contentSize)，并同步平移活跃槽位的
+        /// 虚拟索引与锚点位置，使每个 Item 的视觉位置保持不变。
+        /// <para>Normalize the residual scroll position after a loop-mode animation without changing what is
+        /// on screen: shift virtual indices and anchored positions by the same period count.</para>
+        /// </summary>
+        private void NormalizeLoopPositionAfterAnimation()
+        {
+            if (!_enableLoop || _content == null || _totalCount <= 0 || _itemSize <= 0f)
+                return;
+
+            float currentPos = GetScrollPosition();
+            float contentSize = _totalCount * _itemSize;
+            float normalizedPos = ModPositiveFloat(currentPos, contentSize);
+            if (Mathf.Approximately(normalizedPos, currentPos))
+                return;
+
+            // 位置变化了 contentSize 的整数倍（contentSize = totalCount * itemSize），
+            // 虚拟索引需同向平移相同倍数，锚点按新虚拟索引重设，视觉位置才不变。
+            int virtualShift = Mathf.RoundToInt((normalizedPos - currentPos) / _itemSize);
+            for (int i = 0; i < _activeSlots.Count; i++)
+            {
+                ItemSlot slot = _activeSlots[i];
+                slot.VirtualIndex += virtualShift;
+                _activeSlots[i] = slot;
+
+                RectTransform rt = slot.Item.RectTransform;
+                if (_direction == Direction.Vertical)
+                    rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, -slot.VirtualIndex * _itemSize);
+                else
+                    rt.anchoredPosition = new Vector2(slot.VirtualIndex * _itemSize, rt.anchoredPosition.y);
+            }
+
+            SetScrollPosition(normalizedPos);
         }
 
         private void ResetScrollPosition()

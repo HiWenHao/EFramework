@@ -134,14 +134,22 @@ namespace EasyFramework.Ui
         {
             vh.Clear();
 
+            // 绘制前确保数组容量：反序列化或 Awake 前重建网格时 _eachPercent 可能为 null/短数组，
+            // 用实际长度限制循环上界，避免直接按 _vertexCount 索引越界。
+            _vertexCount = Mathf.Max(MinVertexCount, _vertexCount);
+            EnsurePercentArray();
+            EnsureDirections();
+            int count = Mathf.Min(_vertexCount, Mathf.Min(_eachPercent.Length, _unitDirections.Length));
+            if (count < MinVertexCount)
+                return;
+
             float radius = GetEffectiveRadius();
             float minRadius = Mathf.Min(_minDistance, radius);
-            EnsureDirections();
 
             // 中心顶点采样贴图中心，外圈顶点按方向映射到半径 0.5 的圆，使 sprite/渐变完整铺满雷达形状
             const float Center = 0.5f;
             vh.AddVert(Vector3.zero, color, new Vector2(Center, Center));
-            for (int i = 0; i < _vertexCount; i++)
+            for (int i = 0; i < count; i++)
             {
                 float distance = Mathf.Lerp(minRadius, radius, _eachPercent[i]);
                 Vector2 direction = _unitDirections[i];
@@ -150,9 +158,9 @@ namespace EasyFramework.Ui
             }
 
             // 扇形三角化：中心点 0 与各相邻顶点两两成三角形
-            for (int i = 0; i < _vertexCount - 1; i++)
+            for (int i = 0; i < count - 1; i++)
                 vh.AddTriangle(0, i + 1, i + 2);
-            vh.AddTriangle(0, _vertexCount, 1);
+            vh.AddTriangle(0, count, 1);
         }
 
         /// <summary>

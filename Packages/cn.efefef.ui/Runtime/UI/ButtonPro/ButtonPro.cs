@@ -210,6 +210,7 @@ namespace EasyFramework.Ui
         private bool _isLongPressTriggered;         //  本次按压是否已经触发了长按事件
         private bool _isDragging;                   //  本次按压是否已经进入拖拽状态
         private float _lastClickTime;               //  上次单击发生的时间
+        private bool _hasCancelledDelayedClick;     //  本次按下取消了上一次被延迟的单击，超时未构成双击时需补发
         private Vector2 _pointerDownPosition;       //  按下时的屏幕坐标
         private int _activePointerId;               //  当前正在处理的指针 ID（鼠标左键为 -1，不能用作哨兵）
         private bool _hasActivePointer;             //  是否存在正在处理的按压指针
@@ -400,6 +401,7 @@ namespace EasyFramework.Ui
             _hasActivePointer = false;
             _lastDragDirection = MoveDirection.None;
             _holdProgressDirty = false;
+            _hasCancelledDelayedClick = false;
             ResetClickSequence();
         }
 
@@ -532,17 +534,24 @@ namespace EasyFramework.Ui
         {
             float currentTime = Time.realtimeSinceStartup;
             float interval = Mathf.Max(0f, doubleClickInterval);
-            _clickCount = currentTime - _lastClickTime <= interval && _clickCount < DoubleClickCount
-                ? _clickCount + 1
-                : 1;
+            bool withinInterval = currentTime - _lastClickTime <= interval && _clickCount < DoubleClickCount;
+            _clickCount = withinInterval ? _clickCount + 1 : 1;
             _lastClickTime = currentTime;
 
             if (!onDoubleClick.HasListener)
             {
+                _hasCancelledDelayedClick = false;
                 ResetClickSequence();
                 onClick.Invoke();
                 return;
             }
+
+            //  超时未构成双击：补发上一次被本次按下取消的延迟单击，避免第一次单击丢失。
+            //  标记只在本次判定消费一次，随后重置以免与本次新启动的单击重复。
+            bool needReissue = !withinInterval && _hasCancelledDelayedClick;
+            _hasCancelledDelayedClick = false;
+            if (needReissue)
+                onClick.Invoke();
 
             if (_clickCount == DoubleClickCount)
             {
@@ -602,6 +611,8 @@ namespace EasyFramework.Ui
 
             StopLongPressCoroutine();
             StopKeepPressCoroutine();
+            //  新手势按下会取消上一次被延迟的单击；先记录该事实，若本次最终超时未构成双击则需补发
+            _hasCancelledDelayedClick = _clickDelayCoroutine != null;
             StopClickDelayCoroutine();
 
             _activePointerId = eventData.pointerId;

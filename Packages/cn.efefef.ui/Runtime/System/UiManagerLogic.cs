@@ -22,11 +22,15 @@ namespace EasyFramework.Ui
 {
     public partial class UiManager
     {
+        // 缓存正交相机上次使用的屏幕高度，仅在分辨率变化时重算，避免每帧赋值
+        private int _lastOrthoScreenHeight;
+
         void ISingleton.Init()
         {
             UICamera = new GameObject("UICamera").AddComponent<Camera>();
             UICamera.orthographic = true;
             UICamera.orthographicSize = Screen.height / 2.0f;
+            _lastOrthoScreenHeight = Screen.height;
             UICamera.farClipPlane = 200.0f;
             UICamera.cullingMask = 1 << LayerMask.NameToLayer("UI");
             UICamera.clearFlags = CameraClearFlags.Depth;
@@ -110,6 +114,13 @@ namespace EasyFramework.Ui
 
         void IUpdate.Update(float elapse, float realElapse)
         {
+            // 分辨率/窗口尺寸变化时同步正交相机视野（1 像素 = 1 世界单位），避免缩放后视野不对
+            if (UICamera != null && _lastOrthoScreenHeight != Screen.height)
+            {
+                _lastOrthoScreenHeight = Screen.height;
+                UICamera.orthographicSize = Screen.height / 2.0f;
+            }
+
             foreach (var uiViews in _viewStackDic)
             {
                 for (int i = uiViews.Value.Count - 1; i >= 0; i--)

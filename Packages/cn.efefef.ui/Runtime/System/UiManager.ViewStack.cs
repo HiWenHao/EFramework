@@ -125,17 +125,25 @@ namespace EasyFramework.Ui
                 // Cache 复用前必须复位 Transform：关闭动画可能把 anchoredPosition/localScale
                 // 留在滑出位置或缩小态，复用后若不复位会导致界面不可见或错位。
                 // 复位早于 ViewEnableWithAnim 设置动画起始偏移，不会被覆盖。
-                if (uiView.View != null)
-                {
-                    uiView.View.anchoredPosition = Vector2.zero;
-                    uiView.View.localScale = Vector3.one;
-                }
+                ResetViewTransform(uiView);
 
                 return true;
             }
 
             uiView = null;
             return false;
+        }
+
+        /// <summary>
+        /// 复位从 Cache 恢复的视窗 Transform，避免关闭动画残留的滑出位置/缩放态导致界面错位。
+        /// <para>Reset the transform of a view recovered from cache; closing animations may leave
+        /// offset position or scale behind.</para>
+        /// </summary>
+        internal static void ResetViewTransform(IUiView uiView)
+        {
+            if (uiView?.View == null) return;
+            uiView.View.anchoredPosition = Vector2.zero;
+            uiView.View.localScale = Vector3.one;
         }
 
         /// <summary>

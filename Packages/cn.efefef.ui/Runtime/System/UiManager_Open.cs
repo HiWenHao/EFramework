@@ -81,7 +81,12 @@ namespace EasyFramework.Ui
             }
 
             if (InViewList(uiView, UIViewType.Cache))
+            {
                 _viewStackDic[UIViewType.Cache].Remove(uiView);
+                // 与 TryRecoverFromCache 保持一致：Cache 复用前复位 Transform，
+                // 否则关闭动画残留的滑出位置/缩放会让界面不可见或错位。
+                ResetViewTransform(uiView);
+            }
             else if (!InViewList(uiView, uiView.Binding.ViewType))
                 return false;
 

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * ================================================
  * Describe:         UI视窗关闭相关公开方法
  * Author:           Alvin8412
@@ -39,7 +39,7 @@ namespace EasyFramework.Ui
                 return false;
 
             (uiView as IUiDisable<TArgs1>).Disable(args1);
-            return await CloseView(uiView);
+            return await CloseViewCore(uiView, true);
         }
 
         /// <inheritdoc cref="CloseView{T, TArgs1}(TArgs1)"/>
@@ -50,7 +50,7 @@ namespace EasyFramework.Ui
                 return false;
 
             (uiView as IUiDisable<TArgs1, TArgs2>).Disable(args1, args2);
-            return await CloseView(uiView);
+            return await CloseViewCore(uiView, true);
         }
 
         /// <inheritdoc cref="CloseView{T, TArgs1}(TArgs1)"/>
@@ -61,7 +61,7 @@ namespace EasyFramework.Ui
                 return false;
 
             (uiView as IUiDisable<TArgs1, TArgs2, TArgs3>).Disable(args1, args2, args3);
-            return await CloseView(uiView);
+            return await CloseViewCore(uiView, true);
         }
 
         /// <inheritdoc cref="CloseView{T, TArgs1}(TArgs1)"/>
@@ -72,7 +72,7 @@ namespace EasyFramework.Ui
                 return false;
 
             (uiView as IUiDisable<TArgs1, TArgs2, TArgs3, TArgs4>).Disable(args1, args2, args3, args4);
-            return await CloseView(uiView);
+            return await CloseViewCore(uiView, true);
         }
 
         /// <inheritdoc cref="CloseView{T, TArgs1}(TArgs1)"/>
@@ -83,7 +83,7 @@ namespace EasyFramework.Ui
                 return false;
 
             (uiView as IUiDisable<TArgs1, TArgs2, TArgs3, TArgs4, TArgs5>).Disable(args1, args2, args3, args4, args5);
-            return await CloseView(uiView);
+            return await CloseViewCore(uiView, true);
         }
 
         /// <summary>
@@ -92,6 +92,13 @@ namespace EasyFramework.Ui
         /// </summary>
         /// <param name="uiView">要被关闭的视窗</param>
         public async UniTask<bool> CloseView(IUiView uiView)
+            => await CloseViewCore(uiView, false);
+
+        /// <summary>
+        /// 关闭视窗的内部实现。带标志版本不公开，避免外部误传 true 却未自行调用带参 Disable
+        /// 导致两个钩子都不触发。
+        /// </summary>
+        private async UniTask<bool> CloseViewCore(IUiView uiView, bool disableAlreadyCalled)
         {
             if (null == uiView)
                 return false;
@@ -99,14 +106,14 @@ namespace EasyFramework.Ui
             // 子面板不进全局栈：走子面板专用关闭路径（回子缓存），否则复用会失效
             if (uiView.Binding.IsChild && _childParentDic.ContainsKey(uiView))
             {
-                await CloseChildWithAnim(uiView);
+                await CloseChildWithAnim(uiView, !disableAlreadyCalled);
                 return true;
             }
 
             if (TryGetPredecessor(uiView, out var predecessor))
                 ViewEnable(predecessor);
 
-            await ViewCloseWithAnim(uiView, false, false);
+            await ViewCloseWithAnim(uiView, false, false, !disableAlreadyCalled);
             return true;
         }
 
