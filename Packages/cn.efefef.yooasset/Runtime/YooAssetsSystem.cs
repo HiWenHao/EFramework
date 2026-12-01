@@ -319,6 +319,14 @@ namespace EasyFramework.Managers.Assets
                 return null;
             }
 
+            // 并发同 key：await 期间另一个请求已写入缓存。释放本请求的句柄，复用缓存的那个，
+            // 否则后者覆盖前者时前者的引用计数永远泄漏。
+            if (_assetHandles.TryGetValue(key, out var existing) && existing.IsValid)
+            {
+                newHandle.Release();
+                return existing.AssetObject as T;
+            }
+
             _assetHandles[key] = newHandle;
             Log($"Loaded async: {packageName ?? DefaultPackageKey}:{path} [{pkg.PackageName}]");
             return newHandle.AssetObject as T;

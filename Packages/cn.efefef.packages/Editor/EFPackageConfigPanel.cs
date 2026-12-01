@@ -172,6 +172,9 @@ namespace EasyFramework.Packages
         /// </summary>
         private void RefreshLocalVersions()
         {
+            // 配置损坏时 packagesInfo 可能为 null（LoadWindowData 有判空，这里原先漏了）
+            if (_config?.packagesInfo == null) return;
+
             foreach (EFPackageInfo packageInfo in _config.packagesInfo)
             {
                 if (!ServerToolkit.TryReadPackageJsonVersion(packageInfo.Name, out string diskVersion))
@@ -776,6 +779,11 @@ namespace EasyFramework.Packages
 
         private void GetLocalPackages()
         {
+            // GetPackageConfig 返回的新 PackageConfig 可能未初始化列表，判空后在下面重建
+            if (_config == null) return;
+            if (_config.packagesInfo == null)
+                _config.packagesInfo = new List<EFPackageInfo>();
+
             _config.packagesInfo.Clear();
             _packageFolder.Clear();
 

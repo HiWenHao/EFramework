@@ -345,8 +345,7 @@ namespace EasyFramework.Systems.Net
         {
             var session = GetSession(sessionId);
             if (session == null) return false;
-            session.Send(opcode, payload);
-            return true;
+            return session.Send(opcode, payload);
         }
 
         /// <summary>

@@ -731,8 +731,9 @@ namespace EasyFramework.Systems.Net
             int fragmentCount = count <= _mss ? 1 : (count + _mss - 1) / _mss;
             if (fragmentCount > 255) return -2;
 
-            // 对端窗口放不下
-            if (fragmentCount > _rcvWnd) return -3;
+            // 发送分片上限应取发送窗口与对端窗口的较小值（对齐 kcp.c 的 min(snd_wnd, rmt_wnd)）。
+            // 原实现误用本地接收窗口 _rcvWnd：调小 RcvWnd 而 SndWnd 保持较大时，大消息会被错误拒绝。
+            if (fragmentCount > Math.Min(_sndWnd, (int)_rmtWnd)) return -3;
 
             int remaining = count;
             int srcOffset = offset;

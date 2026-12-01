@@ -165,9 +165,9 @@ namespace EasyFramework.Systems.Net
         /// </summary>
         /// <param name="opcode">消息操作码<para>Message opcode</para></param>
         /// <param name="payload">载荷字节<para>Payload bytes</para></param>
-        public void Send(int opcode, byte[] payload = null)
+        public bool Send(int opcode, byte[] payload = null)
         {
-            Send(opcode, 0, payload);
+            return Send(opcode, 0, payload);
         }
 
         /// <summary>
@@ -177,18 +177,20 @@ namespace EasyFramework.Systems.Net
         /// <param name="opcode">消息操作码<para>Message opcode</para></param>
         /// <param name="rpcId">请求配对号<para>Request pairing id</para></param>
         /// <param name="payload">载荷字节<para>Payload bytes</para></param>
-        public void Send(int opcode, int rpcId, byte[] payload)
+        public bool Send(int opcode, int rpcId, byte[] payload)
         {
-            if (!_socket.IsConnected) return;
+            if (!_socket.IsConnected) return false;
 
             // 复用帧缓冲：编码直接写进去，KCP 再拷进段，全程不新建数组
             int required = MessagePipe.HeaderSize + (payload?.Length ?? 0);
             if (_frameBuffer == null || _frameBuffer.Length < required)
                 _frameBuffer = new byte[Math.Max(required, MinFrameBufferSize)];
 
-            if (!MessagePipe.Encode(opcode, rpcId, payload, _frameBuffer, out int length)) return;
+            if (!MessagePipe.Encode(opcode, rpcId, payload, _frameBuffer, out int length)) return false;
 
-            _kcp.Send(_frameBuffer, 0, length);
+            // 原实现忽略 Kcp.Send 返回值：KCP 拒绝入队（窗口满/分片过多）时消息根本没发出，
+            // 但上层仍认为发送成功——RPC 会一直挂到超时，调用方看不到真实原因。
+            return _kcp.Send(_frameBuffer, 0, length) >= 0;
         }
 
         /// <summary>
@@ -245,7 +247,14 @@ namespace EasyFramework.Systems.Net
                 }
             }, (long)(timeoutSeconds * 1000f), SessionId);
 
-            Send(opcode, rpcId, payload);
+            // 发送失败（KCP 窗口满/编码失败/未连接）时立即失败，不要挂到超时——
+            // 否则调用方只会看到一个笼统的 RPC timeout，无法知道消息根本没发出去。
+            if (!Send(opcode, rpcId, payload))
+            {
+                _dispatcher.RemovePendingCall(rpcId);
+                tcs.TrySetException(new NetProtocolException(
+                    $"RPC send failed (opcode={opcode}, rpcId={rpcId}); the request was never queued."));
+            }
 
             return tcs.Task;
         }

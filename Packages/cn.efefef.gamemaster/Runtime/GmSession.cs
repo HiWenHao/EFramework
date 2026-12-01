@@ -258,30 +258,51 @@ namespace EasyFramework.GameMaster
         private async UniTask<GmResult> RunOne(Entry entry, string args)
         {
             string id = entry.Info.Id;
-            // 本会话 CTS 先取局部：Quit 置空后仍能安全构建 linked
+            // 本会话 CTS 先取局部：Quit 置空后仍能安全构建 linked。
+            // 会话已 Dispose 时 _sessionCts 为 null，此时不应再执行命令（原实现直接 .Token 会 NRE）。
             CancellationTokenSource sessionCts = _sessionCts;
-            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token);
-            var context = new GmCommandContext(args, linked.Token);
-            try
+            if (sessionCts == null)
             {
-                // 关键：统一 attach，取消能真正中断整条 await 链
-                await entry.Execute(context).AttachExternalCancellation(linked.Token);
-                var ok = new GmResult(id, true, null, args);
-                AddHistory(ok);
-                return ok;
-            }
-            catch (OperationCanceledException) when (linked.IsCancellationRequested)
-            {
-                var canceled = new GmResult(id, false, "Canceled", args);
-                AddHistory(canceled);
+                var canceled = new GmResult(id, false, "Session disposed", args);
                 return canceled;
             }
-            catch (Exception e)
+
+            CancellationTokenSource linked;
+            try
             {
-                D.Exception(LogTag + "Command failed: " + id + " -> " + e.Message);
-                var failed = new GmResult(id, false, e.Message, args);
-                AddHistory(failed);
-                return failed;
+                // 取局部引用与 Dispose 之间存在竞态：若 CTS 刚被释放，取 Token 会抛 ObjectDisposedException
+                linked = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token);
+            }
+            catch (ObjectDisposedException)
+            {
+                var canceled = new GmResult(id, false, "Session disposed", args);
+                return canceled;
+            }
+
+            using (linked)
+            {
+                var context = new GmCommandContext(args, linked.Token);
+                try
+                {
+                    // 关键：统一 attach，取消能真正中断整条 await 链
+                    await entry.Execute(context).AttachExternalCancellation(linked.Token);
+                    var ok = new GmResult(id, true, null, args);
+                    AddHistory(ok);
+                    return ok;
+                }
+                catch (OperationCanceledException) when (linked.IsCancellationRequested)
+                {
+                    var canceled = new GmResult(id, false, "Canceled", args);
+                    AddHistory(canceled);
+                    return canceled;
+                }
+                catch (Exception e)
+                {
+                    D.Exception(LogTag + "Command failed: " + id + " -> " + e.Message);
+                    var failed = new GmResult(id, false, e.Message, args);
+                    AddHistory(failed);
+                    return failed;
+                }
             }
         }
 
