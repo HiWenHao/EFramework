@@ -26,6 +26,7 @@ namespace EasyFramework.Audio
     {
         // 共享运行时上下文，仅用于输出加载警告
         private AudioContext _context;
+
         // 托管的资源句柄：clip 由上层 cache 长期持有，句柄随本 loader 生命周期统一释放
         private readonly Dictionary<string, System.IDisposable> _handles = new();
 
@@ -57,8 +58,11 @@ namespace EasyFramework.Audio
         /// <returns>可播放的 AudioClip；失败为 null <para>Playable AudioClip, or null on failure</para></returns>
         public async UniTask<AudioClip> LoadAsync(string key, CancellationToken token)
         {
+            // AudioPath 来自 core 的 AppConstConfig（默认 "Sources/"），不是业务工程常量。
+            // 但 EFC.Projects/AppConst 可能尚未加载，加 null 兜底避免 NRE。
+            string audioPath = EFC.Projects?.AppConst?.AudioPath ?? "Sources/";
             string path = AssetsManager.Instance.CurrentSystemType == AssetsSystemType.Default
-                ? $"{EFC.Projects.AppConst.AudioPath}{key}"
+                ? $"{audioPath}{key}"
                 : key;
 
             var handle = await AssetsManager.Instance.LoadAsync<AudioClip>(path, token);

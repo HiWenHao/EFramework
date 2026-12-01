@@ -176,8 +176,16 @@ namespace EasyFramework.Audio
         // 设置混音器组音量（分贝）
         private void SetMixerVolume(AudioMixerGroup group, float db)
         {
-            if (_context != null && _context.Mixer && group)
-                _context.Mixer.SetFloat(group.name + "Volume", db);
+            if (_context == null || !_context.Mixer || !group)
+                return;
+
+            // parameter = group.name + "Volume"（如 MasterVolume / BGMVolume / EffectVolume）。
+            // SetFloat 在参数不存在时返回 false 且不抛异常，原实现忽略返回值导致 mixer 参数名
+            // 不匹配时音量设置静默失效；这里显式告警，让配置错误立即暴露。
+            string parameter = group.name + "Volume";
+            if (!_context.Mixer.SetFloat(parameter, db))
+                _context.Warn?.Invoke(
+                    $"[Audio] Mixer parameter '{parameter}' not found. Expose it in AudioMixer or volume changes will be ignored.");
         }
 
         // 线性值转分贝
