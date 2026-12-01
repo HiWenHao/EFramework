@@ -91,31 +91,51 @@
 
 ### 安装
 
-在项目的 `Packages/manifest.json` 添加依赖。**Gitee 是镜像（国内快，跟随 master），GitHub 是源库（CD 在此发布 tag）**——按需求选一种：
+> **先决条件**：Unity 的 git 包不会继承本仓库根目录 `Packages/manifest.json` 中的依赖声明。各包的 `package.json` 写的是纯版本号（如 `8.11.0`），UPM 只会去 registry 查；HybridCLR / Luban / UniTask 都不在 Unity 官方 registry，直接通过 git URL 安装 EF 包会报 `Package ... has invalid dependencies ... cannot be found`。因此**必须先在新项目里显式声明这三个前置依赖**。
 
-**日常开发**：用 Gitee 镜像，始终跟随最新：
+请直接编辑新项目的 `Packages/manifest.json`，一次性写入下面的完整配置（不要用 Package Manager 的 "Add package from git URL" 逐个添加，依赖解析是整体进行的）：
 
 ```json
 {
   "dependencies": {
+    "com.code-philosophy.hybridclr": "https://github.com/focus-creative-games/hybridclr_unity.git#v8.11.0",
+    "com.code-philosophy.luban": "https://github.com/focus-creative-games/luban_unity.git#v1.0.0",
+    "com.cysharp.unitask": "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.5.10",
     "cn.efefef.core": "https://gitee.com/AlvinCN/EFramework.git?path=Packages/cn.efefef.core",
     "cn.efefef.ui": "https://gitee.com/AlvinCN/EFramework.git?path=Packages/cn.efefef.ui"
   }
 }
 ```
 
-**锁定版本**：需要稳定版本时改用 GitHub 源库 + `&ref=` 指定 tag（Gitee 镜像没有 tag）：
+**Gitee 是镜像（国内快，跟随 master），GitHub 是源库（CD 在此发布 tag）**——按需求选一种：
+
+- **日常开发**：用上面的 Gitee 地址，始终跟随最新。
+- **锁定版本**：把 `cn.efefef.*` 两行换成 GitHub 源库 + `&ref=` 指定 tag（Gitee 镜像没有 tag）：
 
 ```json
-{
-  "dependencies": {
     "cn.efefef.core": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.core&ref=cn.efefef.core-v0.1.0",
     "cn.efefef.ui": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.ui&ref=cn.efefef.ui-v0.0.1"
-  }
-}
 ```
 
-**本地引用**：克隆仓库后在 `manifest.json` 中写本地路径：
+**按需添加 YooAsset**：安装 `cn.efefef.yooasset` 或 `cn.efefef.launcher` 时，还需在 `dependencies` 中加入 `"com.tuyoogame.yooasset": "2.3.19"`，并在 manifest 根对象加入：
+
+```json
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": ["com.tuyoogame.yooasset"]
+    }
+  ]
+```
+
+**注意事项**
+
+- `#tag` 锁定了与 EF 包声明一致的版本；不写 `#tag` 会拉默认分支最新版本，可能发生版本漂移。
+- 所有 EF 包都依赖 `cn.efefef.core: 0.1.0`，而 `cn.efefef.*` 同样不在 registry——无论安装哪个 EF 包，manifest 中都要先有 core 的 git URL 条目（示例中已包含）。
+- `com.unity.nuget.newtonsoft-json`、`com.unity.ugui` 等在 Unity 官方 registry 中，无需手动声明。
+
+**本地引用**：克隆仓库后在 `manifest.json` 中写本地路径（前置依赖仍需声明）：
 
 ```bash
 git clone https://github.com/HiWenHao/EFramework.git
