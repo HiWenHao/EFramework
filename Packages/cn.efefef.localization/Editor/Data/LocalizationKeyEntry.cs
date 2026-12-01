@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using EasyFramework.Edit;
 using Newtonsoft.Json;
 
@@ -360,7 +361,7 @@ namespace EasyFramework.Localization.Edit
                 EnsureFallbackLanguage();
 
                 var json = JsonConvert.SerializeObject(this, Settings);
-                File.WriteAllText(path, json, new System.Text.UTF8Encoding(false));
+                AtomicFileTool.WriteAllText(path, json, new UTF8Encoding(false));
                 return true;
             }
             catch (Exception e)

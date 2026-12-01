@@ -96,6 +96,20 @@ namespace EasyFramework.Localization
             Refresh();
         }
 
+        private float _subscribeRetryTimer;
+
+        // 场景先于 EventManager 初始化时 OnEnable 的订阅会失败；原实现没有重试，
+        // 这些组件此后永不随语言切换刷新。低频重试直到订阅成功。
+        private void Update()
+        {
+            if (_languageChangedToken != null || !Application.isPlaying) return;
+            _subscribeRetryTimer += Time.unscaledDeltaTime;
+            if (_subscribeRetryTimer < 1f) return;
+            _subscribeRetryTimer = 0f;
+            if (TrySubscribeLanguageChanged())
+                Refresh();
+        }
+
         // 尝试订阅语言切换事件（EventManager 尚未就绪时返回 false，退化为等下一次手动 Refresh）
         private bool TrySubscribeLanguageChanged()
         {

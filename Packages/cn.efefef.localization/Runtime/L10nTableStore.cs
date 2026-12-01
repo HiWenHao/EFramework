@@ -39,14 +39,17 @@ namespace EasyFramework.Localization
         private static bool _hasTables;
 
         /// <summary>
-        /// Resources 下的语言表目录（相对 Resources 根）
-        /// <para>Folder under Resources (relative to the Resources root).</para>
+        /// Resources 下的语言表目录（相对 Resources 根）。
+        /// 约束：须与 Luban 导表输出目录一致（默认 L10n）；修改需同步导表配置与编辑器侧 LocalizationKeyPanel。
+        /// <para>Folder under Resources. Must match the Luban output folder.</para>
         /// </summary>
         internal const string ResourcesFolder = "L10n";
 
         /// <summary>
-        /// 语言表文件名前缀，语言代码紧跟其后；新增语言只需多导一张表
-        /// <para>Table file name prefix; the language code follows it. One more table per new language.</para>
+        /// 语言表文件名前缀，语言代码紧跟其后；新增语言只需多导一张表。
+        /// 约束：与 Luban 表全名 L10n.TbText_{lang} 及导出的 bytes 文件名一一对应；
+        /// 修改需同步 Luban 表定义（__tables__.xlsx）与编辑器侧 L10NTablePrefix，否则运行时找不到表。
+        /// <para>Table file name prefix, tied to Luban table full name L10n.TbText_{lang}.</para>
         /// </summary>
         public const string TableFilePrefix = "l10n_tbtext_";
 
