@@ -484,28 +484,26 @@ namespace EasyFramework.Packages
             if (!TryReadJsonVersion(json, out oldVersion))
                 return PackageVersionWriteResult.VersionUnparsable;
 
-            // 已是目标值：无需写盘，按成功处理（正常情况下按钮此时应已隐藏）
-            if (string.Equals(oldVersion, targetVersion, StringComparison.Ordinal))
-                return PackageVersionWriteResult.Success;
+            bool isCore = string.Equals(packageName, CorePackageName, StringComparison.Ordinal);
+            bool versionChanged = !string.Equals(oldVersion, targetVersion, StringComparison.Ordinal);
 
-            if (!TryReplaceJsonVersion(json, oldVersion, targetVersion, out string replaced))
-                return PackageVersionWriteResult.WriteFailed;
-
-            try
+            if (versionChanged)
             {
-                File.WriteAllText(path, replaced);
-            }
-            catch (Exception)
-            {
-                return PackageVersionWriteResult.WriteFailed;
-            }
+                if (!TryReplaceJsonVersion(json, oldVersion, targetVersion, out string replaced))
+                    return PackageVersionWriteResult.WriteFailed;
 
-            ImportPackageJson(packageName);
+                try
+                {
+                    File.WriteAllText(path, replaced);
+                }
+                catch (Exception)
+                {
+                    return PackageVersionWriteResult.WriteFailed;
+                }
 
-            // core 版本变化时，L1 静态门禁要求所有包的 dependencies.cn.efefef.core 与之相等，
-            // 否则统一发版会产生 13 条 core version drift blocking error。
-            // 这里同步更新依赖引用，避免管理员手动改 13 处。
-            if (string.Equals(packageName, CorePackageName, StringComparison.Ordinal))
+                ImportPackageJson(packageName);
+            }
+            if (isCore)
                 SyncCoreDependencyVersion(targetVersion);
 
             return PackageVersionWriteResult.Success;
@@ -514,9 +512,10 @@ namespace EasyFramework.Packages
         // core 包名（L1 门禁同样按此名校验依赖版本一致性）
         private const string CorePackageName = "cn.efefef.core";
 
-        // dependencies 中 core 依赖项的定位模式：键名固定，值为版本号
+        // dependencies 中 core 依赖项的定位模式：键名固定，值为版本号。
+        // 包名须 Regex.Escape，否则 '.' 被当作通配符可能误匹配 cnXefefefXcore。
         private static readonly Regex CoreDependencyPattern =
-            new Regex("(\"" + CorePackageName + "\"\\s*:\\s*\")([^\"]*)(\")", RegexOptions.Compiled);
+            new Regex("(\"" + Regex.Escape(CorePackageName) + "\"\\s*:\\s*\")([^\"]*)(\")", RegexOptions.Compiled);
 
         // 把所有 cn.efefef.* 包的 dependencies.core 同步到 core 的新版本。
         // 只改 core 依赖引用，不动其它字段；失败只告警，不回滚已写盘的 core 版本。

@@ -130,7 +130,14 @@ def commits_since(root, name, since_ref):
         subject = line.strip()
         if not subject or subject in seen:
             continue
-        tags = {t.strip().lower() for t in re.findall(r"[\[【]([^\]】]+)[\]】]", subject)}
+        tags = set()
+        for raw in re.findall(r"[\[【]([^\]】]+)[\]】]", subject):
+            # 组合标签如 "[ Net / GameMaster / YooAsset / Packages ]" 需按 / 拆分后逐个查表，
+            # 否则整串查表必然失败——多包提交会被所有包的 release note 漏记。
+            for part in re.split(r"[/、,，]", raw):
+                part = part.strip().lower()
+                if part:
+                    tags.add(part)
         if any(TAG_TO_PACKAGE.get(t) == name for t in tags):
             seen.add(subject)
             result.append(subject)

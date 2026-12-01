@@ -126,6 +126,8 @@ namespace EasyFramework.Packages
 
                 _config = ServerToolkit.GetPackageConfig() ?? new PackageConfig();
 
+                _config.packagesInfo ??= new List<EFPackageInfo>();
+
                 // 旧配置可能缺 DisplayName（JsonUtility 反序列化为 null）或存在重名；
                 // 用 TryAdd + Name 兜底，避免 Add 抛异常导致初始化中断、_packageFolder 永久不完整
                 if (_config.packagesInfo != null)

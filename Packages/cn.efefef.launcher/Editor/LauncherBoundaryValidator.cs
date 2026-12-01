@@ -232,10 +232,10 @@ namespace EasyFramework.Launcher.Editor
 
             if (!index.TryGetByPath(RuntimeAsmdefPath, out var runtime))
             {
-                // 路径对不上说明包被移动/重命名/嵌入，此时门禁无法校验任何边界。
-                // 原实现 return true 静默放行，构建守门员可被绕过；改为阻断并给出明确错误。
-                D.Error(LC.Format("Launcher.SkipBoundaryCheck", RuntimeAsmdefPath) +
-                        " Boundary validation aborted.");
+                D.Error(LC.Tr(
+                    $"[ Launcher ] 找不到 {RuntimeAsmdefPath}，AOT 边界校验已阻断出包；请检查包是否被重命名/嵌入/移动。",
+                    $"[ Launcher ] {RuntimeAsmdefPath} not found; AOT boundary validation aborted the build. " +
+                    "Check whether the package was renamed, embedded, or moved."));
                 return false;
             }
 

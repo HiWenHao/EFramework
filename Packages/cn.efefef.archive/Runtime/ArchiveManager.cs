@@ -191,18 +191,18 @@ namespace EasyFramework
             }
 
             // 防御：扫描物理目录，回收"目录存在但元数据缺失或无效"的 ID
-            if (_provider is FileArchiveProvider)
+            if (_provider is FileArchiveProvider provider)
             {
                 try
                 {
-                    var physicalIds = ((FileArchiveProvider)_provider).ScanSlotDirectoryIds();
+                    var physicalIds = provider.ScanSlotDirectoryIds();
                     foreach (var id in physicalIds)
                     {
-                        if (!takenIds.Contains(id))
-                        {
-                            // 该槽位有残留目录但无有效 meta —— 作为可回收 ID 返回
-                            return id;
-                        }
+                        if (takenIds.Contains(id)) continue;
+
+                        var residualKeys = await _provider.ListKeysAsync(id);
+                        if (residualKeys is not { Length: > 0 }) return id;
+                        takenIds.Add(id);
                     }
                 }
                 catch (Exception ex)

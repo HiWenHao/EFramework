@@ -200,6 +200,9 @@ namespace EasyFramework.Systems.Net
 
         // 对端通告的接收窗口
         private uint _rmtWnd = WndRcv;
+        // 是否已收到对端窗口通告。未收到前 _rmtWnd 仍是默认常量（32），
+        // 不能用于限制首包发送——否则首包大消息（配置 snd=256）会被误拒。
+        private bool _rmtWndAdvertised;
 
         // 接收状态 / Receive state
         // 下一个期望接收的序号
@@ -733,7 +736,9 @@ namespace EasyFramework.Systems.Net
 
             // 发送分片上限应取发送窗口与对端窗口的较小值（对齐 kcp.c 的 min(snd_wnd, rmt_wnd)）。
             // 原实现误用本地接收窗口 _rcvWnd：调小 RcvWnd 而 SndWnd 保持较大时，大消息会被错误拒绝。
-            if (fragmentCount > Math.Min(_sndWnd, (int)_rmtWnd)) return -3;
+            // 未收到对端窗口通告前，_rmtWnd 仍是默认常量 32，不能据此拒绝首包——用 _sndWnd 兜底。
+            int sendWindow = _rmtWndAdvertised ? Math.Min(_sndWnd, (int)_rmtWnd) : _sndWnd;
+            if (fragmentCount > sendWindow) return -3;
 
             int remaining = count;
             int srcOffset = offset;
@@ -856,6 +861,7 @@ namespace EasyFramework.Systems.Net
                     return -3;
 
                 _rmtWnd = (uint)wnd;
+                _rmtWndAdvertised = true;
                 ParseUna(una);
 
                 switch (cmd)

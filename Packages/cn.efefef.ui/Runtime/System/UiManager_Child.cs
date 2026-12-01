@@ -150,6 +150,8 @@ namespace EasyFramework.Ui
             rect.anchorMax = Vector2.one;
             rect.sizeDelta = Vector2.zero;
             rect.anchoredPosition = Vector2.zero;
+            // Scale 退场动画会把 localScale 缩到 0；回缓存复用时必须复位，否则子面板不可见。
+            rect.localScale = Vector3.one;
         }
 
         /// <summary>
@@ -343,6 +345,7 @@ namespace EasyFramework.Ui
             // 与主视图路径一致：关闭前取消在飞动画，并纳入 per-view CTS 生命周期，
             // 避免签名变更后遗漏 token 参数导致编译失败。
             var cts = BeginViewAnimation(child);
+            var token = cts.Token; // 提前缓存，避免重入时读到已 Dispose 的 CTS.Token
             try
             {
                 if (type != UiViewAnimationType.None && child.Binding.CloseViewReverseAnimation &&
@@ -350,7 +353,7 @@ namespace EasyFramework.Ui
                 {
                     animationConfig.GetDurationAndCurve(child.Binding.ViewType, out float duration, out var curve);
                     if (duration > 0f)
-                        await AnimateClose(child.View, type, duration, curve, cts.Token);
+                        await AnimateClose(child.View, type, duration, curve, token);
                 }
             }
             finally

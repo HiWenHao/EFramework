@@ -90,13 +90,74 @@ def check_core_version(pkg_root, result):
 
 
 def strip_cs_comments(text):
-    """Remove // and /* */ comments so token scans don't match commented-out code.
-    Preserves line count by replacing comment content with spaces (except newlines)."""
-    def blank(m):
-        return re.sub(r"[^\n]", " ", m.group(0))
-    text = re.sub(r"/\*.*?\*/", blank, text, flags=re.S)
-    text = re.sub(r"//[^\n]*", blank, text)
-    return text
+    """Blank out C# comments AND string/char literals, preserving line count.
+
+    A plain regex is unsafe: "http://x" would be treated as a line comment start and
+    swallow real code on that line. A char-by-char state machine avoids that.
+    Newlines are kept so reported line numbers match the original file."""
+    out = []
+    i = 0
+    n = len(text)
+
+    def keep(c):
+        return "\n" if c == "\n" else " "
+
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        # line comment: // ... (until newline)
+        if c == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+
+        # block comment: /* ... */
+        if c == "/" and nxt == "*":
+            out.append(" "); out.append(" "); i += 2
+            while i < n and not (text[i] == "*" and i + 1 < n and text[i + 1] == "/"):
+                out.append(keep(text[i]))
+                i += 1
+            if i < n:
+                out.append(" "); out.append(" "); i += 2
+            continue
+
+        # verbatim string: @"..." with "" as escaped quote
+        if c == "@" and nxt == '"':
+            out.append(" "); out.append(" "); i += 2
+            while i < n:
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        out.append(" "); out.append(" "); i += 2
+                        continue
+                    out.append(" "); i += 1
+                    break
+                out.append(keep(text[i]))
+                i += 1
+            continue
+
+        # regular string / char literal, with backslash escapes
+        if c == '"' or c == "'":
+            quote = c
+            out.append(" "); i += 1
+            while i < n:
+                if text[i] == "\\":
+                    out.append(" "); i += 1
+                    if i < n:
+                        out.append(" "); i += 1
+                    continue
+                if text[i] == quote:
+                    out.append(" "); i += 1
+                    break
+                out.append(keep(text[i]))
+                i += 1
+            continue
+
+        out.append(c)
+        i += 1
+
+    return "".join(out)
 
 
 def check_manager_naming(pkg_root, result):
@@ -136,7 +197,8 @@ def check_runtime_linq(pkg_root, result):
     # 覆盖 using / global using / 别名 / global:: 前缀 / static / 带子命名空间 / 跨行写法。
     # 必须整文件一次性匹配：逐行 match 无法覆盖 "using\n    System.Linq;" 这类跨行声明。
     linq_re = re.compile(
-        r"^\s*(?:global\s+)?using\s+(?:global::)?(?:[\w.]+\s*=\s*|static\s+)?"
+        r"^\s*(?:global\s+)?using\s+"
+        r"(?:[\w.]+\s*=\s*(?:global::)?|static\s+(?:global::)?|(?:global::)?|)"
         r"System\.Linq(?:\.[\w.]+)?\s*;",
         re.M)
     for path in iter_files(pkg_root, ".cs"):
@@ -146,6 +208,8 @@ def check_runtime_linq(pkg_root, result):
             continue
         with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
             text = f.read()
+        # 剥离注释与字符串，避免块注释里的 "using System.Linq;" 误报
+        text = strip_cs_comments(text)
         for m in linq_re.finditer(text):
             line_no = text.count("\n", 0, m.start()) + 1
             result.error("Runtime Linq forbidden: %s:%d" % (rel(pkg_root, path), line_no))

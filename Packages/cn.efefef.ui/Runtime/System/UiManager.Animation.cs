@@ -116,14 +116,14 @@ namespace EasyFramework.Ui
             if (duration <= 0f) return;
 
             float elapsed = 0f;
-            Vector2 startPos = Vector2.zero;
-            Vector3 startScale = Vector3.one;
-            Vector2 endPos;
+            Vector2 startPos = rect.anchoredPosition;
+            Vector3 startScale = rect.localScale;
+            Vector2 endPos = startPos;
             Vector3 endScale;
 
             if (type == UiViewAnimationType.Scale)
             {
-                endPos = Vector2.zero;
+                // Scale 退场只缩放，位置保持当前值（原实现强制归零会跳变）
                 endScale = Vector3.zero;
             }
             else
@@ -202,6 +202,7 @@ namespace EasyFramework.Ui
             var type = uiView.Binding.ViewAnimationType;
             // 关闭时先取消入场动画，避免两个任务并发写 RectTransform
             var cts = BeginViewAnimation(uiView);
+            var token = cts.Token; // 与 ViewEnableWithAnim 一致：提前缓存，避免重入时读到已 Dispose 的 CTS.Token
             try
             {
                 if (type == UiViewAnimationType.None || !uiView.Binding.CloseViewReverseAnimation ||
@@ -213,7 +214,7 @@ namespace EasyFramework.Ui
 
                 animationConfig.GetDurationAndCurve(uiView.Binding.ViewType, out float duration, out AnimationCurve curve);
                 if (uiView.View is not null && uiView.View.gameObject.activeSelf && duration > 0f)
-                    await AnimateClose(uiView.View, type, duration, curve, cts.Token);
+                    await AnimateClose(uiView.View, type, duration, curve, token);
                 ViewClose(uiView, immediateDestroy, onlyDisable);
             }
             finally

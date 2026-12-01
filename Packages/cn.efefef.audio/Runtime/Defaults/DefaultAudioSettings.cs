@@ -259,9 +259,23 @@ namespace EasyFramework.Audio
         public async UniTask FadeOutBGM(float duration, CancellationToken token)
         {
             if (_context == null || !_context.BgmSource) return;
-            await FadeVolume(_context.BgmSource, _context.BgmSource.volume, 0f, duration, token);
-            _context.BgmSource.Stop();
-            _context.BgmSource.volume = 0f;
+            var source = _context.BgmSource;
+
+            var clipAtStart = source.clip;
+            float from = source.volume;
+            float elapsed = 0f;
+
+            while (elapsed < duration)
+            {
+                if (source.clip != clipAtStart) return;
+                elapsed += Time.deltaTime;
+                source.volume = Mathf.Lerp(from, 0f, elapsed / duration);
+                await UniTask.Yield(PlayerLoopTiming.Update, token);
+            }
+
+            if (source.clip != clipAtStart) return;
+            source.Stop();
+            source.volume = 0f;
         }
 
         /// <summary>
