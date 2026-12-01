@@ -213,6 +213,9 @@ namespace EasyFramework.Preference
         /// <param name="storage">新的存储实现<para>The new storage implementation</para></param>
         public void SetStorage(IKeyValueStorage storage)
         {
+            // 替换前先落盘旧存储中的待写入数据，避免切换实现导致数据丢失。
+            // Flush 内部已处理 I/O 异常，这里再兜一层防止自定义实现抛出中断启动流程。
+            FlushOldStorage();
             _storage = storage;
             _properties.Clear();
             _types.Clear();
@@ -225,9 +228,25 @@ namespace EasyFramework.Preference
         /// <param name="crypto">加密器实例<para>The crypto instance</para></param>
         public void SetCrypto(IPreferenceCrypto crypto)
         {
+            // 加密器切换会使旧密文失去意义，先落盘再切换，避免待写入数据残留。
+            FlushOldStorage();
             _crypto = crypto;
             _properties.Clear();
             _types.Clear();
+        }
+
+        // 替换存储/加密器前的保护性落盘：异常只告警，不中断配置流程
+        private void FlushOldStorage()
+        {
+            if (_storage == null) return;
+            try
+            {
+                _storage.Flush();
+            }
+            catch (Exception e)
+            {
+                D.Error($"[ PreferenceManager ] 替换前落盘失败: {e.Message}");
+            }
         }
 
         /// <summary>
