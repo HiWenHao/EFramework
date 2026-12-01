@@ -165,7 +165,8 @@ namespace EasyFramework.Archive
         }
 
         /// <summary>
-        /// 读取并校验一条存档数据<para>Load and verify an archive entry</para>
+        /// 读取并校验一条存档数据。主文件损坏时自动沿备份链回退并自愈主文件。
+        /// <para>Loads and verifies an archive entry; falls back through the backup chain and self-heals the main file when it is corrupted.</para>
         /// </summary>
         /// <param name="slotId">槽位编号<para>Slot ID</para></param>
         /// <param name="key">数据键名<para>Data key name</para></param>
@@ -176,10 +177,90 @@ namespace EasyFramework.Archive
         {
             string path = GetArchivePath(slotId, key);
 
-            if (File.Exists(path))
+            if (!File.Exists(path))
+                return null;
+
+            byte[] fileData = await ReadAllBytesAsync(path, cancellationToken);
+            try
             {
-                byte[] fileData = await ReadAllBytesAsync(path, cancellationToken);
                 return DecryptAndVerify(fileData, path);
+            }
+            catch (Exception mainEx) when (mainEx is ArchiveCorruptedException or CryptographicException)
+            {
+                // 主文件校验/解密失败：沿备份链找一个仍然有效的版本
+                BackupRecovery recovery = await TryRecoverFromBackupAsync(path, cancellationToken);
+                if (recovery == null)
+                    throw; // 无有效备份，保持原有异常契约
+
+                ArchiveLog.Warning(
+                    $"[ FileArchiveProvider ] 主存档校验失败，已从备份恢复: {recovery.SourcePath}",
+                    _settings);
+
+                // 自愈：用备份的原始字节原子替换损坏主文件。
+                // 否则下次 SaveRawAsync 会把损坏主文件轮转进 .bak，令损坏扩散。
+                try
+                {
+                    string tempPath = path + ".tmp";
+                    await WriteAllBytesAsync(tempPath, recovery.RawFileData, cancellationToken);
+                    AtomicReplace(tempPath, path);
+                }
+                catch (Exception healEx)
+                {
+                    // 自愈失败不影响本次读取：数据已成功恢复，下次仍会走备份链
+                    ArchiveLog.Warning(
+                        $"[ FileArchiveProvider ] 主存档自愈写入失败（不影响本次读取）: {healEx.Message}",
+                        _settings);
+                }
+
+                return recovery.Decrypted;
+            }
+        }
+
+        // 备份恢复结果：解密数据、备份原始文件字节（用于自愈主文件）、来源路径
+        private sealed class BackupRecovery
+        {
+            public byte[] Decrypted;
+            public byte[] RawFileData;
+            public string SourcePath;
+        }
+
+        /// <summary>
+        /// 沿 .bak → .bak.1 → ... 备份链查找第一个通过校验的备份。
+        /// <para>Walks the .bak → .bak.1 → ... chain and returns the first backup that passes verification.</para>
+        /// </summary>
+        private async UniTask<BackupRecovery> TryRecoverFromBackupAsync(string mainPath,
+            CancellationToken ct)
+        {
+            if (!_settings.enableAutoBackup || _settings.maxBackupCount <= 0)
+                return null;
+
+            int count = _settings.maxBackupCount;
+            for (int i = 0; i < count; i++)
+            {
+                string backupPath = i == 0
+                    ? mainPath + BackupExtension
+                    : $"{mainPath}{BackupExtension}.{i}";
+
+                if (!File.Exists(backupPath))
+                    continue;
+
+                try
+                {
+                    byte[] raw = await ReadAllBytesAsync(backupPath, ct);
+                    byte[] decrypted = DecryptAndVerify(raw, backupPath);
+                    return new BackupRecovery
+                    {
+                        Decrypted = decrypted,
+                        RawFileData = raw,
+                        SourcePath = backupPath
+                    };
+                }
+                catch (Exception ex) when (ex is ArchiveCorruptedException || ex is CryptographicException)
+                {
+                    ArchiveLog.Warning(
+                        $"[ FileArchiveProvider ] 备份 {backupPath} 不可用，继续尝试: {ex.Message}",
+                        _settings);
+                }
             }
 
             return null;
