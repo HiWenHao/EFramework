@@ -42,10 +42,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private const float MascotButtonMargin = 6f;    // 吉祥物切换按钮边距
 
         // 以下色值取样自 EF_Icon.png 的实际像素：深灰底 + 青/红双色（跑马灯沿用）
-        private static readonly Color HeroCardBg = new Color(0.15f, 0.16f, 0.17f, 1f);
+        private static readonly Color HeroCardBg = new Color(0.1843f, 0.1412f, 0.1647f, 1f);
         private static readonly Color BrandCyanBright = new Color(0.345f, 0.933f, 0.933f, 1f);
         private static readonly Color BrandRed = new Color(0.82f, 0.529f, 0.529f, 1f);
-        private static readonly Color TitleTextColor = new Color(0.9726f, 0.7569f, 0.2902f, 1f);
+        private static readonly Color TitleTextColor = Color.white;//new Color(0.9726f, 0.7569f, 0.2902f, 1f);
         private static readonly Color PoweredByTextColor = new Color(0.7098f, 0.4549f, 0.1177f, 1f);
 
         private static readonly GUIContent TitleContent = new GUIContent(BrandTitle);
