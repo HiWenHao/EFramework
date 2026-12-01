@@ -21,8 +21,11 @@ namespace EasyFramework.Dataable
     public class DatableConfig : ScriptableObject
     {
         /// <summary>
-        /// Excel 源表默认目录（相对工程根）
-        /// <para>Default Excel source directory, relative to the project root.</para>
+        /// Excel 源表默认目录（相对工程根）。
+        /// 注意：cn.efefef.localization 的 LocalizationData.ValuesRootDir 也定义了同一路径，
+        /// 修改此处必须同步修改彼处（两包为独立 asmdef，暂无共享常量程序集）。
+        /// <para>Default Excel source directory, relative to the project root. Keep in sync with
+        /// LocalizationData.ValuesRootDir in cn.efefef.localization.</para>
         /// </summary>
         public const string DefaultSourceDir = "EFTools/Datable/Datas/";
 

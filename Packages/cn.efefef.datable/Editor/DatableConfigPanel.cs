@@ -30,7 +30,9 @@ namespace EasyFramework.Dataable
         internal static string ExcelFolderPath =>
             Path.GetFullPath(Path.Combine(Application.dataPath, "..", "EFTools", "Datable"));
 
-        // 包内 Luban 工具根目录
+        // 包内 Luban 工具根目录。
+        // 约束：此处依赖 UPM 包目录名为 cn.efefef.datable；若包被重命名/嵌入为其它目录名，
+        // 需同步修改此处（Embedded 包路径也需适配）。未来可用 PackageInfo.FindForAssembly 消除该假设。
         private static string ToolSourceDir =>
             Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Packages", "cn.efefef.datable", "LubanTools~"));
 
@@ -94,6 +96,7 @@ namespace EasyFramework.Dataable
                     InitConfig();
                     RefreshExcelList();
                 }
+
                 return;
             }
 
@@ -157,7 +160,8 @@ namespace EasyFramework.Dataable
             EditorGUILayout.BeginHorizontal();
 
             EditorGUI.BeginChangeCheck();
-            var newDataType = (DataType)EditorGUILayout.EnumPopup(LC.Combine("Datable.DataType"), _config.LubanDataType);
+            var newDataType =
+                (DataType)EditorGUILayout.EnumPopup(LC.Combine("Datable.DataType"), _config.LubanDataType);
             if (EditorGUI.EndChangeCheck())
             {
                 _config.LubanDataType = newDataType;
@@ -286,9 +290,12 @@ namespace EasyFramework.Dataable
         private void InitConfig()
         {
             bool dirty = false;
-            // Excel 源表目录固定写入「工程根相对」值：历史上这里写入本机绝对路径（Path.GetFullPath），
-            // 同一份 .asset 在不同电脑上会被反复改写，git 永远提示有修改；改成相对值后跨机器一致。
-            string fixedSource = DatableConfig.DefaultSourceDir;
+            // Excel 源表目录规范为工程根相对值：历史上这里写入本机绝对路径，同一份 .asset
+            // 在不同电脑上会被反复改写。但尊重用户自定义的源目录——只做相对化规范化，
+            // 不再无条件重置为 DefaultSourceDir（否则 ResolveSourcePath() 支持的自定义路径形同虚设）。
+            string fixedSource = NormalizeToAssetsRelative(_config.LubanSourcePath);
+            if (string.IsNullOrWhiteSpace(fixedSource))
+                fixedSource = DatableConfig.DefaultSourceDir;
             if (_config.LubanSourcePath != fixedSource)
             {
                 _config.LubanSourcePath = fixedSource;
@@ -355,6 +362,7 @@ namespace EasyFramework.Dataable
                 if (path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
                     return true;
             }
+
             return false;
         }
 
@@ -604,7 +612,8 @@ namespace EasyFramework.Dataable
 
             // 单表生成：Luban 会清空 outputDataDir，且 schema 阶段会读 __tables__ 全部定义。
             // 方案：精简表定义写到临时目录 + 生成指向它的临时 conf（绝对路径），原 __tables__.xlsx 全程不碰。
-            string tempRoot = isFull ? null : Path.Combine(Path.GetTempPath(), "EF_Datable_" + Guid.NewGuid().ToString("N"));
+            string tempRoot =
+                isFull ? null : Path.Combine(Path.GetTempPath(), "EF_Datable_" + Guid.NewGuid().ToString("N"));
             string outDataDir = isFull ? dataDir : Path.Combine(tempRoot, "data");
             string outCodeDir = isFull ? codeDir : Path.Combine(tempRoot, "code");
             string confForRun = userConf;
@@ -663,7 +672,8 @@ namespace EasyFramework.Dataable
                 var result = ProcessToolkit.RunCaptured("dotnet", toolDir, args.ToArray());
                 if (result.ExitCode != 0)
                 {
-                    D.Error($"[ DatableConfigPanel ] Luban 执行失败，退出码 {result.ExitCode}。\n{result.Error}\n{result.Output}");
+                    D.Error(
+                        $"[ DatableConfigPanel ] Luban 执行失败，退出码 {result.ExitCode}。\n{result.Error}\n{result.Output}");
                     return false;
                 }
 
@@ -707,13 +717,49 @@ namespace EasyFramework.Dataable
         private static void CreateTempConfig(string sourceConf, string sourceRoot, string tempTables, string targetConf)
         {
             string text = File.ReadAllText(sourceConf);
-            // Defines / __tables__ / __beans__ / __enums__ 都是相对 sourceRoot 的路径
-            text = text.Replace("\"Defines\"", $"\"{Path.Combine(sourceRoot, "Defines").Replace('\\', '/')}\"");
-            text = text.Replace("\"Datas/__tables__.xlsx\"", $"\"{tempTables.Replace('\\', '/')}\"");
-            text = text.Replace("\"Datas/__beans__.xlsx\"", $"\"{Path.Combine(sourceRoot, "Datas", "__beans__.xlsx").Replace('\\', '/')}\"");
-            text = text.Replace("\"Datas/__enums__.xlsx\"", $"\"{Path.Combine(sourceRoot, "Datas", "__enums__.xlsx").Replace('\\', '/')}\"");
-            text = text.Replace("\"dataDir\": \"Datas\"", $"\"dataDir\": \"{Path.Combine(sourceRoot, "Datas").Replace('\\', '/')}\"");
+
+            // 原实现用字面量 "Datas/__tables__.xlsx" 等做精确替换，只在默认源路径下成立；
+            // 用户自定义 LubanSourcePath 时 conf 里的 fileName 前缀不同，替换静默失效，
+            // 单表生成仍指向原始全量表。改为按 schema 文件名匹配任意前缀。
+            text = ReplaceJsonFileName(text, "Defines", Path.Combine(sourceRoot, "Defines"));
+            text = ReplaceJsonFileName(text, "__tables__.xlsx", tempTables);
+            text = ReplaceJsonFileName(text, "__beans__.xlsx", Path.Combine(sourceRoot, "__beans__.xlsx"));
+            text = ReplaceJsonFileName(text, "__enums__.xlsx", Path.Combine(sourceRoot, "__enums__.xlsx"));
+            text = text.Replace("\"dataDir\": \"Datas\"",
+                $"\"dataDir\": \"{Path.Combine(sourceRoot, "Datas").Replace('\\', '/')}\"");
+
             File.WriteAllText(targetConf, text);
+        }
+
+        // 把 JSON 中 fileName 字段里以 fileNameSuffix 结尾的路径整体替换为 newValue。
+        // 仅匹配 "fileName":"..." 形式（CreateConfig 的固定输出格式），不改动其它字段。
+        private static string ReplaceJsonFileName(string json, string fileNameSuffix, string newValue)
+        {
+            string marker = "\"fileName\":\"";
+            int searchFrom = 0;
+            while (true)
+            {
+                int valueStart = json.IndexOf(marker, searchFrom, StringComparison.Ordinal);
+                if (valueStart < 0) break;
+                valueStart += marker.Length;
+                int valueEnd = json.IndexOf('"', valueStart);
+                if (valueEnd < 0) break;
+
+                string current = json.Substring(valueStart, valueEnd - valueStart);
+                string normalized = current.Replace('\\', '/');
+                if (normalized == fileNameSuffix || normalized.EndsWith("/" + fileNameSuffix, StringComparison.Ordinal))
+                {
+                    string replacement = newValue.Replace('\\', '/');
+                    json = json.Substring(0, valueStart) + replacement + json.Substring(valueEnd);
+                    searchFrom = valueStart + replacement.Length;
+                }
+                else
+                {
+                    searchFrom = valueEnd + 1;
+                }
+            }
+
+            return json;
         }
     }
 }

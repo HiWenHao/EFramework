@@ -905,12 +905,24 @@ namespace EasyFramework.Edit
                 }
 
                 var text = cells[column].ToString();
+
+                // 源工作簿没有 xl/sharedStrings.xml 时，不能用 t="s" + 索引（索引无处可查，
+                // 产出的 xlsx 会被 Excel/Luban 判为无效）。降级为 OOXML 标准的 inlineStr。
+                if (context.SharedStrings == null || context.SharedNs == null)
+                {
+                    rowElement.Add(new XElement(context.SheetNs + "c",
+                        new XAttribute("r", cellRef),
+                        new XAttribute("t", "inlineStr"),
+                        new XElement(context.SheetNs + "is", new XElement(context.SheetNs + "t", text))));
+                    continue;
+                }
+
                 var index = context.SharedTexts.IndexOf(text);
                 if (index < 0)
                 {
                     index = context.SharedTexts.Count;
                     context.SharedTexts.Add(text);
-                    context.SharedStrings?.Root?.Add(
+                    context.SharedStrings.Root.Add(
                         new XElement(context.SharedNs + "si", new XElement(context.SharedNs + "t", text)));
                 }
 
