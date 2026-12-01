@@ -232,8 +232,11 @@ namespace EasyFramework.Launcher.Editor
 
             if (!index.TryGetByPath(RuntimeAsmdefPath, out var runtime))
             {
-                D.Warning(LC.Format("Launcher.SkipBoundaryCheck", RuntimeAsmdefPath));
-                return true;
+                // 路径对不上说明包被移动/重命名/嵌入，此时门禁无法校验任何边界。
+                // 原实现 return true 静默放行，构建守门员可被绕过；改为阻断并给出明确错误。
+                D.Error(LC.Format("Launcher.SkipBoundaryCheck", RuntimeAsmdefPath) +
+                        " Boundary validation aborted.");
+                return false;
             }
 
             CheckDirectReferences(runtime, index, hot, violations);

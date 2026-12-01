@@ -104,9 +104,13 @@ namespace EasyFramework.Launcher.Editor
                 queue.Enqueue(index);
             }
 
+            // 同名条目在 orderedNames 中只出现一次，每个 name 必须一次取完整个 bucket。
+            // 原实现只 Dequeue 一次，丢掉了同名的第 2 个及以后条目（热更程序集少加载）。
+            // 在首次出现处一次排完，保持同名条目的原相对顺序（对齐注释"其余原样跟随"）。
             var result = new List<HotUpdateDllEntry>(entries.Length);
             foreach (string name in orderedNames)
-                result.Add(entries[buckets[name].Dequeue()]);
+                while (buckets[name].Count > 0)
+                    result.Add(entries[buckets[name].Dequeue()]);
 
             // 认不出 asmdef 的条目原样排到末尾，由调用方（同步结果）点名
             foreach (int index in unknownIndexes)

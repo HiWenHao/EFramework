@@ -653,8 +653,12 @@ namespace EasyFramework.Launcher
                 return false;
             }
 
+            string innerUrl = EFC.Projects != null && EFC.Projects.ResourcesArea != null
+                ? EFC.Projects.ResourcesArea.InnerUrl
+                : string.Empty;
+
             if (_config.PlayMode != EPlayMode.HostPlayMode ||
-                !string.IsNullOrWhiteSpace(EFC.Projects.ResourcesArea.InnerUrl))
+                !string.IsNullOrWhiteSpace(innerUrl))
                 return true;
 
             error = L("HostPlayMode 需要资源地址：请在 ProjectConfig.ResourcesArea 里填内网地址" +
@@ -719,12 +723,15 @@ namespace EasyFramework.Launcher
                     };
 
                 case EPlayMode.HostPlayMode:
+                    string mainUrl = EFC.Projects != null && EFC.Projects.ResourcesArea != null
+                        ? EFC.Projects.ResourcesArea.InnerUrl : string.Empty;
+                    string standbyUrl = EFC.Projects != null && EFC.Projects.ResourcesArea != null
+                        ? EFC.Projects.ResourcesArea.StandbyUrl : string.Empty;
                     return new HostPlayModeParameters
                     {
                         BuildinFileSystemParameters = FileSystemParameters.CreateDefaultBuildinFileSystemParameters(),
                         CacheFileSystemParameters = FileSystemParameters.CreateDefaultCacheFileSystemParameters(
-                            new LauncherRemoteServices(EFC.Projects.ResourcesArea.InnerUrl,
-                                EFC.Projects.ResourcesArea.StandbyUrl))
+                            new LauncherRemoteServices(mainUrl, standbyUrl))
                     };
 
                 case EPlayMode.WebPlayMode:
