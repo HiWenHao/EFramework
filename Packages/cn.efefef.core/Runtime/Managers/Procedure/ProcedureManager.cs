@@ -98,6 +98,10 @@ namespace EasyFramework
 
         void ISingleton.Quit()
         {
+            // 注意：此处不走 IProcedure.OnLeave —— 它是异步 UniTask，而 ISingleton.Quit 是同步接口。
+            // 同步退出无法安全等待异步 OnLeave（fire-and-forget 会让 OnLeave 访问已 Reset/回池的实例，
+            // 阻塞等待又有主线程死锁风险）。退出路径改为直接完成 Context 归还、CompletionSource 与 Reset。
+            // 需要退出时执行自定义清理的流程，应在 OnLeaveFinally 之外另行提供同步钩子。
             _pendingExits.Clear();
             _processingExit = 0;
             _isClearing = false;

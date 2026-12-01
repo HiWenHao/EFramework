@@ -130,8 +130,8 @@ namespace EasyFramework.Pool
         }
 
         /// <summary>
-        /// 对象从池中取出时调用（激活前）。
-        /// <para>It is called when the object is retrieved from the pool (before activation).</para>
+        /// 对象从池中取出时调用（激活后，GameObject 已 SetActive(true)）。
+        /// <para>It is called when the object is retrieved from the pool (after activation).</para>
         /// </summary>
         internal void OnSpawn()
         {

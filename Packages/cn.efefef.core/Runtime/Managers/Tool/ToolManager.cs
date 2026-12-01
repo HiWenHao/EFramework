@@ -80,8 +80,12 @@ namespace EasyFramework.Managers
         {
             Transform target = parent.Find(name);
             T component = null;
+            // target 在递归中会被反复覆盖，须用独立变量记录是否曾找到同名对象。
+            // target is overwritten during recursion; track "ever found" separately for accurate logging.
+            bool found = false;
             if (target)
             {
+                found = true;
                 if (target.TryGetComponent(out component))
                     return component;
             }
@@ -92,14 +96,15 @@ namespace EasyFramework.Managers
 
                 if (target)
                 {
+                    found = true;
                     if (target.TryGetComponent(out component))
                         return component;
                 }
             }
 
-            if (target && !component)
+            if (found && !component)
                 D.Error($"The object of name:{name} has been found, but the type of {typeof(T)} component not found. ");
-            else if (!target)
+            else if (!found)
                 D.Error($"The object of name:{name} has been not found.");
             return component;
         }
@@ -109,65 +114,116 @@ namespace EasyFramework.Managers
         #region Related to audio. 音频相关
 
         /// <summary>
-        /// Audio clipto byte stream data.
-        /// <para>音频文件转字节流数据</para>
+        /// Audio clip to byte stream data (16-bit PCM WAV with header).
+        /// <para>音频文件转字节流数据（带 WAV 头的 16 位 PCM，含采样率/声道信息）</para>
         /// </summary>
         /// <param name="clip">Audio clip data<para>音频数据</para></param>
-        /// <returns>The byte[] for audio clip. 
-        /// <para>音频的字节数据</para></returns>
+        /// <returns>The byte[] for audio clip, including a 44-byte WAV header.
+        /// <para>音频的字节数据，含 44 字节 WAV 头</para></returns>
+        /// <remarks>
+        /// 原实现只写裸 PCM 样本，重建时无法得知采样率与声道；改为复用 AudioClipToByteArray 输出完整 WAV。
+        /// <para>The former implementation emitted raw PCM samples only, losing sample rate and channels; now delegates to AudioClipToByteArray.</para>
+        /// </remarks>
         public byte[] AudioClipToBytes(AudioClip clip)
         {
-            // GetData 要求长度为 samples * channels，多声道时原实现只取单声道数据量
-            float[] samples = new float[clip.samples * clip.channels];
-
-            clip.GetData(samples, 0);
-
-            short[] intData = new short[samples.Length];
-
-            byte[] bytesData = new byte[samples.Length * 2];
-
-            int rescaleFactor = 32767;
-
-            for (int i = 0; i < samples.Length; i++)
-            {
-                intData[i] = (short)(samples[i] * rescaleFactor);
-                // 原实现先 new byte[2] 再被覆盖，每采样点制造一个丢弃数组；直接写入目标缓冲
-                BitConverter.GetBytes(intData[i]).CopyTo(bytesData, i * 2);
-            }
-
-            return bytesData;
+            return AudioClipToByteArray(clip);
         }
 
         /// <summary>
         ///  Byte stream data to audio clip.
         ///  <para>字节流数据转音频文件</para>
         /// </summary>
-        /// <param name="data">The byte stream.<para>字节流数据</para></param>
+        /// <param name="data">The byte stream, either a WAV file or raw 16-bit PCM (16kHz, mono).
+        /// <para>字节流数据，可为 WAV 文件或裸 16 位 PCM（16kHz、单声道）</para></param>
         /// <returns>AudioClip.<para>音频数据</para></returns>
+        /// <remarks>
+        /// WAV 数据直接使用头中的采样率与声道；裸 PCM 保留旧签名默认值，可用重载显式指定。
+        /// <para>WAV data uses the header's sample rate and channels; raw PCM keeps legacy defaults, use the overload to specify them.</para>
+        /// </remarks>
         public AudioClip BytesToAudioClip(byte[] data)
         {
+            if (IsWavData(data))
+                return ByteArrayToAudioClip(data, "audioClip");
+            return BytesToAudioClip(data, 16000, 1);
+        }
+
+        /// <summary>
+        /// Raw 16-bit PCM byte stream to audio clip with explicit format.
+        /// <para>裸 16 位 PCM 字节流按指定采样率与声道转音频文件</para>
+        /// </summary>
+        /// <param name="data">Raw 16-bit PCM byte stream (interleaved).<para>裸 16 位 PCM 字节流（交错排列）</para></param>
+        /// <param name="sampleRate">Sample rate in Hz.<para>采样率（Hz）</para></param>
+        /// <param name="channels">Channel count.<para>声道数</para></param>
+        /// <returns>AudioClip.<para>音频数据</para></returns>
+        public AudioClip BytesToAudioClip(byte[] data, int sampleRate, int channels)
+        {
+            if (sampleRate <= 0)
+                throw new ArgumentOutOfRangeException(nameof(sampleRate));
+            if (channels <= 0)
+                throw new ArgumentOutOfRangeException(nameof(channels));
+
             float[] clipData = new float[data.Length / 2];
-
             for (int i = 0; i < clipData.Length; i++)
-            {
                 clipData[i] = byteFileToFloat(data[i * 2], data[i * 2 + 1]);
-            }
 
-            AudioClip clip = AudioClip.Create("audioClip", clipData.Length, 1, 16000, false);
+            // 裸 PCM 为交错排列，帧数 = 总样本数 / 声道数；不能整除说明数据损坏。
+            // Raw PCM is interleaved: frames = total samples / channels; a remainder means corrupt data.
+            int frames = clipData.Length / channels;
+            if (frames <= 0 || frames * channels != clipData.Length)
+                throw new ArgumentException("Raw 16-bit PCM sample count must be a positive multiple of channels.", nameof(data));
+
+            AudioClip clip = AudioClip.Create("audioClip", frames, channels, sampleRate, false);
             clip.SetData(clipData, 0);
             return clip;
+        }
+
+        private static bool IsWavData(byte[] data)
+        {
+            return data != null && data.Length >= 12 &&
+                   Encoding.ASCII.GetString(data, 0, 4) == "RIFF" &&
+                   Encoding.ASCII.GetString(data, 8, 4) == "WAVE";
         }
 
         /// <summary>
         ///  Float array to audio clip.
         ///  <para>单精度浮点型数组转音频文件</para>
         /// </summary>
-        /// <param name="data">The byte stream.
-        /// <para>字节流数据</para></param>
+        /// <param name="data">The float sample data.
+        /// <para>浮点采样数据</para></param>
         /// <returns>AudioClip.</returns>
+        /// <remarks>
+        /// 旧签名按 16kHz 单声道处理；需要其它格式请调用带 sampleRate/channels 的重载。
+        /// <para>The legacy signature assumes 16kHz mono; use the overload for other formats.</para>
+        /// </remarks>
         public AudioClip FloatArrayToAudioClip(float[] data)
         {
-            AudioClip clip = AudioClip.Create("audioClip", data.Length, 1, 16000, false);
+            return FloatArrayToAudioClip(data, 16000, 1);
+        }
+
+        /// <summary>
+        /// Float array to audio clip with explicit format.
+        /// <para>单精度浮点型数组按指定采样率与声道转音频文件</para>
+        /// </summary>
+        /// <param name="data">Interleaved float samples.<para>交错的浮点采样数据</para></param>
+        /// <param name="sampleRate">Sample rate in Hz.<para>采样率（Hz）</para></param>
+        /// <param name="channels">Channel count.<para>声道数</para></param>
+        /// <returns>AudioClip.</returns>
+        public AudioClip FloatArrayToAudioClip(float[] data, int sampleRate, int channels)
+        {
+            if (data == null)
+                throw new ArgumentNullException(nameof(data));
+            if (sampleRate <= 0)
+                throw new ArgumentOutOfRangeException(nameof(sampleRate));
+            if (channels <= 0)
+                throw new ArgumentOutOfRangeException(nameof(channels));
+
+            // 与 BytesToAudioClip 一致：data 为交错采样，帧数 = 长度 / 声道数。
+            // As with BytesToAudioClip: data is interleaved, frames = length / channels.
+            int frames = data.Length / channels;
+            if (frames <= 0 || frames * channels != data.Length)
+                throw new ArgumentException("Float sample count must be a positive multiple of channels.", nameof(data));
+
+            AudioClip clip = AudioClip.Create("audioClip", frames, channels, sampleRate, false);
             clip.SetData(data, 0);
             return clip;
         }
@@ -228,6 +284,11 @@ namespace EasyFramework.Managers
         /// <exception cref="Exception">不支持位深度</exception>
         public AudioClip ByteArrayToAudioClip(byte[] fileBytes, string name)
         {
+            // 最小 44 字节标准 WAV 头：不足时下面读偏移 16/20/24/34 会越界。
+            // IsWavData 只校验前 12 字节的 RIFF/WAVE 标记，畸形/截断数据需在此拦住。
+            if (fileBytes == null || fileBytes.Length < 44)
+                throw new Exception($"Invalid wav data: at least 44 bytes required, got {fileBytes?.Length ?? 0}.");
+
             int subchunk1 = BitConverter.ToInt32(fileBytes, 16);
             ushort audioFormat = BitConverter.ToUInt16(fileBytes, 20);
             // NB: Only uncompressed PCM wav files are supported.
@@ -255,19 +316,43 @@ namespace EasyFramework.Managers
 
         #region wav file bytes to Unity AudioClip conversion methods wav文件字节到Unity AudioClip的转换方法
 
+        /// <summary>
+        /// 校验 WAV data 块长度字段，防止损坏文件在 Release 下因 Assert 失效而越界读取。
+        /// <para>Validates the WAV data chunk size to prevent out-of-range reads when asserts are stripped in Release builds.</para>
+        /// </summary>
+        /// <param name="source">WAV 字节数据<para>WAV byte data</para></param>
+        /// <param name="headerOffset">data 长度字段的起始偏移<para>Offset of the data size field</para></param>
+        /// <param name="dataSize">外层解析出的 data 长度<para>Data size parsed from the outer header</para></param>
+        /// <param name="bitDepth">位深度，仅用于错误信息<para>Bit depth, used in error messages only</para></param>
+        /// <returns>校验后的 data 长度<para>Validated data size</para></returns>
+        /// <exception cref="Exception">长度字段或数据区越界<para>Size field or data region is out of range</para></exception>
+        private static int ValidateWavDataSize(byte[] source, int headerOffset, int dataSize, int bitDepth)
+        {
+            // 读取长度字段前先确认头未被截断；用 long 避免接近 int.MaxValue 时回绕。
+            // Ensure the size field itself is present; use long to avoid integer overflow.
+            if (source == null || headerOffset < 0 || (long)headerOffset + sizeof(int) > source.Length)
+                throw new Exception($"Invalid {bitDepth}-bit wav header: data size field at {headerOffset} is out of range.");
+
+            int wavSize = BitConverter.ToInt32(source, headerOffset);
+            // 防御损坏文件：头声明的长度不得超过剩余字节数，否则 Assert 在 Release 下是 no-op 会越界。
+            // 用 long 相加避免损坏文件把 wavSize 设为接近 int.MaxValue 时回绕成负数绕过检查。
+            long required = (long)headerOffset + sizeof(int) + wavSize;
+            int bytesPerSample = bitDepth / 8;
+            // 注意：wavSize 与 dataSize 读的是同一偏移的同一字段，不能拿它们互相比对（恒真式）。
+            // 真正的额外校验是长度能被位深整除，否则样本数不是整数。
+            if (wavSize <= 0 || bytesPerSample <= 0 || wavSize % bytesPerSample != 0 || required > source.Length)
+                throw new Exception($"Invalid {bitDepth}-bit wav data size: declared {wavSize}, available {source.Length - headerOffset - sizeof(int)}.");
+
+            return wavSize;
+        }
+
         private float[] Convert8BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
-            int wavSize = BitConverter.ToInt32(source, headerOffset);
+            int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 8);
             headerOffset += sizeof(int);
             Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
                 "Failed to get valid 8-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
                 headerOffset);
-
-            // 防御损坏文件：头声明的长度不得超过剩余字节数，否则 Assert 在 Release 下是 no-op 会越界。
-            // 用 long 相加避免损坏文件把 wavSize 设为接近 int.MaxValue 时回绕成负数绕过检查。
-            long required = (long)headerOffset + wavSize;
-            if (wavSize <= 0 || required > source.Length)
-                throw new Exception($"Invalid 8-bit wav data size: declared {wavSize}, available {source.Length - headerOffset}.");
 
             float[] data = new float[wavSize];
             // 8 位 PCM 是无符号 0~255，静音点为 128；须先减 128 再归一化到 -1~1。
@@ -286,7 +371,7 @@ namespace EasyFramework.Managers
 
         private float[] Convert16BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
-            int wavSize = BitConverter.ToInt32(source, headerOffset);
+            int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 16);
             headerOffset += sizeof(int);
             Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
                 "Failed to get valid 16-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
@@ -311,7 +396,7 @@ namespace EasyFramework.Managers
 
         private float[] Convert24BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
-            int wavSize = BitConverter.ToInt32(source, headerOffset);
+            int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 24);
             headerOffset += sizeof(int);
             Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
                 "Failed to get valid 24-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
@@ -339,7 +424,7 @@ namespace EasyFramework.Managers
 
         private float[] Convert32BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
-            int wavSize = BitConverter.ToInt32(source, headerOffset);
+            int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 32);
             headerOffset += sizeof(int);
             Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
                 "Failed to get valid 32-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
@@ -539,7 +624,11 @@ namespace EasyFramework.Managers
         /// Set screen orientation.   
         /// <para>设置屏幕朝向</para>
         /// </summary>
-        /// <param name="isPortrait">set to portrait? <para>设为竖屏?</para></param>
+        /// <param name="orientation">target orientation.<para>目标朝向</para></param>
+        /// <remarks>
+        /// 原实现只设置自动旋转标志，锁定自动旋转的设备上朝向不会变化；现在同时直接设置 Screen.orientation。
+        /// <para>The former implementation only set auto-rotation flags, so locked devices never changed orientation; Screen.orientation is now set directly.</para>
+        /// </remarks>
         public void ChangeScreenOrientation(OrientationType orientation)
         {
             Screen.autorotateToPortrait = false;
@@ -549,15 +638,19 @@ namespace EasyFramework.Managers
             switch (orientation)
             {
                 case OrientationType.Portrait:
+                    Screen.orientation = ScreenOrientation.Portrait;
                     Screen.autorotateToPortrait = true;
                     break;
                 case OrientationType.PortraitUpsideDown:
+                    Screen.orientation = ScreenOrientation.PortraitUpsideDown;
                     Screen.autorotateToPortraitUpsideDown = true;
                     break;
                 case OrientationType.LandscapeLeft:
+                    Screen.orientation = ScreenOrientation.LandscapeLeft;
                     Screen.autorotateToLandscapeLeft = true;
                     break;
                 case OrientationType.LandscapeRight:
+                    Screen.orientation = ScreenOrientation.LandscapeRight;
                     Screen.autorotateToLandscapeRight = true;
                     break;
             }

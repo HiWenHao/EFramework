@@ -26,6 +26,7 @@ namespace EasyFramework.Pool
         private readonly Func<T> _factory;             // 创建新对象的方法
         private readonly Action<T> _reset;             // 归还时的重置方法（可选）
         private readonly ConcurrentStack<T> _stack;    // 空闲对象栈
+        private readonly object _gate = new object();  // 保护"检查上限 + 入栈"的原子性（多线程 Recycle）
 
         /// <summary>
         /// 通用对象池，可用于任何 class 类型。
@@ -67,9 +68,13 @@ namespace EasyFramework.Pool
 
             _reset?.Invoke(item);
 
-            // 如果当前空闲数量未达上限，则入栈
-            if (_stack.Count < _maxSize)
-                _stack.Push(item);
+            // 检查上限与入栈必须在同一把锁内，否则并发 Recycle 会一起通过检查而超过 _maxSize
+            // 重置回调保持在锁外执行，避免用户代码在锁内造成重入
+            lock (_gate)
+            {
+                if (_stack.Count < _maxSize)
+                    _stack.Push(item);
+            }
         }
 
         /// <summary>

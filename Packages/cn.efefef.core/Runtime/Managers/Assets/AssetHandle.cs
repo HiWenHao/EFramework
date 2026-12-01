@@ -38,12 +38,17 @@ namespace EasyFramework.Managers.Assets
         // 是否已释放：0=有效，1=已释放
         private int _disposed;
 
-        internal AssetHandle(AssetsManager owner, string packageName, string path, T asset)
+        // 创建时的资源代际：ReleaseAll 会递增门面代际，旧句柄 Dispose 时据此跳过计数扣减，
+        // 避免误释放 ReleaseAll 期间新加载的同 key 资源。
+        private readonly int _generation;
+
+        internal AssetHandle(AssetsManager owner, string packageName, string path, T asset, int generation)
         {
             _owner = owner;
             _packageName = packageName;
             _path = path;
             _asset = asset;
+            _generation = generation;
         }
 
         /// <summary>
@@ -67,7 +72,7 @@ namespace EasyFramework.Managers.Assets
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
             _asset = null;
-            _owner.ReleaseInternal(_packageName, _path);
+            _owner.ReleaseInternal(_packageName, _path, _generation);
         }
     }
 }

@@ -110,6 +110,8 @@ public sealed partial class EFC
     {
         private static int _generation = -1;
         private static Lazy<T> _lazy;
+        // 保护代数检查与 Lazy 重建的原子性：Lazy<T> 只保证单个实例内部线程安全
+        private static readonly object Gate = new object();
 
         /// <summary>
         /// 取得当前会话的唯一实例；会话代数变化时重建，避免关闭域重载后复用上一会话残留对象。
@@ -119,13 +121,16 @@ public sealed partial class EFC
         {
             get
             {
-                if (_generation != Generation)
+                lock (Gate)
                 {
-                    _lazy = new Lazy<T>(() => new T());
-                    _generation = Generation;
-                }
+                    if (_generation != Generation)
+                    {
+                        _lazy = new Lazy<T>(() => new T());
+                        _generation = Generation;
+                    }
 
-                return _lazy.Value;
+                    return _lazy.Value;
+                }
             }
         }
     }

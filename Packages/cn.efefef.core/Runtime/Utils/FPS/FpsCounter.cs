@@ -82,7 +82,8 @@ namespace EasyFramework
                 _currentFps = _accumulator > 0f ? _frames / _accumulator : 0f;
                 _frames = 0;
                 _accumulator = 0f;
-                _timeLeft += _updateInterval;
+                // 大卡顿时 _timeLeft 可能仍为负，直接重置以免后续每帧都进入计算分支
+                _timeLeft = _updateInterval;
             }
         }
 
@@ -91,7 +92,7 @@ namespace EasyFramework
             _currentFps = 0f;
             _frames = 0;
             _accumulator = 0f;
-            _timeLeft = 0f;
+            _timeLeft = _updateInterval;
         }
     }
 }

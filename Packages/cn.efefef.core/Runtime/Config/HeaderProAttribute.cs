@@ -60,7 +60,7 @@ namespace EasyFramework
         public readonly string Chinese;
         public readonly string English;
 
-        /// <summary>显示类型（默认标题，兼容旧的两参写法）<para>Display type (defaults to Title, keeps old two-arg calls working)</para></summary>
+        /// <summary>显示类型（默认普通文本 Note，兼容旧的两参写法）<para>Display type (defaults to Note, keeps old two-arg calls working)</para></summary>
         public readonly HeaderProType Type;
 
         public HeaderProAttribute(string chinese, string english, HeaderProType type = HeaderProType.Note)

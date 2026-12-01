@@ -75,6 +75,10 @@ namespace EasyFramework.Managers.Assets
         // 引用计数：复合键(包名+路径) → 引用次数
         private Dictionary<AssetKey, int> _refCounts;
 
+        // 资源代际：每次 ReleaseAll 递增。句柄记录创建时代际，Dispose 时若已落后则跳过计数扣减，
+        // 避免旧句柄误释放 ReleaseAll 期间新加载的同 key 资源（代际隔离解决同 key 竞态）。
+        private int _generation;
+
         // 静态工厂注册表 —— 各包在启动时通过 RegisterAssetSystem() 注册自己的 IAssetsSystem 工厂
         private static readonly Dictionary<AssetsSystemType, Func<IAssetsSystem>> Factories = new()
         {
@@ -126,6 +130,9 @@ namespace EasyFramework.Managers.Assets
         {
             OpenDebug = DefaultOpenDebug;
             _quitting = false;
+            // 代际不在此重置：软重启可能复用同一实例，若代际回到 0，上一会话的旧句柄
+            // （gen=0）会与新会话句柄同代，ReleaseInternal 的代际校验失效而误释放新资源。
+            // 让代际随实例单调递增（全新实例CLR默认从0起）。
             _refCounts = new Dictionary<AssetKey, int>();
             InitDefaultAsync().Forget();
         }
@@ -138,6 +145,9 @@ namespace EasyFramework.Managers.Assets
 
             lock (_refGate)
             {
+                // Quit 递增代际：软重启复用同一实例时，旧会话句柄的代际必然落后于新会话，
+                // ReleaseInternal 的代际校验才能拦住旧句柄误释放新资源（ReleaseAll 也递增）。
+                _generation++;
                 _refCounts?.Clear();
                 _refCounts = null;
             }
@@ -359,9 +369,16 @@ namespace EasyFramework.Managers.Assets
             if (!CheckInitialization())
                 return;
 
-            await _assetsManager.ReleaseAll();
+            // 代际隔离：ReleaseAll 对可替换实现可能真跨帧。递增代际后，旧句柄 Dispose 会因
+            // 代际落后而跳过计数扣减（其资源由本次 ReleaseAll 统一释放），await 期间的新 Load
+            // 使用新代际正常计数，两者互不干扰——解决了"同 key 旧句柄误释放新资源"的竞态。
             lock (_refGate)
-                _refCounts.Clear();
+            {
+                _generation++;
+                _refCounts?.Clear();
+            }
+
+            await _assetsManager.ReleaseAll();
             Log("All assets released.");
         }
 
@@ -382,6 +399,18 @@ namespace EasyFramework.Managers.Assets
 
         #region 内部方法 Internal Methods
 
+        // 构造引用计数键：键粒度必须与底层 IAssetsSystem 的缓存粒度一致。
+        // DefaultAssetsSystem.LoadFromPackage 忽略 packageName 直接转发到 Load(path)，
+        // 底层只以 path 缓存；若门面仍按 (package,path) 计数，Load("a") 与
+        // LoadFromPackage("pkg","a") 会各记 1 但共享同一缓存条目，释放其一即移除缓存，
+        // 另一句柄持有的资源被提前卸载。故 Default 实现下忽略包名。
+        private AssetKey MakeKey(string packageName, string path)
+        {
+            return CurrentSystemType == AssetsSystemType.Default
+                ? new AssetKey(DefaultPackageKey, path)
+                : new AssetKey(packageName, path);
+        }
+
         // 包装加载结果为句柄，成功时登记引用计数
         private AssetHandle<T> WrapHandle<T>(T obj, string packageName, string path) where T : Object
         {
@@ -391,22 +420,25 @@ namespace EasyFramework.Managers.Assets
                 return null;
             }
 
-            var key = new AssetKey(packageName, path);
+            var key = MakeKey(packageName, path);
+            int generation;
             lock (_refGate)
             {
+                generation = _generation;
                 // 加载与 Quit 竞态：退出已摘走引用计数表时不再登记，句柄退化为不计数（其 Dispose 也会因 _quitting 安全返回）
                 if (_refCounts == null)
-                    return new AssetHandle<T>(this, packageName, path, obj);
+                    return new AssetHandle<T>(this, packageName, path, obj, generation);
                 _refCounts.TryGetValue(key, out var count);
                 _refCounts[key] = count + 1;
             }
 
             Log($"Load succeeded: {packageName ?? "default"}:{path}");
-            return new AssetHandle<T>(this, packageName, path, obj);
+            return new AssetHandle<T>(this, packageName, path, obj, generation);
         }
 
         // 供句柄 Dispose 调用：引用计数减一，归零时释放底层资源
-        internal void ReleaseInternal(string packageName, string path)
+        // generation 为句柄创建时的代际；落后于当前代际说明其资源已被 ReleaseAll 统一释放，跳过。
+        internal void ReleaseInternal(string packageName, string path, int generation)
         {
             // 退出流程可能已把实现与引用计数表摘走：句柄在此时 Dispose 属于正常竞态，静默忽略即可
             if (_quitting || _assetsManager == null)
@@ -416,10 +448,14 @@ namespace EasyFramework.Managers.Assets
             // 必须向持有资源的那个实现释放，而非新实现（否则释放错对象/NRE，引用计数已扣无法回滚）
             var manager = _assetsManager;
 
-            var key = new AssetKey(packageName, path);
+            var key = MakeKey(packageName, path);
             bool shouldRelease;
             lock (_refGate)
             {
+                // 代际落后：旧句柄的资源已由 ReleaseAll 释放，此时计数可能被同 key 的新句柄复用，
+                // 不可扣减，否则会误释放新加载的资源。
+                if (generation != _generation)
+                    return;
                 if (_refCounts == null || !_refCounts.TryGetValue(key, out var count))
                     return;
                 shouldRelease = count <= 1;

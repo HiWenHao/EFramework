@@ -39,10 +39,15 @@ namespace EasyFramework
                 if (Attribute.IsDefined(typeof(T), typeof(IgnoreAutoRegisterAttribute)))
                     return IgnoredCache.Value;
 
-                // 依赖解析可能回环到本 T（此时尚未写表）：fail-fast 而非无限递归
+                // 依赖解析可能回环到本 T（此时尚未写表）：fail-fast 而非无限递归。
+                // 常见诱因是在该单例的 Awake 中访问 Instance —— AddComponent 会同步触发 Awake，
+                // 而此时实例尚未完成注册，门面无法取到它；Awake 内请直接使用 this。
+                // 注意 OnEnable：复用预置实例时已把激活延迟到 Init 完成后，OnEnable 中访问
+                // Instance 能经注册表正常取到，不会走此分支。
                 if (CreationGuard.Creating)
                     throw new InvalidOperationException(
-                        $"{EFC.LogTag} Re-entrant creation of {typeof(T).Name}. Check for circular dependencies.");
+                        $"{EFC.LogTag} Re-entrant creation of {typeof(T).Name}. Check for circular dependencies, " +
+                        "or accessing Instance inside Awake (use 'this' instead).");
 
                 CreationGuard.Creating = true;
                 try
@@ -105,20 +110,25 @@ namespace EasyFramework
         {
             createdNew = false;
             T instance = null;
+            bool needActivate = false; // 复用的预置实例是否延迟到 Init 完成后激活
             var existing = FindObjectsOfType<T>();
             for (int i = 0; i < existing.Length; i++)
             {
                 T candidate = existing[i];
-                // 跳过已销毁或已失活的实例：Destroy 延迟到帧末，期间仍可能被 FindObjectsOfType 找到
-                if (candidate == null || !candidate.gameObject.activeInHierarchy)
-                {
-                    if (candidate != null)
-                        Destroy(candidate.gameObject);
+                // 只跳过 fake-null（Destroy 延迟到帧末期间仍可能被 FindObjectsOfType 找到）。
+                // 不能把 inactive 对象一律当残留销毁：场景中预置一个默认禁用、由代码在合适时机
+                // 启用的单例是常见做法，误删会丢失 Inspector 配置与预制体连线。
+                if (candidate == null)
                     continue;
-                }
 
                 if (instance == null)
+                {
                     instance = candidate;
+                    // 复用场景中禁用的预置实例：延迟到注册+Init 完成后再激活（见下方 needActivate）。
+                    // 若在此处就 SetActive(true)，会同步触发 OnEnable，而此时实例尚未 Init，
+                    // OnEnable 中访问 Instance 会拿到半初始化对象或触发创建守卫。
+                    needActivate = !candidate.gameObject.activeInHierarchy;
+                }
                 else
                     Destroy(candidate.gameObject);
             }
@@ -131,6 +141,15 @@ namespace EasyFramework
 
             instance.name = $"--------------- [ {typeof(T).Name} ] ---------------";
             RegisterAndInit(instance);
+
+            // 注册+Init 完成后再激活：此时 EFC 注册表已有实例，OnEnable 中访问 Instance 可正常取到。
+            // 若注册/Init 失败被回滚，注册表已无此实例，激活会让 OnEnable 撞上创建守卫，故跳过。
+            // IgnoreAutoRegister 类型不进注册表，以其自身作为成功标志。
+            bool registered = Attribute.IsDefined(typeof(T), typeof(IgnoreAutoRegisterAttribute))
+                              || (EFC.TryGetSingleton(out T reg) && ReferenceEquals(reg, instance));
+            if (needActivate && registered && instance != null && instance.gameObject != null)
+                instance.gameObject.SetActive(true);
+
             return instance;
         }
 
