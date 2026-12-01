@@ -40,6 +40,7 @@ namespace EasyFramework.RedDot
         /// </summary>
         public override async UniTask Render(RedDotNode node)
         {
+            if (!image) return; // 运行时 AddComponent 未走 Reset 时防御
             int currentVersion = ++_renderVersion;
             bool active = node.Number > 0;
             image.gameObject.SetActive(active);
@@ -55,6 +56,9 @@ namespace EasyFramework.RedDot
         /// 隐藏图片显示
         /// <para>Hide image display</para>
         /// </summary>
-        public override void Hide() => image.gameObject.SetActive(false);
+        public override void Hide()
+        {
+            if (image) image.gameObject.SetActive(false);
+        }
     }
 }

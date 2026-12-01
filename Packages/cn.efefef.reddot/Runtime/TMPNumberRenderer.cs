@@ -42,6 +42,7 @@ namespace EasyFramework.RedDot
         /// <param name="node">红点节点 <para>Red dot node</para></param>
         public override UniTask Render(RedDotNode node)
         {
+            if (!text) return UniTask.CompletedTask; // 运行时 AddComponent 未走 Reset 时防御
             bool active = node.Number > 0;
             text.gameObject.SetActive(active);
             if (active)
@@ -54,6 +55,9 @@ namespace EasyFramework.RedDot
         /// 隐藏数字显示
         /// <para>Hide the number display.</para>
         /// </summary>
-        public override void Hide() => text.gameObject.SetActive(false);
+        public override void Hide()
+        {
+            if (text) text.gameObject.SetActive(false);
+        }
     }
 }

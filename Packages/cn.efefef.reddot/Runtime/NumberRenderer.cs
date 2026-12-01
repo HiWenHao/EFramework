@@ -38,6 +38,7 @@ namespace EasyFramework.RedDot
         /// </summary>
         public override UniTask Render(RedDotNode node)
         {
+            if (!text) return UniTask.CompletedTask; // 运行时 AddComponent 未走 Reset 时防御
             bool active = node.Number > 0;
             text.gameObject.SetActive(active);
             if (active)
@@ -54,7 +55,7 @@ namespace EasyFramework.RedDot
         /// </summary>
         public override void Hide()
         {
-            text.gameObject.SetActive(false);
+            if (text) text.gameObject.SetActive(false);
         }
     }
 }

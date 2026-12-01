@@ -150,8 +150,10 @@ namespace EasyFramework.RedDot
                 EditorGUILayout.Space();
             }
 
-            EditorGUILayout.EndVertical();
+            // GUILayout 栈式配对：后开先关，须先关 ScrollView 再关 Vertical。
+            // 原顺序会触发 Mismatched LayoutGroup 错误刷屏。
             EditorGUILayout.EndScrollView();
+            EditorGUILayout.EndVertical();
         }
 
         // 首次使用时构建样式表（只建一次）

@@ -77,6 +77,9 @@ namespace EasyFramework.RedDot
 
         void ILateUpdate.LateUpdate(float elapse, float realElapse)
         {
+            // IsPaused 是对外公开的暂停开关，须在此生效（EFC 也会读取 ILateUpdate.IsPaused 跳过轮询，
+            // 此处再检查一层，保证直接调用 LateUpdate 的路径也遵守暂停语义）。
+            if (IsPaused) return;
             if (_subsystemsSet && _nodes != null && !BatchSystem.IsBatching)
             {
                 DirtySystem.Flush();

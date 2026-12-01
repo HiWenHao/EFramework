@@ -260,9 +260,21 @@ namespace EasyFramework.RedDot
         /// </summary>
         public void RemoveFromParent()
         {
-            Parent?._children.Remove(this);
+            var oldParent = Parent;
+            oldParent?._children.Remove(this);
             Parent = null;
             UpdateDepth(0);
+
+            // 对齐 SetParent：标记旧父为脏，使下次 Flush 重新聚合。
+            // 原实现漏了这一步，删除最后一个子节点后父节点数值永不归零。
+            if (oldParent != null)
+            {
+                Context.DirtySystem.MarkDirty(oldParent);
+                // 父节点已无子节点且非强制态时，主动清零旧的聚合值。
+                // 不改 Refresh 的通用逻辑，避免误伤用 SetNumber 设值的叶子节点。
+                if (!oldParent._hasOverride && oldParent._children.Count == 0 && oldParent.Number != 0)
+                    oldParent.SetNumber(0);
+            }
         }
 
         // 通知数值变更

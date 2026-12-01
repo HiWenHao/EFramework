@@ -164,6 +164,21 @@ namespace EasyFramework.RedDot
         {
             if (render == null || _activeRenderers.Contains(render)) return;
             _activeRenderers.Add(render);
+
+            // 若此前 SetKey 因无渲染器而跳过绑定，这里补上：
+            // 订阅事件并刷新，避免渲染器加入后节点变更永远不触发。
+            if (_destroyed || !_initialized || _node != null || string.IsNullOrEmpty(key))
+                return;
+
+            _node = Context.GetNode(key);
+            if (_node == null)
+            {
+                D.Error($"RedDot Node Not Found : {key}");
+                return;
+            }
+
+            _node.OnValueChanged += Refresh;
+            RefreshAsync(_node).Forget();
         }
 
         /// <summary>
