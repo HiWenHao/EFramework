@@ -54,8 +54,8 @@ namespace EasyFramework.Archive
         [Tooltip("自动保存时是否只保存变动的数据（脏标记模式）")] public bool autoSaveOnlyDirty = true;
 
         /// <summary>
-        /// AES 密钥派生盐值（建议每款游戏使用不同值）。留空则使用设备唯一标识作为盐。
-        /// <para>AES key derivation salt (a different value is recommended for each game). If left empty, the device's unique identifier is used as the salt.</para>
+        /// AES 密钥派生盐值（建议每款游戏使用不同值）。留空则使用内置默认盐 EF.Archive.DefaultSalt（见 FileArchiveProvider.FallbackSalt）。
+        /// <para>AES key derivation salt (use a unique value per game). If left empty, the built-in default salt EF.Archive.DefaultSalt is used (see FileArchiveProvider.FallbackSalt).</para>
         /// </summary>
 #if UNITY_EDITOR
         [HeaderPro("加密设置", "Encryption Settings")]
@@ -78,8 +78,10 @@ namespace EasyFramework.Archive
         public int pbkdf2Iterations = 100000;
 
         /// <summary>
-        /// 当前存档数据格式版本号。版本变更时旧存档自动迁移。
-        /// <para>Current save data format version. Old saves are automatically migrated when the version changes.</para>
+        /// 当前存档数据格式版本号，写入槽位元数据供业务自行判断兼容性。
+        /// 注意：本框架不提供自动迁移；版本变更时旧存档不会被转换，需业务自行处理。
+        /// <para>Save data format version, written to slot metadata for business-side compatibility checks.
+        /// Note: no automatic migration is performed; old saves are not converted when this changes.</para>
         /// </summary>
 #if UNITY_EDITOR
         [HeaderPro("兼容性设置", "Compatibility Settings")]

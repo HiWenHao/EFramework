@@ -557,7 +557,9 @@ namespace EasyFramework.Archive
                 throw new ArchiveCorruptedException(filePath, $"Invalid magic number: 0x{magic:X8}");
 
             int dataLen = BitConverter.ToInt32(fileData, 20);
-            if (dataLen <= 0 || 20 + 4 + dataLen + 32 > fileData.Length)
+            // 用 long 计算，避免损坏文件把 dataLen 设成接近 int.MaxValue 时加法回绕为负、绕过检查
+            long required = 20L + 4L + dataLen + 32L;
+            if (dataLen <= 0 || required > fileData.Length)
                 throw new ArchiveCorruptedException(filePath, $"Invalid data length: {dataLen}");
 
             byte[] iv = new byte[16];
@@ -579,7 +581,16 @@ namespace EasyFramework.Archive
                 throw new ArchiveCorruptedException(filePath,
                     "SHA256 checksum mismatch. File may be corrupted or tampered.");
 
-            return Decrypt(cipherOnly, iv);
+            // 密钥/配置变更后 TransformFinalBlock 会抛原始 CryptographicException；
+            // 统一包装为 ArchiveCorruptedException，让调用方能用单一异常类型处理损坏存档。
+            try
+            {
+                return Decrypt(cipherOnly, iv);
+            }
+            catch (CryptographicException ex)
+            {
+                throw new ArchiveCorruptedException(filePath, "Decryption failed (key/salt mismatch or invalid padding).", ex);
+            }
         }
 
         // AES-256-CBC 解密（复用缓存的 Aes 实例）

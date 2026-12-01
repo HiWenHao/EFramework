@@ -96,6 +96,26 @@ namespace EasyFramework
             // 同步路径用 FileOptions.WriteThrough + Flush(true),绕过系统缓存。
             StopAutoSave();
             FlushDirtyKeysSync();
+            DisposeProvider();
+        }
+
+        // 释放当前 provider 持有的资源（AES 实例、数据库连接等）。
+        // Quit 后本实例的生命周期结束，不保留 provider 引用。
+        private void DisposeProvider()
+        {
+            if (_provider == null) return;
+            try
+            {
+                _provider.Dispose();
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[ArchiveManager] Failed to dispose archive provider: {ex.Message}");
+            }
+            finally
+            {
+                _provider = null;
+            }
         }
 
         // ⚠ 不再在 OnApplicationQuit 里投递 UniTask 刷盘任务。
@@ -491,7 +511,24 @@ namespace EasyFramework
         /// <para>The new storage provider instance</para></param>
         public void SetProvider(IArchiveProvider provider)
         {
-            _provider = provider ?? throw new ArgumentNullException(nameof(provider));
+            if (provider == null) throw new ArgumentNullException(nameof(provider));
+            if (ReferenceEquals(provider, _provider)) return;
+
+            // 旧 provider 持有资源（FileArchiveProvider 的 AES 实例、云客户端连接等），
+            // 替换前必须释放，否则域重载/切换后端后泄漏。
+            if (_provider != null)
+            {
+                try
+                {
+                    _provider.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"[ArchiveManager] Failed to dispose old archive provider: {ex.Message}");
+                }
+            }
+
+            _provider = provider;
         }
 
         #endregion
@@ -518,6 +555,18 @@ namespace EasyFramework
             int slotId = await FindFreeSlotIdAsync();
             if (slotId < 0)
                 throw new InvalidOperationException($"All {Settings.maxSlots} slots are full. Delete a slot first.");
+
+            // FindFreeSlotIdAsync 会把"有物理目录但无有效 meta"的残留 ID 视为可回收。
+            // 复用前必须清空该目录，否则新槽位会读到上一槽位遗留的 .arc/.bak 数据。
+            // 对全新空槽位，DeleteSlotAsync 是无副作用的 no-op。
+            try
+            {
+                await _provider.DeleteSlotAsync(slotId, ct);
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[ArchiveManager] Failed to clean residual slot {slotId} before creation: {ex.Message}");
+            }
 
             var meta = new ArchiveSlotMeta
             {
@@ -714,6 +763,17 @@ namespace EasyFramework
             {
                 return default;
             }
+            catch (ArchiveCorruptedException ex)
+            {
+                // 存档损坏（含备份也不可用）时按"安全加载"契约返回默认值，不让崩溃向上冒
+                LogWarning($"[ArchiveManager] Corrupted archive for key '{key}' in slot {slotId}: {ex.Message}. Returning default.");
+                return default;
+            }
+            catch (JsonException ex)
+            {
+                LogWarning($"[ArchiveManager] Invalid JSON for key '{key}' in slot {slotId}: {ex.Message}. Returning default.");
+                return default;
+            }
         }
 
         /// <summary>
@@ -738,10 +798,27 @@ namespace EasyFramework
             }
             catch (KeyNotFoundException)
             {
-                var data = new T();
-                await SaveToSlotAsync(slotId, key, data, ct);
-                return data;
+                return await CreateDefaultAndSaveAsync<T>(slotId, key, ct);
             }
+            catch (ArchiveCorruptedException ex)
+            {
+                // 损坏存档走与"不存在"相同的自愈路径：创建默认值覆盖损坏文件
+                LogWarning($"[ArchiveManager] Corrupted archive for key '{key}' in slot {slotId}: {ex.Message}. Recreating default.");
+                return await CreateDefaultAndSaveAsync<T>(slotId, key, ct);
+            }
+            catch (JsonException ex)
+            {
+                LogWarning($"[ArchiveManager] Invalid JSON for key '{key}' in slot {slotId}: {ex.Message}. Recreating default.");
+                return await CreateDefaultAndSaveAsync<T>(slotId, key, ct);
+            }
+        }
+
+        // LoadOrCreate 的统一自愈路径：创建默认值并覆盖写回
+        private async UniTask<T> CreateDefaultAndSaveAsync<T>(int slotId, string key, CancellationToken ct) where T : new()
+        {
+            var data = new T();
+            await SaveToSlotAsync(slotId, key, data, ct);
+            return data;
         }
 
         #endregion
@@ -759,11 +836,16 @@ namespace EasyFramework
         /// 从当前激活槽位删除指定键的数据
         /// <para>Delete a key from the active slot</para>
         /// </summary>
-        public UniTask DeleteKeyAsync(string key, CancellationToken ct = default)
+        public async UniTask DeleteKeyAsync(string key, CancellationToken ct = default)
         {
+            // 顺序修正：先落盘删除，成功后才清脏标记与缓存。
+            // 原实现先 MarkClean + RemoveCachedData，删除失败时未保存的修改会静默丢失且不会重试。
+            if (_provider == null)
+                return;
+
+            await _provider.DeleteAsync(ActiveSlot, key, ct);
             MarkClean(ActiveSlot, key);
             RemoveCachedData(ActiveSlot, key);
-            return _provider?.DeleteAsync(ActiveSlot, key, ct) ?? UniTask.CompletedTask;
         }
 
         /// <summary>
