@@ -557,11 +557,24 @@ namespace EasyFramework
                 throw new InvalidOperationException($"All {Settings.maxSlots} slots are full. Delete a slot first.");
 
             // FindFreeSlotIdAsync 会把"有物理目录但无有效 meta"的残留 ID 视为可回收。
-            // 复用前必须清空该目录，否则新槽位会读到上一槽位遗留的 .arc/.bak 数据。
-            // 对全新空槽位，DeleteSlotAsync 是无副作用的 no-op。
+            // 但残留目录可能只是 meta 损坏、存档数据仍完好：直接 DeleteSlotAsync(recursive)
+            // 会永久删除数据且失去备份恢复机会。先探测是否有数据，有则拒绝复用该槽位。
             try
             {
+                var residualKeys = await _provider.ListKeysAsync(slotId, ct);
+                if (residualKeys != null && residualKeys.Length > 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Slot {slotId} has residual data ({residualKeys.Length} keys) but no valid meta. " +
+                        "Refusing to reuse it to avoid permanent data loss. Remove or recover it manually.");
+                }
+
+                // 目录为空或仅含 meta/备份残留，安全清空
                 await _provider.DeleteSlotAsync(slotId, ct);
+            }
+            catch (InvalidOperationException)
+            {
+                throw; // 上面主动抛出的保护性异常，必须让调用方知道创建失败
             }
             catch (Exception ex)
             {

@@ -337,7 +337,9 @@ namespace EasyFramework.Audio
             source.clip = clip;
             source.loop = loop;
             // FadeOutBGM 会把 source.volume 淡到 0，若此处不恢复，之后所有 BGM 都无声。
-            source.volume = _context.IsMuted ? source.volume : _context.BgmVolume;
+            // 静音由 source.mute 与 mixer MasterVolume 保证，与 source.volume 无关，
+            // 因此即使在静音态也必须恢复 volume（否则取消静音后永久无声）。
+            source.volume = _context.BgmVolume;
             source.Play();
             source.time = Mathf.Clamp(startTime, 0f, clip.length);
         }

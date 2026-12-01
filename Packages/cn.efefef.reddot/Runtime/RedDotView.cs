@@ -33,6 +33,7 @@ namespace EasyFramework.RedDot
         private string _pendingKey;      // Start 之前 SetKey 记录的目标 key
         private bool _initialized;       // Initialize 是否已执行（区分"未启动"与"已启动但无节点"）
         private bool _destroyed;         // 是否已销毁：Initialize/SetKey/Refresh 在异步挂起点后据此放弃订阅与渲染
+        private bool _subscribed;        // 是否已订阅节点事件：防止 Initialize 异步窗口与 AddRenderer 双重订阅
 
         // 延迟解析上下文
         private IRedDotContext Context => _context ?? RedDotSystem.Instance;
@@ -59,9 +60,38 @@ namespace EasyFramework.RedDot
         private void OnDestroy()
         {
             _destroyed = true;
-            if (_node == null) return;
-            _node.OnValueChanged -= Refresh;
+            UnbindNode();
+        }
+
+        // 解绑当前节点（幂等）
+        private void UnbindNode()
+        {
+            if (_node != null && _subscribed)
+                _node.OnValueChanged -= Refresh;
+            _subscribed = false;
             _node = null;
+        }
+
+        // 统一订阅入口：确保同一节点只订阅一次。
+        // Initialize 的 await 窗口与 AddRenderer 可能并发调用，必须靠 _subscribed 去重。
+        private bool BindNode(string targetKey)
+        {
+            if (_destroyed || string.IsNullOrEmpty(targetKey)) return false;
+
+            var node = Context.GetNode(targetKey);
+            if (node == null)
+            {
+                D.Error($"RedDot Node Not Found : {targetKey}");
+                return false;
+            }
+
+            if (_node == node && _subscribed) return true; // 已订阅同一节点
+
+            UnbindNode();
+            _node = node;
+            _node.OnValueChanged += Refresh;
+            _subscribed = true;
+            return true;
         }
 
         // 异步初始化
@@ -70,12 +100,6 @@ namespace EasyFramework.RedDot
             _initialized = true;
             await UniTask.Yield();
             if (_destroyed) return;
-            _node = Context.GetNode(key);
-            if (_node == null)
-            {
-                D.Error($"RedDot Node Not Found : {key}");
-                return;
-            }
 
             // 将序列化列表中的渲染器加入运行时列表（过滤空值和重复）
             if (renderers != null)
@@ -87,8 +111,8 @@ namespace EasyFramework.RedDot
                 }
             }
 
-            _node.OnValueChanged += Refresh;
-            await RefreshAsync(_node);
+            if (BindNode(key))
+                await RefreshAsync(_node);
         }
 
         // 刷新事件回调
@@ -126,13 +150,7 @@ namespace EasyFramework.RedDot
         {
             if (_destroyed || key == newKey) return;
 
-            // 若已绑定节点，先取消旧订阅
-            if (_node != null)
-            {
-                _node.OnValueChanged -= Refresh;
-                _node = null;
-            }
-
+            UnbindNode();
             key = newKey;
 
             // Start 之前调用：记录 key，Start 里统一绑定（原实现此时直接 return 导致失效）
@@ -143,15 +161,8 @@ namespace EasyFramework.RedDot
             }
 
             if (_activeRenderers.Count <= 0) return;
-            _node = Context.GetNode(key);
-            if (_node == null)
-            {
-                D.Error($"RedDot Node Not Found : {key}");
-                return;
-            }
-
-            _node.OnValueChanged += Refresh;
-            RefreshAsync(_node).Forget();
+            if (BindNode(key))
+                RefreshAsync(_node).Forget();
         }
 
         /// <summary>
@@ -167,18 +178,12 @@ namespace EasyFramework.RedDot
 
             // 若此前 SetKey 因无渲染器而跳过绑定，这里补上：
             // 订阅事件并刷新，避免渲染器加入后节点变更永远不触发。
-            if (_destroyed || !_initialized || _node != null || string.IsNullOrEmpty(key))
-                return;
-
-            _node = Context.GetNode(key);
-            if (_node == null)
+            // 用 BindNode 的 _subscribed 标记去重，覆盖 Initialize 的 await 竞态窗口。
+            if (!_destroyed && _initialized && !_subscribed && !string.IsNullOrEmpty(key))
             {
-                D.Error($"RedDot Node Not Found : {key}");
-                return;
+                if (BindNode(key))
+                    RefreshAsync(_node).Forget();
             }
-
-            _node.OnValueChanged += Refresh;
-            RefreshAsync(_node).Forget();
         }
 
         /// <summary>

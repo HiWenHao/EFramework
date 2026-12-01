@@ -263,8 +263,10 @@ namespace EasyFramework.Managers
                 "Failed to get valid 8-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
                 headerOffset);
 
-            // 防御损坏文件：头声明的长度不得超过剩余字节数，否则 Assert 在 Release 下是 no-op 会越界
-            if (wavSize <= 0 || headerOffset + wavSize > source.Length)
+            // 防御损坏文件：头声明的长度不得超过剩余字节数，否则 Assert 在 Release 下是 no-op 会越界。
+            // 用 long 相加避免损坏文件把 wavSize 设为接近 int.MaxValue 时回绕成负数绕过检查。
+            long required = (long)headerOffset + wavSize;
+            if (wavSize <= 0 || required > source.Length)
                 throw new Exception($"Invalid 8-bit wav data size: declared {wavSize}, available {source.Length - headerOffset}.");
 
             float[] data = new float[wavSize];

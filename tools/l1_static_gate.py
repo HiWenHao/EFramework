@@ -133,17 +133,22 @@ def check_manager_naming(pkg_root, result):
 
 
 def check_runtime_linq(pkg_root, result):
-    # 覆盖普通 using、global using、以及 using 别名三种写法
-    linq_re = re.compile(r"^\s*(?:global\s+)?using\s+(?:[\w.]+\s*=\s*)?System\.Linq\s*;")
+    # 覆盖 using / global using / 别名 / global:: 前缀 / static / 带子命名空间 / 跨行写法。
+    # 必须整文件一次性匹配：逐行 match 无法覆盖 "using\n    System.Linq;" 这类跨行声明。
+    linq_re = re.compile(
+        r"^\s*(?:global\s+)?using\s+(?:global::)?(?:[\w.]+\s*=\s*|static\s+)?"
+        r"System\.Linq(?:\.[\w.]+)?\s*;",
+        re.M)
     for path in iter_files(pkg_root, ".cs"):
         # only Runtime assemblies: path segment .../Runtime/...
         parts = path.replace(os.sep, "/").split("/")
         if "Runtime" not in parts:
             continue
         with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
-            for i, line in enumerate(f, 1):
-                if linq_re.match(line):
-                    result.error("Runtime Linq forbidden: %s:%d" % (rel(pkg_root, path), i))
+            text = f.read()
+        for m in linq_re.finditer(text):
+            line_no = text.count("\n", 0, m.start()) + 1
+            result.error("Runtime Linq forbidden: %s:%d" % (rel(pkg_root, path), line_no))
 
 
 def main():

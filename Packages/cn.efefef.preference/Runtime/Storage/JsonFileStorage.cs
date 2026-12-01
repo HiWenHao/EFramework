@@ -222,14 +222,11 @@ namespace EasyFramework.Preference
             }
             catch (PlatformNotSupportedException)
             {
-                File.Delete(destPath);
-                File.Move(sourcePath, destPath);
+                // 覆盖式 Copy 回退：任一时刻目标文件都存在，避免先删后移失败时丢失偏好文件
+                File.Copy(sourcePath, destPath, true);
+                File.Delete(sourcePath);
             }
-            catch (IOException)
-            {
-                File.Delete(destPath);
-                File.Move(sourcePath, destPath);
-            }
+            // 不吞 IOException：写失败时保留 .tmp 供人工恢复，让异常上抛由 Flush 记录。
         }
 
         #endregion

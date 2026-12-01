@@ -43,15 +43,14 @@ namespace EasyFramework.Localization.Edit
             }
             catch (PlatformNotSupportedException)
             {
-                // macOS / Linux 部分平台不支持 File.Replace：回退删除+移动
-                File.Delete(path);
-                File.Move(tmp, path);
+                // 部分平台不支持 File.Replace：用覆盖式 Copy 回退。
+                // 不能用「先 Delete 再 Move」——若 Move 失败（磁盘满/占用），原文件已丢失。
+                // File.Copy(overwrite:true) 保证任一时刻目标文件都存在。
+                File.Copy(tmp, path, true);
+                File.Delete(tmp);
             }
-            catch (IOException)
-            {
-                File.Delete(path);
-                File.Move(tmp, path);
-            }
+            // 不 catch IOException：磁盘满/权限不足时保留 tmp 供人工恢复，
+            // 并让异常上抛由调用方记录，绝不删除可能仍完好的原文件。
         }
     }
 }

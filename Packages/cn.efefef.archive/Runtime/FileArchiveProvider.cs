@@ -823,16 +823,13 @@ namespace EasyFramework.Archive
             }
             catch (PlatformNotSupportedException)
             {
-                // macOS / Linux / 部分 IL2CPP 平台不支持 File.Replace：回退为非原子的删除+移动
-                File.Delete(destPath);
-                File.Move(sourcePath, destPath);
+                // 不支持 File.Replace 的平台：用覆盖式 Copy 回退。
+                // 不能用「先 Delete 再 Move」——Move 失败时原存档已丢失。
+                File.Copy(sourcePath, destPath, true);
+                File.Delete(sourcePath);
             }
-            catch (IOException)
-            {
-                // 跨卷 / 目标被占用等导致 Replace 失败：同样回退，保证新数据至少能落盘
-                File.Delete(destPath);
-                File.Move(sourcePath, destPath);
-            }
+            // 不吞 IOException：磁盘满/权限不足时保留 sourcePath 供人工恢复，
+            // 让异常上抛由调用方记录，绝不删除可能仍完好的原存档。
         }
 
         #endregion
