@@ -89,12 +89,24 @@ def check_core_version(pkg_root, result):
                          (name, CORE_PKG, dep, core_ver))
 
 
+def strip_cs_comments(text):
+    """Remove // and /* */ comments so token scans don't match commented-out code.
+    Preserves line count by replacing comment content with spaces (except newlines)."""
+    def blank(m):
+        return re.sub(r"[^\n]", " ", m.group(0))
+    text = re.sub(r"/\*.*?\*/", blank, text, flags=re.S)
+    text = re.sub(r"//[^\n]*", blank, text)
+    return text
+
+
 def check_manager_naming(pkg_root, result):
     attr_re = re.compile(r"\[Manager(?:\s*\(|\])")
     class_re = re.compile(r"\bclass\s+(\w+)")
     for path in iter_files(pkg_root, ".cs"):
         with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
-            lines = f.readlines()
+            # 注释里的 "[Manager]" 字面量（如说明性注释）不是真 attribute，
+            # 必须先剥离注释再扫描，否则产生误报。
+            lines = strip_cs_comments(f.read()).splitlines(keepends=True)
         for i, line in enumerate(lines):
             if not attr_re.search(line):
                 continue
@@ -121,7 +133,8 @@ def check_manager_naming(pkg_root, result):
 
 
 def check_runtime_linq(pkg_root, result):
-    linq_re = re.compile(r"^\s*using\s+System\.Linq\s*;")
+    # 覆盖普通 using、global using、以及 using 别名三种写法
+    linq_re = re.compile(r"^\s*(?:global\s+)?using\s+(?:[\w.]+\s*=\s*)?System\.Linq\s*;")
     for path in iter_files(pkg_root, ".cs"):
         # only Runtime assemblies: path segment .../Runtime/...
         parts = path.replace(os.sep, "/").split("/")

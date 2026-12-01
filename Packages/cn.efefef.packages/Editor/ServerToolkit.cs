@@ -501,7 +501,57 @@ namespace EasyFramework.Packages
             }
 
             ImportPackageJson(packageName);
+
+            // core 版本变化时，L1 静态门禁要求所有包的 dependencies.cn.efefef.core 与之相等，
+            // 否则统一发版会产生 13 条 core version drift blocking error。
+            // 这里同步更新依赖引用，避免管理员手动改 13 处。
+            if (string.Equals(packageName, CorePackageName, StringComparison.Ordinal))
+                SyncCoreDependencyVersion(targetVersion);
+
             return PackageVersionWriteResult.Success;
+        }
+
+        // core 包名（L1 门禁同样按此名校验依赖版本一致性）
+        private const string CorePackageName = "cn.efefef.core";
+
+        // dependencies 中 core 依赖项的定位模式：键名固定，值为版本号
+        private static readonly Regex CoreDependencyPattern =
+            new Regex("(\"" + CorePackageName + "\"\\s*:\\s*\")([^\"]*)(\")", RegexOptions.Compiled);
+
+        // 把所有 cn.efefef.* 包的 dependencies.core 同步到 core 的新版本。
+        // 只改 core 依赖引用，不动其它字段；失败只告警，不回滚已写盘的 core 版本。
+        private static void SyncCoreDependencyVersion(string coreVersion)
+        {
+            string packagesRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Packages"));
+            if (!Directory.Exists(packagesRoot)) return;
+
+            int updated = 0;
+            foreach (string dir in Directory.GetDirectories(packagesRoot, "cn.efefef.*"))
+            {
+                string jsonPath = Path.Combine(dir, "package.json");
+                if (!File.Exists(jsonPath)) continue;
+
+                try
+                {
+                    string json = File.ReadAllText(jsonPath);
+                    Match match = CoreDependencyPattern.Match(json);
+                    if (!match.Success || string.Equals(match.Groups[2].Value, coreVersion, StringComparison.Ordinal))
+                        continue;
+
+                    // 与 TryReplaceJsonVersion 同理：按捕获组索引拼接，避免 $ 语义破坏 JSON
+                    string replaced = json.Substring(0, match.Groups[2].Index)
+                                      + coreVersion
+                                      + json.Substring(match.Groups[2].Index + match.Groups[2].Length);
+                    File.WriteAllText(jsonPath, replaced);
+                    updated++;
+                }
+                catch (Exception e)
+                {
+                    D.Warning($"[ ServerToolkit ] 同步 core 依赖版本失败：{jsonPath} ({e.Message})");
+                }
+            }
+
+            D.Log($"[ ServerToolkit ] core 依赖版本已同步到 {coreVersion}，更新 {updated} 个包。");
         }
 
         #endregion

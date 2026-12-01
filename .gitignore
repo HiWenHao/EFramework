@@ -17,3 +17,7 @@ Assets/HybridCLRData
 Assets/HybridCLRData.meta
 ProjectSettings/EFPackageCache.json
 *.user
+
+# Python 编译缓存（tools/ 下的验证脚本运行时生成，不应提交）
+__pycache__/
+*.pyc

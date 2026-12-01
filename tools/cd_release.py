@@ -104,6 +104,8 @@ TAG_TO_PACKAGE = {
     "archve": "cn.efefef.archive",
     "preference": "cn.efefef.preference",
     "net": "cn.efefef.net",
+    "gamemaster": "cn.efefef.gamemaster",
+    "gm": "cn.efefef.gamemaster",
     "yooasset": "cn.efefef.yooasset",
     "http": "cn.efefef.http",
     "https": "cn.efefef.http",
