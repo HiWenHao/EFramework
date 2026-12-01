@@ -62,6 +62,13 @@ namespace EasyFramework.Preference
         /// </summary>
         public bool OpenDebug { get; set; } = DefaultOpenDebug;
 
+        /// <summary>
+        /// 每次 Set 后立即落盘（默认关闭：仅在 Quit / 显式 Flush 时落盘，避免频繁写盘）。
+        /// 开启后进程被强杀也只丢失最后一次写入，适合关键偏好。
+        /// <para>Flush storage after every Set (off by default; writes only on Quit / explicit Flush).</para>
+        /// </summary>
+        public bool AutoFlush { get; set; }
+
         #endregion
 
         #region 方法 / Methods
@@ -328,6 +335,7 @@ namespace EasyFramework.Preference
             // 旧顺序会用外层旧值覆盖内层新值，导致内存与存储不一致（重启读回旧值）
             var property = GetProperty(key, raw);
             _storage.SetString(key, Encrypt(raw));
+            if (AutoFlush) _storage.Flush();
             property.Value = raw;
         }
 
@@ -339,8 +347,14 @@ namespace EasyFramework.Preference
         public void Delete(string key)
         {
             _storage?.DeleteKey(key);
-            _properties.Remove(key);
+            if (AutoFlush) _storage?.Flush();
             _types.Remove(key);
+
+            // 不清 _properties：订阅句柄持有的是 BindableProperty 对象引用。
+            // 原实现移除后，随后 Set 同键会 GetProperty 创建全新对象，旧订阅永远收不到通知。
+            // 保留对象并把 Value 置空（顺带通知订阅者"值已删除"），Set 时复用同一对象即可。
+            if (_properties != null && _properties.TryGetValue(key, out var property))
+                property.Value = null;
         }
 
         /// <summary>
