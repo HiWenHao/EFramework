@@ -1,4 +1,4 @@
-﻿/*
+/*
  * ================================================
  * Describe:      编辑器面板通用的猫咪吉祥物：在矩形区域内左右往返奔跑，素材为 RunCat365(Apache-2.0)像素猫帧。
  * Author:        WorkBuddy
@@ -10,6 +10,7 @@
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace EasyFramework.Edit.Windows
 {
@@ -19,7 +20,7 @@ namespace EasyFramework.Edit.Windows
     /// <remarks>
     /// 用法：面板持有一个实例，在 OnGUI 里调用 <see cref="Draw"/>，销毁时调用 <see cref="Dispose"/>；
     /// 面板需持续重绘才能看到动画（如 EFConfigPanelBase.NeedsContinuousRepaint）。
-    /// 素材来自 RunCat365（Apache-2.0），为纯黑单色剪影，靠 alpha 成形，运行时用 <see cref="BodyColor"/> 着色。
+    /// 素材来自 RunCat365（Apache-2.0），原样绘制，不做着色。
     /// </remarks>
     /// </summary>
     public sealed class EFCatMascot
@@ -30,11 +31,10 @@ namespace EasyFramework.Edit.Windows
         public float DisplaySize = 46f; // 显示尺寸
         public float SideMargin = 18f; // 距左右边缘留白
         public float BottomMargin = -6f; // 距底部距离（负值用于抵消素材自带底部留白，使脚部贴近横幅底缘）
-        public int BobAmplitude = 1; // 跑动起伏像素
+        public int BobAmplitude = 0; // 跑动起伏像素（0 = 关闭上下浮动）
         public float StepSpeed = 8f; // 跑动起伏频率
         public float WalkDuration = 3.5f; // 单程跑动时长（秒）
         public float FrameRate = 12f; // 奔跑帧率
-        public Color BodyColor = new Color(0.91f, 0.64f, 0.36f, 1f); // 猫身颜色（暖橘，深灰底上醒目且与青绿 EF 互补）
 
         #endregion
 
@@ -62,7 +62,7 @@ namespace EasyFramework.Edit.Windows
         #region 私有字段 / Private fields
 
         private readonly List<Texture2D> _frames = new List<Texture2D>();
-        private bool _usingCustomFrames;   // 当前是否为自行创建的纹理（销毁时需区分 AssetDatabase 资产）
+        private bool _ownsFrames;          // 纹理是否由本实例创建（自定义素材从磁盘读取），销毁时需区分 AssetDatabase 原资产
         private string _loadedMascotName;  // 已加载的素材名（用于检测切换）
         private string _mascotName;        // 当前素材名（经属性持久化）
         private bool _disposed;
@@ -115,17 +115,11 @@ namespace EasyFramework.Edit.Windows
             if (!frame)
                 return;
 
-            // 素材为纯黑剪影，靠 alpha 成形：用 GUI.color 着色成目标色
-            Color previousColor = GUI.color;
-            GUI.color = BodyColor;
-
-            // 素材朝右：往右走时直接画，往左走时镜像
+            // 素材原样绘制，不做任何着色；自定义素材与内置素材一视同仁
             if (movingRight)
                 GUI.DrawTexture(catRect, frame, ScaleMode.ScaleToFit, true);
             else
                 DrawMirrored(catRect, frame);
-
-            GUI.color = previousColor;
         }
 
         /// <summary>释放已加载的素材引用（HybridCLR 域重载 / 面板销毁安全）。</summary>
@@ -142,11 +136,11 @@ namespace EasyFramework.Edit.Windows
         {
             for (int i = 0; i < _frames.Count; i++)
             {
-                if (_frames[i] && _usingCustomFrames)
+                if (_frames[i] && _ownsFrames)
                     Object.DestroyImmediate(_frames[i]);
             }
             _frames.Clear();
-            _usingCustomFrames = false;
+            _ownsFrames = false;
         }
 
         /// <summary>
@@ -173,16 +167,13 @@ namespace EasyFramework.Edit.Windows
                 {
                     if (missing != null && missing.Length > 0)
                     {
-                        Debug.LogWarning(LC.Tr(
+                        D.Warning(LC.Tr(
                             $"[EF] 自定义素材 '{MascotName}' 存在序号缺口：{string.Join("、", missing)}。",
                             $"[EF] Custom mascot '{MascotName}' has index gaps: {string.Join(", ", missing)}."));
                     }
                     LoadCustomFrames(MascotName);
                     return;
                 }
-                Debug.LogWarning(LC.Tr(
-                    $"[EF] 自定义素材 '{MascotName}' 不可用，已回退到内置素材。",
-                    $"[EF] Custom mascot '{MascotName}' is unusable; falling back to the builtin set."));
                 // 记录已失效（目录被删除或帧不全），清掉记录避免下次仍指向它
                 EFMascotConfig.SetSelectedMascot(string.Empty);
                 _mascotName = string.Empty;
@@ -195,14 +186,14 @@ namespace EasyFramework.Edit.Windows
         private void LoadCustomFrames(string mascotName)
         {
             string[] files = EFMascotConfig.ScanCustomFrameFiles(mascotName);
-            _usingCustomFrames = true;
+            _ownsFrames = true;
             foreach (string file in files)
             {
                 Texture2D texture = EFMascotConfig.LoadTextureFromFile(file);
                 if (texture)
                     _frames.Add(texture);
                 else
-                    Debug.LogWarning(LC.Tr($"[EF] 猫咪素材读取失败：{file}",
+                    D.Warning(LC.Tr($"[EF] 猫咪素材读取失败：{file}",
                                            $"[EF] Failed to read mascot asset: {file}"));
             }
         }
@@ -221,13 +212,14 @@ namespace EasyFramework.Edit.Windows
             }
             paths.Sort((a, b) => string.CompareOrdinal(a, b));
 
+            // 原样加载：图片是什么样就播放什么样，不做任何染色
             foreach (string path in paths)
             {
                 Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
                 if (texture)
                     _frames.Add(texture);
                 else
-                    Debug.LogWarning(LC.Tr($"[EF] 猫咪素材缺失：{path}",
+                    D.Warning(LC.Tr($"[EF] 猫咪素材缺失：{path}",
                                            $"[EF] Mascot asset missing: {path}"));
             }
         }

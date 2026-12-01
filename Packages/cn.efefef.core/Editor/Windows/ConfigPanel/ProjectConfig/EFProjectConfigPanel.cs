@@ -4,8 +4,8 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-17 14:02:47
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-04-01 16:47:08
- * ScriptVersion: 0.1
+ * ModifyTime:    2026-12-01 22:10
+ * ScriptVersion: 0.2
  * ===============================================
  */
 
@@ -27,31 +27,29 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         #region 品牌横幅常量 / Brand banner constants
 
         private const string BrandTitle = "Easy Framework";
-        private const string BrandMark = "EF";
-        private const float HeroCardHeight = 88f;           // Hero 卡片高度
+        private const string BrandPoweredBy = "—— Powered by EFORIGIN ——";
+        private const string BrandLogoPath = "Logo/EFOriginLogo.png"; // 包内 Logo（相对 Editor Resources）
+        private const float HeroCardHeight = 110f;          // Hero 卡片高度（放大后给 Logo 留呼吸空间）
         private const int CardTextureSize = 64;             // 卡片圆角纹理尺寸
         private const int CardCornerRadius = 12;            // 卡片圆角半径
-        private const int MarkTextureSize = 64;             // 徽标渐变纹理尺寸
-        private const float MarkBlockSize = 52f;            // 渐变方块边长
-        private const int MarkCornerRadius = 12;            // 渐变方块圆角半径
-        private const float MarkToTitleGap = 20f;           // 方块与标题间距
-        private const float GlowSpread = 6f;                // 方块光晕外扩像素
-        private const int TitleFontSize = 22;
-        private const int MarkFontSize = 26;
-        private const float MascotButtonWidth = 26f;   // 吉祥物切换按钮宽度
-        private const float MascotButtonHeight = 22f;  // 吉祥物切换按钮高度
-        private const float MascotButtonMargin = 6f;   // 吉祥物切换按钮边距
+        private const float MarkBlockSize = 100f;            // Logo 显示边长（卡片加高后略微回落，避免贴边）
+        private const float MarkToTitleGap = 15f;           // Logo 与标题间距
+        private const int TitleFontSize = 28;
+        private const int PoweredByFontSize = 11;
+        private const float TitleLineGap = 2f;          // 标题与 powered by 行间距
+        private const float MascotButtonWidth = 26f;    // 吉祥物切换按钮宽度
+        private const float MascotButtonHeight = 22f;   // 吉祥物切换按钮高度
+        private const float MascotButtonMargin = 6f;    // 吉祥物切换按钮边距
 
-        // 以下色值取样自 EF_Icon.png 的实际像素：深灰底 + 青/红双色字母
+        // 以下色值取样自 EF_Icon.png 的实际像素：深灰底 + 青/红双色（跑马灯沿用）
         private static readonly Color HeroCardBg = new Color(0.15f, 0.16f, 0.17f, 1f);
-        private static readonly Color BrandCyan = new Color(0.424f, 0.788f, 0.788f, 1f);
         private static readonly Color BrandCyanBright = new Color(0.345f, 0.933f, 0.933f, 1f);
         private static readonly Color BrandRed = new Color(0.82f, 0.529f, 0.529f, 1f);
-        private static readonly Color TitleTextColor = new Color(0.93f, 0.94f, 0.94f, 1f);
-        private static readonly Color MarkTextColor = Color.white;
+        private static readonly Color TitleTextColor = new Color(0.9726f, 0.7569f, 0.2902f, 1f);
+        private static readonly Color PoweredByTextColor = new Color(0.7098f, 0.4549f, 0.1177f, 1f);
 
         private static readonly GUIContent TitleContent = new GUIContent(BrandTitle);
-        private static readonly GUIContent MarkContent = new GUIContent(BrandMark);
+        private static readonly GUIContent PoweredByContent = new GUIContent(BrandPoweredBy);
 
         #endregion
 
@@ -65,17 +63,16 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private const float MarqueeInset = 4f;           // 光点距卡片内边缘的距离
         private const float MarqueeMinAlpha = 0.06f;     // 光点最暗透明度
         private const float MarqueeMaxAlpha = 1f;        // 光点最亮透明度
-        private const float MarkGlowAlpha = 0.16f;       // 徽标静态柔光透明度
 
         #endregion
 
         #region 字段 / Fields
 
         private static Texture2D _cardTexture;               // 卡片圆角底纹（程序化生成）
-        private static Texture2D _markTexture;               // 徽标青红渐变圆角纹理（程序化生成）
+        private static Texture2D _logoTexture;               // Logo 贴图（包内 Editor Resources）
         private static GUIStyle _cardStyle;                  // 卡片九宫格样式
         private static GUIStyle _heroTitleStyle;             // Hero 标题样式
-        private static GUIStyle _markTextStyle;              // 徽标文字样式
+        private static GUIStyle _poweredByStyle;             // 底部署名小字样式
 
         private readonly EFCatMascot _cat = new EFCatMascot(); // 通用猫咪吉祥物
 
@@ -238,7 +235,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 return;
 
             _cardTexture = MakeRoundedTexture(CardTextureSize, CardCornerRadius, HeroCardBg);
-            _markTexture = MakeRoundedTexture(MarkTextureSize, MarkCornerRadius, BrandCyan, BrandRed);
+            string logoPath = Utility.Path.GetEfAssetsPath() + "/" + BrandLogoPath;
+            _logoTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(logoPath);
+            if (!_logoTexture)
+                Debug.LogWarning($"[ EF ] Logo not found: {logoPath}");
 
             _cardStyle = new GUIStyle
             {
@@ -254,13 +254,12 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             };
             FillTextColor(_heroTitleStyle, TitleTextColor);
 
-            _markTextStyle = new GUIStyle(EditorStyles.boldLabel)
+            _poweredByStyle = new GUIStyle(EditorStyles.label)
             {
-                fontSize = MarkFontSize,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
+                fontSize = PoweredByFontSize,
+                alignment = TextAnchor.UpperCenter
             };
-            FillTextColor(_markTextStyle, MarkTextColor);
+            FillTextColor(_poweredByStyle, PoweredByTextColor);
         }
 
         // 为样式所有状态填充同一背景，避免鼠标悬停时切到空白 hover 状态而变色
@@ -294,13 +293,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         {
             if (_cardTexture)
                 Object.DestroyImmediate(_cardTexture);
-            if (_markTexture)
-                Object.DestroyImmediate(_markTexture);
             _cardTexture = null;
-            _markTexture = null;
+            _logoTexture = null;
             _cardStyle = null;
             _heroTitleStyle = null;
-            _markTextStyle = null;
+            _poweredByStyle = null;
         }
 
         // 生成圆角矩形纹理；end 不为空时按横向做 start→end 渐变
@@ -334,7 +331,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             return tex;
         }
 
-        // 绘制品牌横幅：圆角 Hero 卡片内居中放置青红渐变 EF 方块 + 标题，边框跑马灯 + 通用猫咪吉祥物
+        // 绘制品牌横幅：圆角 Hero 卡片内居中放置 Logo + 标题，边框跑马灯 + 通用猫咪吉祥物
         private void DrawBrandBanner()
         {
             Rect card = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none,
@@ -345,31 +342,38 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             GUI.Label(card, GUIContent.none, _cardStyle);
             DrawMarquee(card);
 
-            float titleWidth = _heroTitleStyle.CalcSize(TitleContent).x;
-            float contentWidth = MarkBlockSize + MarkToTitleGap + titleWidth;
+            // CalcSize 含 style padding：用它当 Label 高度，避免降部字母（P/g）被裁掉
+            Vector2 titleSize = _heroTitleStyle.CalcSize(TitleContent);
+            Vector2 poweredBySize = _poweredByStyle.CalcSize(PoweredByContent);
+            float textWidth = Mathf.Max(titleSize.x, poweredBySize.x);
+            float contentWidth = MarkBlockSize + MarkToTitleGap + textWidth;
             float contentX = card.center.x - contentWidth * 0.5f;
             float contentY = card.center.y - MarkBlockSize * 0.5f;
             Rect markRect = new Rect(contentX, contentY, MarkBlockSize, MarkBlockSize);
 
+            // 标题 + 底部署名两行，整体在卡片内垂直居中；署名相对标题水平居中
+            float textBlockHeight = titleSize.y + TitleLineGap + poweredBySize.y;
+            float textX = markRect.xMax + MarkToTitleGap;
+            float textY = card.center.y - textBlockHeight * 0.5f;
+
             // 标题先画：猫咪路过时可覆盖 "Easy Framework"
-            GUI.Label(new Rect(markRect.xMax + MarkToTitleGap, card.y, titleWidth, card.height),
-                TitleContent, _heroTitleStyle);
+            GUI.Label(new Rect(textX, textY, titleSize.x, titleSize.y), TitleContent, _heroTitleStyle);
+            // 署名与标题同宽 + UpperCenter，落在标题正下方居中
+            GUI.Label(new Rect(textX, textY + titleSize.y + TitleLineGap, titleSize.x, poweredBySize.y),
+                PoweredByContent, _poweredByStyle);
 
             // 猫咪在标题之上绘制
             _cat.Draw(card, EditorApplication.timeSinceStartup);
 
-            // EF 方块最后画：压在猫咪之上，猫路过时不会遮盖 EF 标识
-            Color previous = GUI.color;
-            Color glowColor = Color.white;
-            glowColor.a = MarkGlowAlpha;
-            GUI.color = glowColor;
-            GUI.DrawTexture(new Rect(markRect.x - GlowSpread, markRect.y - GlowSpread,
-                    markRect.width + GlowSpread * 2f, markRect.height + GlowSpread * 2f), _markTexture,
-                ScaleMode.StretchToFill, true);
-            GUI.color = previous;
-
-            GUI.DrawTexture(markRect, _markTexture, ScaleMode.StretchToFill, true);
-            GUI.Label(markRect, MarkContent, _markTextStyle);
+            // Logo 最后画：压在猫咪之上，猫路过时不会遮盖品牌标识。
+            // 只画一次：透明 PNG 放大做光晕会与本体叠出重影。
+            if (_logoTexture)
+                GUI.DrawTexture(markRect, _logoTexture, ScaleMode.ScaleToFit, true);
+            else
+            {
+                // 图片缺失时保留文字降级，不让横幅变成空白
+                GUI.Label(markRect, new GUIContent("EF"), EditorStyles.boldLabel);
+            }
 
             DrawMascotSelector(card);
         }
