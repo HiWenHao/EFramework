@@ -141,8 +141,9 @@ namespace EasyFramework.Http
                                  string.Equals(Method, MethodHead, StringComparison.Ordinal));
 
         /// <summary>
-        /// 缓存键：方法 + 地址 + 有序请求头 + 请求体哈希，稳定且唯一
-        /// <para>Cache key: method + url + sorted headers + body hash, stable and unique</para>
+        /// 缓存键：方法 + 地址 + 有序请求头（值已哈希） + 请求体哈希，稳定且唯一。
+        /// 请求头值统一做哈希，避免 token / Authorization 等敏感值以明文进入缓存键。
+        /// <para>Cache key: method + url + sorted headers (values hashed) + body hash, stable and unique.</para>
         /// </summary>
         public string CacheKey
         {
@@ -156,10 +157,11 @@ namespace EasyFramework.Http
 
                 if (Headers is { Count: > 0 })
                 {
+                    // 同一头名以不同大小写重复出现时逐条计入，宁可缓存 miss 也不让不同值共用键
                     var keys = new List<string>(Headers.Keys);
                     keys.Sort(StringComparer.OrdinalIgnoreCase);
                     foreach (var key in keys)
-                        sb.Append('&').Append(key.ToLowerInvariant()).Append('=').Append(Headers[key]);
+                        sb.Append('&').Append(key.ToLowerInvariant()).Append('=').Append(HashHeaderValue(Headers[key]));
                 }
 
                 if (Body == null) return sb.ToString();
@@ -178,6 +180,25 @@ namespace EasyFramework.Http
 
                 return sb.ToString();
             }
+        }
+
+        // 缓存键中的头值哈希（64 位 FNV-1a，固定 16 位十六进制）。
+        // 非加密哈希：正常账号/租户隔离足够；残余风险仅为 64 位碰撞，极高安全要求可替换为加密哈希。
+        internal static string HashHeaderValue(string value)
+        {
+            const ulong offset = 14695981039346656037ul;
+            const ulong prime = 1099511628211ul;
+            ulong hash = offset;
+            if (value != null)
+            {
+                foreach (char c in value)
+                {
+                    hash ^= c;
+                    hash *= prime;
+                }
+            }
+
+            return hash.ToString("X16");
         }
 
         #endregion

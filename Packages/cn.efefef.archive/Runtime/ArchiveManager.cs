@@ -46,6 +46,7 @@ namespace EasyFramework
     public class ArchiveManager : MonoSingleton<ArchiveManager>, ISingleton
     {
         private IArchiveProvider _provider; // 存档存储后端
+        private int _activeSlot; // ActiveSlot 的后备字段，始终保持 [0, Settings.maxSlots)
         private readonly Dictionary<int, HashSet<string>> _dirtyKeys = new(); // 脏标记（槽位 → 已变动的 key 集合）
 
         private readonly Dictionary<int, Dictionary<string, object>>
@@ -58,10 +59,18 @@ namespace EasyFramework
         private JsonSerializerSettings _jsonSettings; // JSON 序列化设置（循环引用处理、字段忽略策略）
 
         /// <summary>
-        /// 当前激活的槽位编号（默认 0）
-        /// <para>Currently active slot index (default 0)</para>
+        /// 当前激活的槽位编号（默认 0）。越界赋值会被拒绝并记录错误日志。
+        /// <para>Currently active slot index (default 0). Out-of-range assignments are rejected and logged.</para>
         /// </summary>
-        public int ActiveSlot { get; set; } = 0;
+        public int ActiveSlot
+        {
+            get => _activeSlot;
+            set
+            {
+                if (!ValidateSlotId(value, "ActiveSlot assignment")) return;
+                _activeSlot = value;
+            }
+        }
 
         /// <summary>
         /// 存档系统全局配置引用
@@ -214,6 +223,9 @@ namespace EasyFramework
                     var physicalIds = provider.ScanSlotDirectoryIds();
                     foreach (var id in physicalIds)
                     {
+                        // 残留目录的编号必须落在合法槽位范围内。Slot_99 之类的孤儿目录
+                        // 绝不能作为可用槽位返回，否则 ActiveSlot 会被设成越界值。
+                        if (id < 0 || id >= Settings.maxSlots) continue;
                         if (takenIds.Contains(id)) continue;
 
                         var residualKeys = await _provider.ListKeysAsync(id);
@@ -236,6 +248,25 @@ namespace EasyFramework
                     return i;
 
             return -1;
+        }
+
+        // 校验槽位编号是否处于 [0, Settings.maxSlots)。越界时记录错误并返回 false，
+        // 由调用方拒绝写入，避免越界 slotId 进入 ActiveSlot / 脏标记 / 缓存。
+        private bool ValidateSlotId(int slotId, string operation)
+        {
+            if (Settings == null)
+            {
+                LogError($"[ArchiveManager] {operation} rejected: archive settings are not initialized (slot id {slotId}).");
+                return false;
+            }
+
+            if (slotId < 0 || slotId >= Settings.maxSlots)
+            {
+                LogError($"[ArchiveManager] {operation} rejected: slot id {slotId} is outside the valid range [0, {Settings.maxSlots}).");
+                return false;
+            }
+
+            return true;
         }
 
         // 清除指定 key 的脏标记（显式保存与自动保存成功后均调用）
@@ -590,6 +621,9 @@ namespace EasyFramework
             int slotId = await FindFreeSlotIdAsync();
             if (slotId < 0)
                 throw new InvalidOperationException($"All {Settings.maxSlots} slots are full. Delete a slot first.");
+            if (slotId >= Settings.maxSlots)
+                throw new InvalidOperationException(
+                    $"Resolved slot id {slotId} is outside the valid range [0, {Settings.maxSlots}).");
 
             // FindFreeSlotIdAsync 会把"有物理目录但无有效 meta"的残留 ID 视为可回收。
             // 但残留目录可能只是 meta 损坏、存档数据仍完好：直接 DeleteSlotAsync(recursive)
@@ -633,6 +667,11 @@ namespace EasyFramework
 
             await _provider.SaveMetaAsync(meta, ct);
 
+            // 返回前再校验一次：兜底保证写进 ActiveSlot 的编号始终合法。
+            if (slotId < 0 || slotId >= Settings.maxSlots)
+                throw new InvalidOperationException(
+                    $"Resolved slot id {slotId} is outside the valid range [0, {Settings.maxSlots}).");
+
             ActiveSlot = slotId;
             return slotId;
         }
@@ -643,9 +682,26 @@ namespace EasyFramework
         /// </summary>
         /// <returns>槽位元数据数组
         /// <para>Array of slot metadata</para></returns>
-        public UniTask<ArchiveSlotMeta[]> GetAllSlotsAsync(CancellationToken ct = default)
+        public async UniTask<ArchiveSlotMeta[]> GetAllSlotsAsync(CancellationToken ct = default)
         {
-            return _provider.ListSlotsAsync(ct);
+            var slots = await _provider.ListSlotsAsync(ct);
+            if (slots == null || slots.Length == 0) return slots;
+
+            var filtered = new List<ArchiveSlotMeta>(slots.Length);
+            foreach (var slot in slots)
+            {
+                // 残留的 Slot_99/slot_meta.json 可能带着 isValid=true 被 provider 原样返回，
+                // 这里必须过滤，避免上层拿越界 slotId 去设置 ActiveSlot 或标脏。
+                if (slot.slotId < 0 || slot.slotId >= Settings.maxSlots)
+                {
+                    LogWarning($"[ArchiveManager] Ignoring out-of-range slot metadata: slotId={slot.slotId}, valid range [0, {Settings.maxSlots}).");
+                    continue;
+                }
+
+                filtered.Add(slot);
+            }
+
+            return filtered.Count == slots.Length ? slots : filtered.ToArray();
         }
 
         /// <summary>
@@ -965,6 +1021,9 @@ namespace EasyFramework
         /// </summary>
         public void MarkDirty(int slotId, string key)
         {
+            // 越界槽位既不能进入脏标记，也不能被自动保存写盘。
+            if (!ValidateSlotId(slotId, "MarkDirty")) return;
+
             if (!_dirtyKeys.ContainsKey(slotId))
                 _dirtyKeys[slotId] = new HashSet<string>();
             _dirtyKeys[slotId].Add(key);
@@ -984,6 +1043,9 @@ namespace EasyFramework
         /// </summary>
         public void MarkDirtyWithData<T>(int slotId, string key, T data)
         {
+            // 先校验再写缓存：越界槽位不应污染 _dataCache。
+            if (!ValidateSlotId(slotId, "MarkDirtyWithData")) return;
+
             // 即便是 struct，也保存用户传入的最新值（这样 struct 也能正确走自动保存）
             CacheData(slotId, key, data);
             MarkDirty(slotId, key);

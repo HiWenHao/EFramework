@@ -173,5 +173,11 @@ namespace EasyFramework.Launcher
         /// <para>The pre-entry confirmation hook threw an exception.</para>
         /// </summary>
         ConfirmFailed = 12,
+
+        /// <summary>
+        /// 热更 DLL 完整性校验失败（清单缺失 / 无法解析 / 哈希不一致）
+        /// <para>Hotfix DLL integrity check failed (manifest missing, malformed, or hash mismatch).</para>
+        /// </summary>
+        HotfixIntegrityFailed = 13,
     }
 }

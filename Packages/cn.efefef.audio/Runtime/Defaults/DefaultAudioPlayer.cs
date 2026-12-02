@@ -80,6 +80,7 @@ namespace EasyFramework.Audio
 
             _context.EffectGroupChanged += OnEffectGroupChanged;
             _context.MuteChanged += OnMuteChanged;
+            _context.VolumeChanged += OnVolumeChanged;
         }
 
         /// <summary>
@@ -92,6 +93,7 @@ namespace EasyFramework.Audio
             {
                 _context.EffectGroupChanged -= OnEffectGroupChanged;
                 _context.MuteChanged -= OnMuteChanged;
+                _context.VolumeChanged -= OnVolumeChanged;
             }
 
             StopAllEffects();
@@ -146,6 +148,21 @@ namespace EasyFramework.Audio
             {
                 if (effect.Source)
                     effect.Source.mute = _context.IsMuted;
+            }
+        }
+
+        // BGM / 音效线性音量变更后刷新已有播放器，避免只有新播放的音频使用新音量。
+        // AudioSource.volume 为线性 0~1，是 BGM/Effect 音量的唯一写入点；Mixer 只承担 Master 总线与静音。
+        private void OnVolumeChanged()
+        {
+            if (_context == null) return;
+            if (_context.BgmSource)
+                _context.BgmSource.volume = _context.BgmVolume;
+            if (_activeEffects == null) return;
+            foreach (var effect in _activeEffects)
+            {
+                if (effect.Source)
+                    effect.Source.volume = _context.EffectVolume;
             }
         }
 
@@ -264,7 +281,7 @@ namespace EasyFramework.Audio
                 source.transform.localPosition = Vector3.zero;
             }
 
-            source.volume = _context.EffectVolume;
+            source.volume = _context.EffectVolume; // 线性 0~1，唯一音量写入点；Effect MixerGroup 不再叠加音量
             source.mute = _context.IsMuted;
             source.Play();
             source.time = Mathf.Clamp(startTime, 0f, clip.length);
@@ -339,6 +356,7 @@ namespace EasyFramework.Audio
             // FadeOutBGM 会把 source.volume 淡到 0，若此处不恢复，之后所有 BGM 都无声。
             // 静音由 source.mute 与 mixer MasterVolume 保证，与 source.volume 无关，
             // 因此即使在静音态也必须恢复 volume（否则取消静音后永久无声）。
+            // AudioSource.volume 为线性 0~1，是 BGM 音量的唯一写入点；BGM MixerGroup 只做总线路由，不再叠加音量。
             source.volume = _context.BgmVolume;
             source.Play();
             source.time = Mathf.Clamp(startTime, 0f, clip.length);

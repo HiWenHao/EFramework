@@ -227,21 +227,20 @@ namespace EasyFramework.Managers.Assets
             var info = _subPackages[cfg.PackageName];
             var pkg = info.Package;
 
-            if (pkg.InitializeStatus == EOperationStatus.Succeed)
-            {
-                info.Checked = true;
-                info.NeedUpdate = false;
-                return false;
-            }
-
-            await InitializeSubPackage(pkg, cfg);
+            // "已初始化"只代表可以跳过初始化步骤，不代表"已是最新"：
+            // 版本请求与 Manifest 更新必须照常执行，否则被其它路径初始化过的包
+            // 会把"有更新"误判成"无需更新"而静默跳过。
             if (pkg.InitializeStatus != EOperationStatus.Succeed)
             {
-                Error($"[{cfg.PackageName}] 子包初始化失败");
-                // 初始化失败不能标记为"检查完成且无需更新"：会让核心包被静默跳过。
-                info.Checked = false;
-                info.NeedUpdate = true;
-                return false;
+                await InitializeSubPackage(pkg, cfg);
+                if (pkg.InitializeStatus != EOperationStatus.Succeed)
+                {
+                    Error($"[{cfg.PackageName}] 子包初始化失败");
+                    // 初始化失败不能标记为"检查完成且无需更新"：会让核心包被静默跳过。
+                    info.Checked = false;
+                    info.NeedUpdate = true;
+                    return false;
+                }
             }
 
             var versionOp = pkg.RequestPackageVersionAsync(appendTimeTicks: true);
@@ -259,7 +258,17 @@ namespace EasyFramework.Managers.Assets
 
             info.RemoteVersion = versionOp.PackageVersion;
             info.Checked = true;
-            info.NeedUpdate = info.LocalVersion != info.RemoteVersion;
+
+            bool versionChanged = info.LocalVersion != info.RemoteVersion;
+            info.NeedUpdate = versionChanged;
+
+            // 仅在"远端版本确实推进"时清空 tag 记录（记录上次已处理的远端版本）。
+            // 纯分区下载不会提交 LocalVersion，用 LocalVersion 判断会在每次检查时重复清空。
+            if (info.CompletedTagVersion != info.RemoteVersion)
+            {
+                info.CompletedTagSets.Clear();
+                info.CompletedTagVersion = info.RemoteVersion;
+            }
 
             if (!info.NeedUpdate)
                 return false;

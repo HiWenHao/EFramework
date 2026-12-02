@@ -13,6 +13,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
@@ -459,6 +461,25 @@ namespace EasyFramework.Launcher
 
             SetState(LauncherState.LoadingHotfix);
             var entries = _config.HotfixDlls;
+
+            // 完整性清单必须在任何 Assembly.Load 之前就位；缺失/损坏一律失败，不静默放行
+            Dictionary<string, HotfixDllHashEntry> expectedHashes = null;
+            if (entries != null && RequiresHotfixIntegrityCheck(entries))
+            {
+                var (manifest, manifestError) = await LoadHotfixManifestAsync(token);
+                if (manifest == null)
+                {
+                    Fail(LauncherErrorCode.HotfixIntegrityFailed, manifestError);
+                    return;
+                }
+
+                if (!TryBuildHashLookup(manifest, out expectedHashes, out string lookupError))
+                {
+                    Fail(LauncherErrorCode.HotfixIntegrityFailed, lookupError);
+                    return;
+                }
+            }
+
             if (entries != null)
             {
                 for (int i = 0; i < entries.Length; i++)
@@ -493,9 +514,12 @@ namespace EasyFramework.Launcher
 
                     byte[] dllBytes = null;
 
-                    if (!string.IsNullOrEmpty(entry.Location))
+                    // 与构建期生成清单时使用同一个地址口径；清单里也记录该地址，加载时逐条比对
+                    string entryLocation = HotfixDllLocation.Resolve(entry);
+
+                    if (!string.IsNullOrEmpty(entryLocation))
                     {
-                        var handle = _package.LoadAssetAsync(entry.Location, typeof(TextAsset));
+                        var handle = _package.LoadAssetAsync(entryLocation, typeof(TextAsset));
                         EOperationStatus status;
                         string lastError;
                         try
@@ -538,6 +562,15 @@ namespace EasyFramework.Launcher
                     {
                         Fail(LauncherErrorCode.AssemblyLoadFailed,
                             L($"热更程序集内容为空：{entryName}", $"Hotfix assembly is empty: {entryName}"));
+                        return;
+                    }
+
+                    // 比对构建期下发的 SHA-256：不一致说明下载损坏 / 误替换 / 回源错文件，拒绝 Load
+                    if (expectedHashes != null
+                        && !VerifyHotfixAssemblyHash(assemblyName ?? entryName, entryLocation, expectedHashes,
+                            dllBytes, out string integrityError))
+                    {
+                        Fail(LauncherErrorCode.HotfixIntegrityFailed, integrityError);
                         return;
                     }
 
@@ -760,6 +793,242 @@ namespace EasyFramework.Launcher
             }
         }
 
+        // 清单优先走热更资源（与服务端一同下发）；仅有随包兜底时用兜底。
+        // 配了 Location 却加载失败不会回落兜底：那会把“远端清单缺失”静默降级成通过。
+        private async UniTask<(HotfixDllManifest manifest, string error)> LoadHotfixManifestAsync(
+            CancellationToken token)
+        {
+            string json;
+
+            if (!string.IsNullOrWhiteSpace(_config.HotfixManifestLocation))
+            {
+                var handle = _package.LoadAssetAsync(_config.HotfixManifestLocation, typeof(TextAsset));
+                EOperationStatus status;
+                string lastError;
+                TextAsset asset = null;
+
+                try
+                {
+                    if (handle.Task is { } loadTask)
+                        await loadTask;
+                    else
+                        await UniTask.WaitUntil(() => handle.IsDone, cancellationToken: token);
+
+                    token.ThrowIfCancellationRequested();
+
+                    status = handle.Status;
+                    lastError = handle.LastError;
+                    if (status == EOperationStatus.Succeed)
+                        asset = handle.GetAssetObject<TextAsset>();
+                }
+                finally
+                {
+                    handle.Release();
+                }
+
+                if (status != EOperationStatus.Succeed || asset == null)
+                {
+                    return (null, L(
+                        $"热更 DLL 完整性清单加载失败：{_config.HotfixManifestLocation}（{lastError}）。" +
+                        "清单缺失时拒绝加载热更程序集。",
+                        $"Failed to load the hotfix DLL integrity manifest: {_config.HotfixManifestLocation} ({lastError}). " +
+                        "Hotfix assemblies are not loaded without a manifest."));
+                }
+
+                json = asset.text;
+            }
+            else if (_config.HotfixManifestFallback != null)
+            {
+                json = _config.HotfixManifestFallback.text;
+            }
+            else
+            {
+                return (null, L(
+                    "未配置热更 DLL 完整性清单（HotfixManifestLocation / HotfixManifestFallback 均为空），" +
+                    "拒绝加载热更程序集。请执行 EF.Launcher/🧾 Generate Hotfix Dll Manifest。",
+                    "No hotfix DLL integrity manifest is configured (HotfixManifestLocation / HotfixManifestFallback are both empty); " +
+                    "hotfix assemblies are not loaded. Run EF.Launcher/🧾 Generate Hotfix Dll Manifest."));
+            }
+
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return (null, L("热更 DLL 完整性清单内容为空，拒绝加载热更程序集。",
+                    "The hotfix DLL integrity manifest is empty; hotfix assemblies are not loaded."));
+            }
+
+            HotfixDllManifest manifest;
+            try
+            {
+                manifest = JsonUtility.FromJson<HotfixDllManifest>(json);
+            }
+            catch (Exception e)
+            {
+                return (null, L($"热更 DLL 完整性清单无法解析：{e.Message}",
+                    $"Failed to parse the hotfix DLL integrity manifest: {e.Message}"));
+            }
+
+            if (manifest == null || manifest.assemblies == null || manifest.assemblies.Length == 0)
+            {
+                return (null, L("热更 DLL 完整性清单为空或格式不正确，拒绝加载热更程序集。",
+                    "The hotfix DLL integrity manifest is empty or malformed; hotfix assemblies are not loaded."));
+            }
+
+            if (manifest.version != HotfixDllManifest.CurrentVersion)
+            {
+                return (null, L(
+                    $"热更 DLL 完整性清单版本不支持：{manifest.version}（期望 {HotfixDllManifest.CurrentVersion}）。",
+                    $"Unsupported hotfix DLL integrity manifest version: {manifest.version} " +
+                    $"(expected {HotfixDllManifest.CurrentVersion})."));
+            }
+
+            return (manifest, null);
+        }
+
+        // 清单条目 → 大小写不敏感的程序集名 → 条目（地址 + SHA-256）；重复名但内容冲突视为清单损坏
+        private static bool TryBuildHashLookup(HotfixDllManifest manifest,
+            out Dictionary<string, HotfixDllHashEntry> lookup, out string error)
+        {
+            lookup = new Dictionary<string, HotfixDllHashEntry>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < manifest.assemblies.Length; i++)
+            {
+                var item = manifest.assemblies[i];
+                if (item == null || string.IsNullOrWhiteSpace(item.name) || string.IsNullOrWhiteSpace(item.sha256))
+                {
+                    lookup = null;
+                    error = L($"热更 DLL 完整性清单第 {i + 1} 项缺少 name / sha256，拒绝加载。",
+                        $"Hotfix DLL integrity manifest entry #{i + 1} is missing name / sha256; refusing to load.");
+                    return false;
+                }
+
+                string name = NormalizeAssemblyName(item.name);
+                string hash = item.sha256.Trim();
+                string location = item.location ?? string.Empty;
+                if (name.Length == 0 || hash.Length != 64 || !IsHex(hash))
+                {
+                    lookup = null;
+                    error = L($"热更 DLL 完整性清单第 {i + 1} 项格式不正确（name='{item.name}', sha256='{item.sha256}'）。",
+                        $"Hotfix DLL integrity manifest entry #{i + 1} is malformed " +
+                        $"(name='{item.name}', sha256='{item.sha256}').");
+                    return false;
+                }
+
+                if (lookup.TryGetValue(name, out var existing))
+                {
+                    if (!string.Equals(existing.sha256, hash, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(existing.location, location, StringComparison.Ordinal))
+                    {
+                        lookup = null;
+                        error = L($"热更 DLL 完整性清单里「{name}」出现冲突的地址或 SHA-256，拒绝加载。",
+                            $"Hotfix DLL integrity manifest contains conflicting location or SHA-256 for '{name}'; refusing to load.");
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                lookup[name] = new HotfixDllHashEntry
+                {
+                    name = name,
+                    location = location,
+                    sha256 = hash.ToLowerInvariant(),
+                };
+            }
+
+            error = null;
+            return true;
+        }
+
+        private static bool VerifyHotfixAssemblyHash(string assemblyName, string actualLocation,
+            Dictionary<string, HotfixDllHashEntry> expectedEntries, byte[] dllBytes, out string error)
+        {
+            string key = NormalizeAssemblyName(assemblyName);
+            if (!expectedEntries.TryGetValue(key, out var expected))
+            {
+                error = L(
+                    $"热更 DLL 完整性清单缺少程序集「{assemblyName}」，拒绝加载" +
+                    $"（实际地址='{actualLocation}'）。",
+                    $"The hotfix DLL integrity manifest has no entry for assembly '{assemblyName}'; refusing to load " +
+                    $"(actual location='{actualLocation}').");
+                return false;
+            }
+
+            // 哈希必须属于“本次实际加载的地址”：防止清单按旧 Location 生成后，换地址仍拿旧哈希比对
+            if (!string.Equals(expected.location ?? string.Empty, actualLocation ?? string.Empty,
+                    StringComparison.Ordinal))
+            {
+                error = L(
+                    $"热更程序集地址与完整性清单不一致：{assemblyName}，" +
+                    $"清单条目地址='{expected.location}'，实际地址='{actualLocation}'，已拒绝加载。",
+                    $"Hotfix assembly location does not match the integrity manifest: {assemblyName}, " +
+                    $"manifest location='{expected.location}', actual location='{actualLocation}'; load refused.");
+                return false;
+            }
+
+            string actual = ComputeSha256(dllBytes);
+            if (!string.Equals(expected.sha256, actual, StringComparison.OrdinalIgnoreCase))
+            {
+                error = L(
+                    $"热更程序集完整性校验失败：{assemblyName}（地址='{actualLocation}'），" +
+                    $"期望 SHA-256={expected.sha256}，实际={actual}，已拒绝加载。",
+                    $"Hotfix assembly integrity check failed: {assemblyName} (location='{actualLocation}'), " +
+                    $"expected SHA-256={expected.sha256}, actual={actual}; load refused.");
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        private static string ComputeSha256(byte[] bytes)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(bytes);
+                var sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++)
+                    sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private static bool IsHex(string value)
+        {
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex)
+                    return false;
+            }
+
+            return true;
+        }
+
+        // 编辑器模拟模式下，能直接拿到同名编译产物的条目不会走 bytes 加载，也就不需要清单
+        private bool RequiresHotfixIntegrityCheck(HotUpdateDllEntry[] entries)
+        {
+            foreach (var entry in entries)
+            {
+                if (entry is not { Enabled: true })
+                    continue;
+
+                string assemblyName = ResolveAssemblyName(entry, null);
+#if UNITY_EDITOR
+                if (_config.PlayMode == EPlayMode.EditorSimulateMode
+                    && !string.IsNullOrEmpty(assemblyName)
+                    && FindLoadedAssembly(assemblyName) != null)
+                {
+                    continue;
+                }
+#endif
+
+                return true;
+            }
+
+            return false;
+        }
+
         private bool TryLoadAotMetadata(out string error)
         {
             error = null;
@@ -936,6 +1205,17 @@ namespace EasyFramework.Launcher
             string raw = string.IsNullOrWhiteSpace(entry.Name) ? entry.Location : entry.Name;
             if (string.IsNullOrWhiteSpace(raw))
                 return fallback;
+
+            return NormalizeAssemblyName(raw);
+        }
+
+        /// <summary>去掉路径与 .dll / .bytes 后缀，得到用于哈希清单匹配的程序集名</summary>
+        private static string NormalizeAssemblyName(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                return string.Empty;
+
+            raw = raw.Trim();
 
             int slash = raw.LastIndexOfAny(new[] { '/', '\\' });
             if (slash >= 0 && slash + 1 < raw.Length)

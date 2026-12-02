@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using EasyFramework.Edit;
+using HybridCLR.Editor.Settings;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -53,8 +54,6 @@ namespace EasyFramework.Launcher.Editor
         private const string DefinitionsSection = "hotUpdateAssemblyDefinitions";
         private const string AssembliesSection = "hotUpdateAssemblies";
         private const string PreserveSection = "preserveHotUpdateAssemblies";
-        private const string GuidMarker = "guid:";
-        private const int GuidLength = 32;
 
         /// <summary>
         /// 名字像 EF、但已核实「只依赖 BCL + UnityEngine」的插件 DLL，允许 launcher 直接引用。
@@ -74,9 +73,6 @@ namespace EasyFramework.Launcher.Editor
             public readonly HashSet<string> Paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public readonly HashSet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 段里出现了列表项却解析不出 GUID：格式可能变了，门禁不能静默失效
-            public bool HasUnparsedDefinitionItems;
-
             /// <summary>
             /// 目标程序集是否属于热更列表（按路径 / 名字 / GUID 三重匹配）。
             /// <para>Whether the given assembly belongs to the hot update list.</para>
@@ -91,87 +87,137 @@ namespace EasyFramework.Launcher.Editor
             }
 
             /// <summary>
-            /// 按 YAML 段解析 <c>HybridCLRSettings.asset</c>，只采集热更相关三段。
-            /// <para>Parses the three hot update sections of HybridCLRSettings.asset as YAML lines.</para>
+            /// 用 Unity 的序列化系统读取热更三段，失败时返回原因而不是空列表。
+            /// <para>Reads the three hot update sections through Unity serialization; a failure returns
+            /// the reason instead of silently producing an empty index.</para>
             /// </summary>
-            public static HotUpdateIndex Build()
+            /// <remarks>
+            /// 不能逐行解析 YAML：流式列表（<c>[a, b]</c>）、引号、缩进或字段顺序变化都会让手写解析器
+            /// 得到空/残缺列表，而门禁拿到空列表就等于放行。<c>SerializedObject</c> 和 Inspector 是同一份数据源。
+            /// <para>Hand-parsing YAML silently breaks on flow lists, quoting, indentation, or field reordering;
+            /// an empty list makes the boundary guard pass everything. SerializedObject is the same source as the Inspector.</para>
+            /// </remarks>
+            public static bool TryBuild(out HotUpdateIndex index, out string error)
             {
-                var index = new HotUpdateIndex();
+                index = null;
+                error = null;
+
                 if (!File.Exists(HybridClrSettingsPath))
-                    return index;
-
-                string section = string.Empty;
-                foreach (string rawLine in File.ReadAllLines(HybridClrSettingsPath))
                 {
-                    string line = rawLine.Trim();
-                    if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)
-                        || line.StartsWith("%", StringComparison.Ordinal)
-                        || line.StartsWith("---", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    if (line.StartsWith("- ", StringComparison.Ordinal) || string.Equals(line, "-", StringComparison.Ordinal))
-                    {
-                        string item = line.Substring(1).Trim();
-                        if (item.Length == 0)
-                            continue;
-
-                        if (string.Equals(section, DefinitionsSection, StringComparison.Ordinal))
-                        {
-                            string guid = ExtractGuid(item);
-                            if (guid == null)
-                            {
-                                index.HasUnparsedDefinitionItems = true;
-                                continue;
-                            }
-
-                            index.Guids.Add(guid);
-                            string path = AssetDatabase.GUIDToAssetPath(guid);
-                            if (!string.IsNullOrEmpty(path))
-                                index.Paths.Add(path);
-                        }
-                        else if (string.Equals(section, AssembliesSection, StringComparison.Ordinal)
-                                 || string.Equals(section, PreserveSection, StringComparison.Ordinal))
-                        {
-                            index.Names.Add(NormalizeAssemblyName(item));
-                        }
-
-                        continue;
-                    }
-
-                    // 字段行：切换当前段。m_Script 那一行带 guid 但不是列表项，不会被误采集
-                    int colon = line.IndexOf(':');
-                    if (colon > 0)
-                        section = line.Substring(0, colon).Trim();
+                    error = LC.Tr(
+                        $"找不到 {HybridClrSettingsPath}，无法确认热更程序集列表。",
+                        $"{HybridClrSettingsPath} was not found, so the hot update assembly list cannot be verified.");
+                    return false;
                 }
 
-                return index;
+                var settings = HybridCLRSettings.Instance;
+                if (settings == null)
+                {
+                    error = LC.Combine("Launcher.NoHybridClrSettings");
+                    return false;
+                }
+
+                try
+                {
+                    var serialized = new SerializedObject(settings);
+                    serialized.Update();
+
+                    var result = new HotUpdateIndex();
+                    if (!TryReadDefinitionItems(serialized, result, out error))
+                        return false;
+                    if (!TryReadNameList(serialized, AssembliesSection, result, out error))
+                        return false;
+                    if (!TryReadNameList(serialized, PreserveSection, result, out error))
+                        return false;
+
+                    index = result;
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    error = LC.Tr($"解析 HybridCLRSettings 失败：{e.Message}",
+                        $"Failed to parse HybridCLRSettings: {e.Message}");
+                    return false;
+                }
             }
 
-            // 从 "{fileID: ..., guid: xxxx, type: 3}" 里取 32 位十六进制 GUID
-            private static string ExtractGuid(string item)
+            private static bool TryReadDefinitionItems(SerializedObject serialized, HotUpdateIndex index,
+                out string error)
             {
-                int at = item.IndexOf(GuidMarker, StringComparison.OrdinalIgnoreCase);
-                if (at < 0)
-                    return null;
-
-                int start = at + GuidMarker.Length;
-                while (start < item.Length && item[start] == ' ')
-                    start++;
-
-                if (start + GuidLength > item.Length)
-                    return null;
-
-                for (int i = 0; i < GuidLength; i++)
+                var list = serialized.FindProperty(DefinitionsSection);
+                if (list == null || !list.isArray)
                 {
-                    char c = item[start + i];
-                    bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-                    if (!hex)
-                        return null;
+                    error = LC.Tr(
+                        $"HybridCLRSettings 中找不到数组字段 {DefinitionsSection}，HybridCLR 版本可能不兼容。",
+                        $"Array field {DefinitionsSection} was not found in HybridCLRSettings; the HybridCLR version may be incompatible.");
+                    return false;
                 }
 
-                return item.Substring(start, GuidLength);
+                for (int i = 0; i < list.arraySize; i++)
+                {
+                    var asset = list.GetArrayElementAtIndex(i).objectReferenceValue;
+                    if (asset == null)
+                    {
+                        error = LC.Tr(
+                            $"{DefinitionsSection}[{i}] 的程序集引用丢失，热更列表不完整。",
+                            $"{DefinitionsSection}[{i}] has a missing assembly reference; the hot update list is incomplete.");
+                        return false;
+                    }
+
+                    string path = AssetDatabase.GetAssetPath(asset);
+                    if (string.IsNullOrEmpty(path))
+                    {
+                        error = LC.Tr(
+                            $"{DefinitionsSection}[{i}] 解析不到资产路径，热更列表不完整。",
+                            $"{DefinitionsSection}[{i}] has no asset path; the hot update list is incomplete.");
+                        return false;
+                    }
+
+                    string guid = AssetDatabase.AssetPathToGUID(path);
+                    if (string.IsNullOrEmpty(guid))
+                    {
+                        error = LC.Tr(
+                            $"{DefinitionsSection}[{i}]（{path}）解析不到 GUID，热更列表不完整。",
+                            $"{DefinitionsSection}[{i}] ({path}) has no GUID; the hot update list is incomplete.");
+                        return false;
+                    }
+
+                    index.Guids.Add(guid);
+                    index.Paths.Add(path);
+                }
+
+                error = null;
+                return true;
+            }
+
+            private static bool TryReadNameList(SerializedObject serialized, string propertyName,
+                HotUpdateIndex index, out string error)
+            {
+                var list = serialized.FindProperty(propertyName);
+                if (list == null || !list.isArray)
+                {
+                    error = LC.Tr(
+                        $"HybridCLRSettings 中找不到数组字段 {propertyName}，HybridCLR 版本可能不兼容。",
+                        $"Array field {propertyName} was not found in HybridCLRSettings; the HybridCLR version may be incompatible.");
+                    return false;
+                }
+
+                for (int i = 0; i < list.arraySize; i++)
+                {
+                    string name = list.GetArrayElementAtIndex(i).stringValue;
+                    if (string.IsNullOrWhiteSpace(name))
+                    {
+                        error = LC.Tr(
+                            $"{propertyName}[{i}] 为空，热更列表不完整。",
+                            $"{propertyName}[{i}] is empty; the hot update list is incomplete.");
+                        return false;
+                    }
+
+                    index.Names.Add(NormalizeAssemblyName(name));
+                }
+
+                error = null;
+                return true;
             }
         }
 
@@ -221,13 +267,15 @@ namespace EasyFramework.Launcher.Editor
         {
             var violations = new List<string>();
             var index = AsmdefDatabase.Build();
-            var hot = HotUpdateIndex.Build();
 
-            if (hot.HasUnparsedDefinitionItems)
+            // 解析失败必须硬失败：空的热更列表会让所有引用都被判为合法，门禁等于失效
+            if (!HotUpdateIndex.TryBuild(out var hot, out string hotError))
             {
-                D.Warning(LC.Tr(
-                    "HybridCLRSettings.hotUpdateAssemblyDefinitions 里有无法解析的列表项，边界门禁可能失效，请检查 YAML 格式。",
-                    "Unparsable items in HybridCLRSettings.hotUpdateAssemblyDefinitions; the boundary guard may be ineffective, please check the YAML."));
+                D.Error(LC.Tr(
+                    $"[ Launcher ] 读取 HybridCLR 热更列表失败：{hotError} AOT 边界校验已阻断。",
+                    $"[ Launcher ] Failed to read the HybridCLR hot update list: {hotError} " +
+                    "AOT boundary validation aborted."));
+                return false;
             }
 
             if (!index.TryGetByPath(RuntimeAsmdefPath, out var runtime))

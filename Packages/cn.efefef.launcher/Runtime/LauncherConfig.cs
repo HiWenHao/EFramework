@@ -87,6 +87,22 @@ namespace EasyFramework.Launcher
 
         #endregion
 
+        #region 完整性 / Integrity
+
+        [HeaderPro("", "", HeaderProType.Separator)]
+        [HeaderPro("热更 DLL 完整性（SHA-256 清单，必填）", "Hotfix DLL integrity (SHA-256 manifest, required)", HeaderProType.Title)]
+        [HeaderPro("清单的 YooAsset 地址（随热更资源一同下发；为空则用随包兜底）",
+            "Manifest YooAsset location (shipped with hot update resources; empty uses the bundled fallback)",
+            HeaderProType.Note)]
+        public string HotfixManifestLocation = string.Empty;
+
+        [HeaderPro("清单随包兜底（离线 / 编辑器模拟；清单缺失或解析失败会中止启动）",
+            "Bundled manifest fallback (offline / editor simulate; missing or malformed aborts boot)",
+            HeaderProType.BoldNote)]
+        public TextAsset HotfixManifestFallback;
+
+        #endregion
+
         #region 入口 / Entry
 
         [HeaderPro("", "", HeaderProType.Separator)]
@@ -125,6 +141,30 @@ namespace EasyFramework.Launcher
                             "也没有 FallbackAsset，启动时必然加载不到。");
                     }
                 }
+            }
+
+            // 热更 DLL 加载前必须比对清单；两项都为空会稳定走到运行时失败，提前在 Inspector 里点名
+            bool hasEnabledHotfix = false;
+            if (HotfixDlls != null)
+            {
+                for (int i = 0; i < HotfixDlls.Length; i++)
+                {
+                    if (HotfixDlls[i] is { Enabled: true })
+                    {
+                        hasEnabledHotfix = true;
+                        break;
+                    }
+                }
+            }
+
+            if (hasEnabledHotfix
+                && string.IsNullOrWhiteSpace(HotfixManifestLocation)
+                && HotfixManifestFallback == null)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: 配置了启用的热更程序集，但没有绑定 SHA-256 清单" +
+                    "（HotfixManifestLocation / HotfixManifestFallback），启动会在加载热更 DLL 时失败。" +
+                    "请执行 EF.Launcher/🧾 Generate Hotfix Dll Manifest。");
             }
 
             if (AotMetadataDlls == null) return;

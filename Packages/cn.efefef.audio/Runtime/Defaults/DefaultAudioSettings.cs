@@ -101,13 +101,15 @@ namespace EasyFramework.Audio
         /// 设置 BGM 音量
         /// <para>Set BGM volume</para>
         /// </summary>
-        /// <param name="volume">音量（0~1） <para>Volume (0~1)</para></param>
+        /// <param name="volume">线性音量（0~1） <para>Linear volume (0~1)</para></param>
         public void SetBgmVolume(float volume)
         {
             if (_context == null) return;
             volume = Mathf.Clamp01(volume);
             _context.BgmVolume = volume;
-            SetMixerVolume(_context.BgmGroup, ToDecibel(volume));
+            // BGM 音量只通过 AudioSource.volume（线性）应用；不再写 BGM MixerGroup 的 dB，
+            // 否则同一音量会被 dB(20*log10(v)) 与线性 v 各应用一次，听感约为 v²。
+            _context.NotifyVolumeChanged();
             PreferenceManager.Instance.Set(BgmVolumeKey, volume);
         }
 
@@ -115,13 +117,14 @@ namespace EasyFramework.Audio
         /// 设置音效音量
         /// <para>Set effect volume</para>
         /// </summary>
-        /// <param name="volume">音量（0~1） <para>Volume (0~1)</para></param>
+        /// <param name="volume">线性音量（0~1） <para>Linear volume (0~1)</para></param>
         public void SetEffectVolume(float volume)
         {
             if (_context == null) return;
             volume = Mathf.Clamp01(volume);
             _context.EffectVolume = volume;
-            SetMixerVolume(_context.EffectGroup, ToDecibel(volume));
+            // 音效音量只通过 AudioSource.volume（线性）应用；Effect MixerGroup 只做总线路由，不再叠加 dB。
+            _context.NotifyVolumeChanged();
             PreferenceManager.Instance.Set(EffectVolumeKey, volume);
         }
 
@@ -164,11 +167,11 @@ namespace EasyFramework.Audio
             _context.BgmGroup = AudioContext.FindGroup(mixer, BgmGroupName, _context.Warn);
             _context.EffectGroup = AudioContext.FindGroup(mixer, EffectGroupName, _context.Warn);
 
-            // 新混音器不继承旧的分贝值，需按当前状态重设一次
+            // 新混音器不继承旧的分贝值，需按当前状态重设一次。
+            // 只有 Master 走 Mixer 总线；BGM / Effect 音量由 AudioSource.volume（线性）承载，
+            // 不写对应 MixerGroup 参数，避免与 source.volume 叠加导致听感约为 volume²。
             SetMixerVolume(_context.MasterGroup,
                 _context.IsMuted ? -80f : ToDecibel(_context.MasterVolume));
-            SetMixerVolume(_context.BgmGroup, ToDecibel(_context.BgmVolume));
-            SetMixerVolume(_context.EffectGroup, ToDecibel(_context.EffectVolume));
 
             _context.NotifyEffectGroupChanged();
         }
@@ -179,7 +182,7 @@ namespace EasyFramework.Audio
             if (_context == null || !_context.Mixer || !group)
                 return;
 
-            // parameter = group.name + "Volume"（如 MasterVolume / BGMVolume / EffectVolume）。
+            // parameter = group.name + "Volume"（当前只有 Master 总线使用，如 MasterVolume）。
             // SetFloat 在参数不存在时返回 false 且不抛异常，原实现忽略返回值导致 mixer 参数名
             // 不匹配时音量设置静默失效；这里显式告警，让配置错误立即暴露。
             string parameter = group.name + "Volume";
@@ -188,7 +191,8 @@ namespace EasyFramework.Audio
                     $"[Audio] Mixer parameter '{parameter}' not found. Expose it in AudioMixer or volume changes will be ignored.");
         }
 
-        // 线性值转分贝
+        // 线性值转分贝：dB = 20 * log10(linear)。仅用于 Master 总线与静音（-80dB），
+        // BGM / Effect 音量保持线性直接写入 AudioSource.volume，不做二次换算。
         private static float ToDecibel(float linear)
         {
             return linear <= 0.0001f ? -80f : 20f * Mathf.Log10(linear);

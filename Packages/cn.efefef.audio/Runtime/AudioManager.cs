@@ -36,7 +36,7 @@ namespace EasyFramework.Audio
         /// 是否全局静音
         /// <para>Is globally muted.</para>
         /// </summary>
-        public bool IsMuted => _settings is { IsMuted: true };
+        public bool IsMuted => CurrentSettings is { IsMuted: true };
 
         /// <summary>
         /// 音频系统暂停
@@ -54,7 +54,31 @@ namespace EasyFramework.Audio
         /// 当前活跃音效数量
         /// <para>Count of active effects</para>
         /// </summary>
-        public int ActiveEffectCount => _player?.ActiveEffectCount ?? 0;
+        public int ActiveEffectCount => CurrentPlayer?.ActiveEffectCount ?? 0;
+
+        /// <summary>
+        /// 当前生效的音频加载实现
+        /// <para>Active clip loader.</para>
+        /// </summary>
+        public IAudioClipLoader CurrentLoader { get; private set; }
+
+        /// <summary>
+        /// 当前生效的音频缓存实现
+        /// <para>Active clip cache</para>
+        /// </summary>
+        public IAudioClipCache CurrentCache { get; private set; }
+
+        /// <summary>
+        /// 当前生效的音频播放实现
+        /// <para>Active audio player.</para>
+        /// </summary>
+        public IAudioPlayer CurrentPlayer { get; private set; }
+
+        /// <summary>
+        /// 当前生效的音频设置实现
+        /// <para>Active audio settings.</para>
+        /// </summary>
+        public IAudioSettings CurrentSettings { get; private set; }
 
         #region 配置字段（序列化锚点，字段名被 AudioManagerInspector 依赖，勿改）
 
@@ -94,44 +118,12 @@ namespace EasyFramework.Audio
         // 共享运行时上下文，由 Init 创建、Quit 置空
         private AudioContext _context;
 
-        // 当前音频加载实现，默认 DefaultAudioClipLoader
-        private IAudioClipLoader _loader;
-
-        // 当前音频缓存实现，null 表示不缓存（包内无默认实现）
-        private IAudioClipCache _cache;
-
-        // 当前音频播放实现，默认 DefaultAudioPlayer
-        private IAudioPlayer _player;
-
-        // 当前音频设置实现，默认 DefaultAudioSettings
-        private IAudioSettings _settings;
-
         // Init 之前到达的注入请求，Init 完成后补应用
         private AudioServices _pendingServices;
 
-        /// <summary>
-        /// 当前生效的音频加载实现
-        /// <para>Active clip loader.</para>
-        /// </summary>
-        public IAudioClipLoader CurrentLoader => _loader;
-
-        /// <summary>
-        /// 当前生效的音频缓存实现
-        /// <para>Active clip cache</para>
-        /// </summary>
-        public IAudioClipCache CurrentCache => _cache;
-
-        /// <summary>
-        /// 当前生效的音频播放实现
-        /// <para>Active audio player.</para>
-        /// </summary>
-        public IAudioPlayer CurrentPlayer => _player;
-
-        /// <summary>
-        /// 当前生效的音频设置实现
-        /// <para>Active audio settings.</para>
-        /// </summary>
-        public IAudioSettings CurrentSettings => _settings;
+        // 一次性告警标记：启动早期 / 退出阶段访问音频 API 时只提示一次，避免逐帧刷日志
+        private bool _playerUnavailableWarned;
+        private bool _settingsUnavailableWarned;
 
         #endregion
 
@@ -140,6 +132,10 @@ namespace EasyFramework.Audio
         // 框架初始化：构建共享上下文并装配四类服务
         void ISingleton.Init()
         {
+            // 重新初始化后允许再次给出「未初始化 / 已退出」的一次性告警
+            _playerUnavailableWarned = false;
+            _settingsUnavailableWarned = false;
+
             _context = new AudioContext
             {
                 Mixer = audioMixer,
@@ -149,13 +145,11 @@ namespace EasyFramework.Audio
                 DefaultBgmVolume = defaultBgmVolume,
                 DefaultEffectVolume = defaultEffectVolume,
                 OwnerRoot = transform,
-                Warn = Warning
+                Warn = Warning,
+                MasterGroup = AudioContext.FindGroup(audioMixer, MasterGroupName, Warning),
+                BgmGroup = AudioContext.FindGroup(audioMixer, BgmGroupName, Warning),
+                EffectGroup = AudioContext.FindGroup(audioMixer, EffectGroupName, Warning)
             };
-
-            // 混音器分组先解析好，播放器创建 AudioSource 时即可直接绑定
-            _context.MasterGroup = AudioContext.FindGroup(audioMixer, MasterGroupName, Warning);
-            _context.BgmGroup = AudioContext.FindGroup(audioMixer, BgmGroupName, Warning);
-            _context.EffectGroup = AudioContext.FindGroup(audioMixer, EffectGroupName, Warning);
 
             // 有提前注入的配置时，由 Configure 内的四个 Swap 各建一次默认实现即可；
             // 否则走 ResetToDefaults，避免同一帧内重复创建 / 销毁场景物体
@@ -175,28 +169,28 @@ namespace EasyFramework.Audio
         void IUpdate.Update(float elapse, float realElapse)
         {
             // 只有实现了逐帧契约的播放器需要驱动（默认实现用于回收播放完毕的音效）
-            if (_player is not IAudioTickable tickable) return;
+            if (CurrentPlayer is not IAudioTickable tickable) return;
             tickable.Tick(elapse, realElapse);
         }
 
         // 框架退出：保存设置、逆序释放服务并清空引用
         void ISingleton.Quit()
         {
-            _settings?.Save();
+            CurrentSettings?.Save();
             StopAll();
 
             // 逆序释放，播放器最后（它持有场景物体，其余实现只读上下文）
-            _settings?.Dispose();
-            _cache?.Dispose();
-            _loader?.Dispose();
-            _player?.Dispose();
+            CurrentSettings?.Dispose();
+            CurrentCache?.Dispose();
+            CurrentLoader?.Dispose();
+            CurrentPlayer?.Dispose();
             _context?.ClearEvents();
 
             // 置空引用，避免 HybridCLR 域重载后残留热更侧实现实例
-            _loader = null;
-            _cache = null;
-            _player = null;
-            _settings = null;
+            CurrentLoader = null;
+            CurrentCache = null;
+            CurrentPlayer = null;
+            CurrentSettings = null;
             _context = null;
             _pendingServices = null;
         }
@@ -206,6 +200,32 @@ namespace EasyFramework.Audio
         {
             if (OpenDebug)
                 D.Warning($"[ AudioSystem ] {message}");
+        }
+
+        // 播放器未就绪（Init 之前或 Quit 之后）时返回 true，并只提示一次
+        private bool IsPlayerUnavailable()
+        {
+            if (CurrentPlayer != null) return false;
+            if (!_playerUnavailableWarned)
+            {
+                _playerUnavailableWarned = true;
+                D.Warning("[ AudioSystem ] 音频播放器不可用（AudioManager 尚未初始化或已退出），本次调用已忽略。");
+            }
+
+            return true;
+        }
+
+        // 设置服务未就绪时返回 true，并只提示一次
+        private bool IsSettingsUnavailable()
+        {
+            if (CurrentSettings != null) return false;
+            if (!_settingsUnavailableWarned)
+            {
+                _settingsUnavailableWarned = true;
+                D.Warning("[ AudioSystem ] 音频设置服务不可用（AudioManager 尚未初始化或已退出），本次调用已忽略。");
+            }
+
+            return true;
         }
 
         #endregion
@@ -321,40 +341,40 @@ namespace EasyFramework.Audio
         private void SwapLoader(IAudioClipLoader next)
         {
             IAudioClipLoader resolved = next ?? new DefaultAudioClipLoader();
-            if (ReferenceEquals(resolved, _loader) && _loader != null) return;
-            _loader?.Dispose();
-            _loader = resolved;
-            _loader.Initialize(_context);
+            if (ReferenceEquals(resolved, CurrentLoader) && CurrentLoader != null) return;
+            CurrentLoader?.Dispose();
+            CurrentLoader = resolved;
+            CurrentLoader.Initialize(_context);
         }
 
         // 局部替换缓存实现，null 表示关闭缓存
         private void SwapCache(IAudioClipCache next)
         {
-            if (ReferenceEquals(next, _cache)) return;
-            _cache?.Dispose();
-            _cache = next; // null = 不缓存
-            _cache?.Initialize(_context);
+            if (ReferenceEquals(next, CurrentCache)) return;
+            CurrentCache?.Dispose();
+            CurrentCache = next; // null = 不缓存
+            CurrentCache?.Initialize(_context);
         }
 
         // 局部替换播放器，会重建场景物体与对象池
         private void SwapPlayer(IAudioPlayer next)
         {
             IAudioPlayer resolved = next ?? new DefaultAudioPlayer();
-            if (ReferenceEquals(resolved, _player) && _player != null) return;
-            _player?.Dispose();
-            _player = resolved;
-            _player.Initialize(_context);
+            if (ReferenceEquals(resolved, CurrentPlayer) && CurrentPlayer != null) return;
+            CurrentPlayer?.Dispose();
+            CurrentPlayer = resolved;
+            CurrentPlayer.Initialize(_context);
         }
 
         // 局部替换设置实现，并从偏好存储重新载入
         private void SwapSettings(IAudioSettings next)
         {
             IAudioSettings resolved = next ?? new DefaultAudioSettings();
-            if (ReferenceEquals(resolved, _settings) && _settings != null) return;
-            _settings?.Dispose();
-            _settings = resolved;
-            _settings.Initialize(_context);
-            _settings.Load();
+            if (ReferenceEquals(resolved, CurrentSettings) && CurrentSettings != null) return;
+            CurrentSettings?.Dispose();
+            CurrentSettings = resolved;
+            CurrentSettings.Initialize(_context);
+            CurrentSettings.Load();
         }
 
         #endregion
@@ -384,15 +404,15 @@ namespace EasyFramework.Audio
         // 门面唯一知道「加载 + 缓存」的地方；播放器与设置都不参与
         private UniTask<AudioClip> ResolveClipAsync(string key, AudioLoadKind kind, CancellationToken token)
         {
-            if (string.IsNullOrWhiteSpace(key) || _loader == null)
+            if (string.IsNullOrWhiteSpace(key) || CurrentLoader == null)
                 return UniTask.FromResult<AudioClip>(null);
 
-            if (_cache != null)
-                return _cache.GetOrLoadAsync(key, _loader, kind, token);
+            if (CurrentCache != null)
+                return CurrentCache.GetOrLoadAsync(key, CurrentLoader, kind, token);
 
             return kind == AudioLoadKind.Url
-                ? _loader.LoadFromUrlAsync(key, token)
-                : _loader.LoadAsync(key, token);
+                ? CurrentLoader.LoadFromUrlAsync(key, token)
+                : CurrentLoader.LoadAsync(key, token);
         }
 
         #endregion
@@ -408,7 +428,8 @@ namespace EasyFramework.Audio
         {
             if (newMixer == audioMixer) return;
             audioMixer = newMixer;
-            _settings?.SetAudioMixer(newMixer);
+            if (IsSettingsUnavailable()) return;
+            CurrentSettings.SetAudioMixer(newMixer);
         }
 
         /// <summary>
@@ -445,7 +466,10 @@ namespace EasyFramework.Audio
         /// <param name="isLoop">是否循环 <para>Whether to loop</para></param>
         /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
         public void PlayBGM(AudioClip clip, bool isLoop = true, float startTime = 0f)
-            => _player.PlayBGM(clip, isLoop, startTime);
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.PlayBGM(clip, isLoop, startTime);
+        }
 
         /// <summary>
         /// 按资源名播放背景音乐
@@ -471,7 +495,9 @@ namespace EasyFramework.Audio
             CancellationToken token = default)
         {
             var clip = await ResolveClipAsync(clipName, AudioLoadKind.Asset, token);
-            _player.PlayBGM(clip, isLoop, startTime);
+            // await 期间可能已 Quit，需重新确认播放器仍可用
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.PlayBGM(clip, isLoop, startTime);
         }
 
         /// <summary>
@@ -498,26 +524,40 @@ namespace EasyFramework.Audio
             CancellationToken token = default)
         {
             var clip = await ResolveClipAsync(url, AudioLoadKind.Url, token);
-            _player.PlayBGM(clip, isLoop, startTime);
+            // await 期间可能已 Quit，需重新确认播放器仍可用
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.PlayBGM(clip, isLoop, startTime);
         }
 
         /// <summary>
         /// 停止背景音乐
         /// <para>Stop BGM.</para>
         /// </summary>
-        public void StopBGM() => _player.StopBGM();
+        public void StopBGM()
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.StopBGM();
+        }
 
         /// <summary>
         /// 暂停背景音乐
         /// <para>Pause BGM.</para>
         /// </summary>
-        public void PauseBGM() => _player.PauseBGM();
+        public void PauseBGM()
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.PauseBGM();
+        }
 
         /// <summary>
         /// 恢复背景音乐
         /// <para>Unpause BGM.</para>
         /// </summary>
-        public void UnPauseBGM() => _player.UnPauseBGM();
+        public void UnPauseBGM()
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.UnPauseBGM();
+        }
 
         #endregion
 
@@ -532,7 +572,7 @@ namespace EasyFramework.Audio
         /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
         /// <returns>音效 ID；失败或取消为 0 <para>Effect id, or 0 on failure/cancellation</para></returns>
         public UniTask<uint> Play2DEffect(AudioClip clip, CancellationToken token = default, float startTime = 0f)
-            => _player.Play2DEffect(clip, token, startTime);
+            => IsPlayerUnavailable() ? UniTask.FromResult(0u) : CurrentPlayer.Play2DEffect(clip, token, startTime);
 
         /// <summary>
         /// 按资源名播放 2D 音效
@@ -546,7 +586,8 @@ namespace EasyFramework.Audio
             float startTime = 0f)
         {
             var clip = await ResolveClipAsync(clipName, AudioLoadKind.Asset, token);
-            return await _player.Play2DEffect(clip, token, startTime);
+            if (IsPlayerUnavailable()) return 0;
+            return await CurrentPlayer.Play2DEffect(clip, token, startTime);
         }
 
         /// <summary>
@@ -560,7 +601,9 @@ namespace EasyFramework.Audio
         /// <returns>音效 ID；失败或取消为 0 <para>Effect id, or 0 on failure/cancellation</para></returns>
         public UniTask<uint> Play3DEffect(AudioClip clip, Vector3 worldPos, CancellationToken token = default,
             float startTime = 0f)
-            => _player.Play3DEffect(clip, worldPos, token, startTime);
+            => IsPlayerUnavailable()
+                ? UniTask.FromResult(0u)
+                : CurrentPlayer.Play3DEffect(clip, worldPos, token, startTime);
 
         /// <summary>
         /// 按资源名播放 3D 音效
@@ -575,7 +618,8 @@ namespace EasyFramework.Audio
             float startTime = 0f)
         {
             var clip = await ResolveClipAsync(clipName, AudioLoadKind.Asset, token);
-            return await _player.Play3DEffect(clip, worldPos, token, startTime);
+            if (IsPlayerUnavailable()) return 0;
+            return await CurrentPlayer.Play3DEffect(clip, worldPos, token, startTime);
         }
 
         /// <summary>
@@ -590,7 +634,8 @@ namespace EasyFramework.Audio
             float startTime = 0f)
         {
             var clip = await ResolveClipAsync(url, AudioLoadKind.Url, token);
-            return await _player.Play2DEffect(clip, token, startTime);
+            if (IsPlayerUnavailable()) return 0;
+            return await CurrentPlayer.Play2DEffect(clip, token, startTime);
         }
 
         /// <summary>
@@ -606,7 +651,8 @@ namespace EasyFramework.Audio
             float startTime = 0f)
         {
             var clip = await ResolveClipAsync(url, AudioLoadKind.Url, token);
-            return await _player.Play3DEffect(clip, worldPos, token, startTime);
+            if (IsPlayerUnavailable()) return 0;
+            return await CurrentPlayer.Play3DEffect(clip, worldPos, token, startTime);
         }
 
         /// <summary>
@@ -620,40 +666,54 @@ namespace EasyFramework.Audio
         /// <returns>循环音效播放器；失败为 null <para>Looping AudioSource, or null on failure</para></returns>
         public AudioSource PlayLoopEffect(AudioClip clip, bool is3D = false, Vector3 pos = default,
             float startTime = 0f)
-            => _player.PlayLoopEffect(clip, is3D, pos, startTime);
+            => IsPlayerUnavailable() ? null : CurrentPlayer.PlayLoopEffect(clip, is3D, pos, startTime);
 
         /// <summary>
         /// 通过 ID 停止指定的音效
         /// <para>Stop an effect by id.</para>
         /// </summary>
         /// <param name="id">音效 ID <para>Effect id</para></param>
-        public void StopEffect(uint id) => _player.StopEffect(id);
+        public void StopEffect(uint id)
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.StopEffect(id);
+        }
 
         /// <summary>
         /// 通过 ID 暂停指定的音效
         /// <para>Pause an effect by id.</para>
         /// </summary>
         /// <param name="id">音效 ID <para>Effect id</para></param>
-        public void PauseEffect(uint id) => _player.PauseEffect(id);
+        public void PauseEffect(uint id)
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.PauseEffect(id);
+        }
 
         /// <summary>
         /// 通过 ID 恢复指定的音效
         /// <para>Unpause an effect by id.</para>
         /// </summary>
         /// <param name="id">音效 ID <para>Effect id</para></param>
-        public UniTask UnPauseEffect(uint id) => _player.UnPauseEffect(id);
+        public UniTask UnPauseEffect(uint id)
+            => IsPlayerUnavailable() ? UniTask.CompletedTask : CurrentPlayer.UnPauseEffect(id);
 
         /// <summary>
         /// 暂停所有当前正在播放的音效
         /// <para>Pause all effects.</para>
         /// </summary>
-        public void PauseAllEffect() => _player.PauseAllEffect();
+        public void PauseAllEffect()
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.PauseAllEffect();
+        }
 
         /// <summary>
         /// 恢复所有被暂停的音效
         /// <para>Unpause all paused effects.</para>
         /// </summary>
-        public UniTask UnPauseAllEffect() => _player.UnPauseAllEffect();
+        public UniTask UnPauseAllEffect()
+            => IsPlayerUnavailable() ? UniTask.CompletedTask : CurrentPlayer.UnPauseAllEffect();
 
         #endregion
 
@@ -665,9 +725,10 @@ namespace EasyFramework.Audio
         /// </summary>
         public void PauseAll()
         {
+            if (IsPlayerUnavailable()) return;
             IsPaused = true;
-            _player.PauseBGM();
-            _player.PauseAllEffect();
+            CurrentPlayer.PauseBGM();
+            CurrentPlayer.PauseAllEffect();
         }
 
         /// <summary>
@@ -676,9 +737,10 @@ namespace EasyFramework.Audio
         /// </summary>
         public async UniTask UnPauseAll()
         {
+            if (IsPlayerUnavailable()) return;
             IsPaused = false;
-            _player.UnPauseBGM();
-            await _player.UnPauseAllEffect();
+            CurrentPlayer.UnPauseBGM();
+            await CurrentPlayer.UnPauseAllEffect();
         }
 
         /// <summary>
@@ -686,20 +748,32 @@ namespace EasyFramework.Audio
         /// <para>Set global mute.</para>
         /// </summary>
         /// <param name="mute">是否静音 <para>Whether to mute</para></param>
-        public void SetMute(bool mute) => _settings.SetMute(mute);
+        public void SetMute(bool mute)
+        {
+            if (IsSettingsUnavailable()) return;
+            CurrentSettings.SetMute(mute);
+        }
 
         /// <summary>
         /// 停止所有音效
         /// <para>Stop all effects</para>
         /// </summary>
-        public void StopAllEffects() => _player.StopAllEffects();
+        public void StopAllEffects()
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.StopAllEffects();
+        }
 
         /// <summary>
         /// 停止循环音效
         /// <para>Stop the looping sound effect.</para>
         /// </summary>
         /// <param name="source">待停止的循环音效播放器 <para>Looping AudioSource to stop.</para></param>
-        public void StopLoopEffect(AudioSource source) => _player.StopLoopEffect(source);
+        public void StopLoopEffect(AudioSource source)
+        {
+            if (IsPlayerUnavailable()) return;
+            CurrentPlayer.StopLoopEffect(source);
+        }
 
         /// <summary>
         /// 停止所有音频
@@ -707,9 +781,9 @@ namespace EasyFramework.Audio
         /// </summary>
         public void StopAll()
         {
-            if (_player == null) return;
-            _player.StopBGM();
-            _player.StopAllEffects();
+            if (CurrentPlayer == null) return;
+            CurrentPlayer.StopBGM();
+            CurrentPlayer.StopAllEffects();
         }
 
         #endregion
@@ -721,42 +795,54 @@ namespace EasyFramework.Audio
         /// <para>Set master volume</para>
         /// </summary>
         /// <param name="volume">音量（0~1） <para>Volume (0~1)</para></param>
-        public void SetMasterVolume(float volume) => _settings.SetMasterVolume(volume);
+        public void SetMasterVolume(float volume)
+        {
+            if (IsSettingsUnavailable()) return;
+            CurrentSettings.SetMasterVolume(volume);
+        }
 
         /// <summary>
         /// 设置 BGM 音量
         /// <para>Set BGM volume</para>
         /// </summary>
         /// <param name="volume">音量（0~1） <para>Volume (0~1)</para></param>
-        public void SetBgmVolume(float volume) => _settings.SetBgmVolume(volume);
+        public void SetBgmVolume(float volume)
+        {
+            if (IsSettingsUnavailable()) return;
+            CurrentSettings.SetBgmVolume(volume);
+        }
 
         /// <summary>
         /// 设置音效音量
         /// <para>Set effect volume</para>
         /// </summary>
         /// <param name="volume">音量（0~1） <para>Volume (0~1)</para></param>
-        public void SetEffectVolume(float volume) => _settings.SetEffectVolume(volume);
+        public void SetEffectVolume(float volume)
+        {
+            if (IsSettingsUnavailable()) return;
+            CurrentSettings.SetEffectVolume(volume);
+        }
 
         /// <summary>
         /// 获取 BGM 音量
         /// <para>Get BGM volume</para>
         /// </summary>
         /// <returns>当前音量（0~1） <para>Current volume (0~1)</para></returns>
-        public float GetBgmVolume() => _settings.GetBgmVolume();
+        public float GetBgmVolume() => IsSettingsUnavailable() ? 1f : CurrentSettings.GetBgmVolume();
 
         /// <summary>
         /// 获取音效音量
         /// <para>Get effect volume</para>
         /// </summary>
         /// <returns>当前音量（0~1） <para>Current volume (0~1)</para></returns>
-        public float GetEffectVolume() => _settings.GetEffectVolume();
+        public float GetEffectVolume() => IsSettingsUnavailable() ? 1f : CurrentSettings.GetEffectVolume();
 
         /// <summary>
         /// 获取主音量
         /// <para>Get master volume</para>
         /// </summary>
         /// <returns>当前音量（0~1） <para>Current volume (0~1)</para></returns>
-        public float GetMasterVolume() => _settings.GetMasterVolume();
+        public float GetMasterVolume() => IsSettingsUnavailable() ? 1f : CurrentSettings.GetMasterVolume();
 
         /// <summary>
         /// 背景音乐淡入到目标音量
@@ -766,7 +852,7 @@ namespace EasyFramework.Audio
         /// <param name="duration">淡变时长（秒） <para>Fade duration in seconds</para></param>
         /// <param name="token">取消令牌 <para>Cancellation token</para></param>
         public UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default)
-            => _settings.FadeBGM(targetVolume, duration, token);
+            => IsSettingsUnavailable() ? UniTask.CompletedTask : CurrentSettings.FadeBGM(targetVolume, duration, token);
 
         /// <summary>
         /// 背景音乐淡出并停止
@@ -775,7 +861,7 @@ namespace EasyFramework.Audio
         /// <param name="duration">淡变时长（秒） <para>Fade duration in seconds</para></param>
         /// <param name="token">取消令牌 <para>Cancellation token</para></param>
         public UniTask FadeOutBGM(float duration, CancellationToken token = default)
-            => _settings.FadeOutBGM(duration, token);
+            => IsSettingsUnavailable() ? UniTask.CompletedTask : CurrentSettings.FadeOutBGM(duration, token);
 
         /// <summary>
         /// 淡入淡出 AudioSource 音量
@@ -788,7 +874,9 @@ namespace EasyFramework.Audio
         /// <param name="token">取消令牌 <para>Cancellation token</para></param>
         public UniTask FadeVolume(AudioSource source, float from, float to, float duration,
             CancellationToken token = default)
-            => _settings.FadeVolume(source, from, to, duration, token);
+            => IsSettingsUnavailable()
+                ? UniTask.CompletedTask
+                : CurrentSettings.FadeVolume(source, from, to, duration, token);
 
         #endregion
 
@@ -800,7 +888,7 @@ namespace EasyFramework.Audio
         /// </summary>
         /// <param name="clipName">资源名 <para>Asset name</para></param>
         /// <returns>是否处于目标状态 <para>Whether the condition holds</para></returns>
-        public bool IsPlayingBGM(string clipName) => _player.IsPlayingBGM(clipName);
+        public bool IsPlayingBGM(string clipName) => !IsPlayerUnavailable() && CurrentPlayer.IsPlayingBGM(clipName);
 
         /// <summary>
         /// 指定名字的音效是否正在播放
@@ -808,7 +896,8 @@ namespace EasyFramework.Audio
         /// </summary>
         /// <param name="clipName">资源名 <para>Asset name</para></param>
         /// <returns>是否处于目标状态 <para>Whether the condition holds</para></returns>
-        public bool IsPlayingEffect(string clipName) => _player.IsPlayingEffect(clipName);
+        public bool IsPlayingEffect(string clipName) =>
+            !IsPlayerUnavailable() && CurrentPlayer.IsPlayingEffect(clipName);
 
         #endregion
     }

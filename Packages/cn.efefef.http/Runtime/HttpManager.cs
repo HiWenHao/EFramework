@@ -116,6 +116,283 @@ namespace EasyFramework.Http
         // Init 之前到达的注入请求，Init 完成后补应用
         private HttpServices _pending;
 
+        #endregion
+
+        #region 缓存键与鉴权策略 / Cache Key & Auth Policy
+
+        // 默认参与缓存键的请求头：会改变响应内容的鉴权 / 语言 / 租户头。
+        // Date、X-Request-Id、traceparent 等每次请求都可能变化的头不在白名单内，避免缓存穿透。
+        private static HashSet<string> CreateDefaultCacheKeyHeaders()
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "Authorization",
+                "Cookie",
+                "Accept",
+                "Accept-Language",
+                "X-Tenant-Id",
+                "X-Tenant",
+                "Tenant-Id"
+            };
+        }
+
+        // 默认被视为「携带鉴权」的请求头；命中后默认绕过缓存。
+        private static HashSet<string> CreateDefaultAuthenticationHeaders()
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "Authorization",
+                "Cookie",
+                "X-Auth-Token",
+                "X-Access-Token",
+                "X-Token"
+            };
+        }
+
+        // 未显式登记、但头名形态明显是鉴权的保守识别片段（大小写不敏感）。
+        // 采用「宁可少缓存」策略：命中的头默认让请求绕过缓存；显式允许鉴权缓存时强制纳入缓存键。
+        private static readonly string[] AuthenticationHeaderFragments =
+        {
+            "token", "auth", "session", "credential", "secret", "key", "bearer", "jwt"
+        };
+
+        // 判断头名是否按命名形态像鉴权头；只要包含任一鉴权片段即视为鉴权（保守策略）
+        private static bool LooksLikeAuthenticationHeader(string headerName)
+        {
+            if (string.IsNullOrEmpty(headerName)) return false;
+            foreach (var fragment in AuthenticationHeaderFragments)
+            {
+                if (headerName.IndexOf(fragment, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        // 当前参与缓存键的默认请求头白名单（大小写不敏感）
+        private readonly HashSet<string> _cacheKeyHeaderNames = CreateDefaultCacheKeyHeaders();
+
+        // 当前被视为鉴权的请求头（大小写不敏感）
+        private readonly HashSet<string> _authenticationHeaderNames = CreateDefaultAuthenticationHeaders();
+
+        // 是否允许所有带鉴权请求参与缓存；默认 false = 带鉴权请求默认绕过缓存
+        private bool _allowAuthenticatedCache;
+
+        // 显式允许带鉴权缓存的接口前缀白名单
+        private readonly List<string> _authenticatedCacheUrlPrefixes = new List<string>();
+
+        /// <summary>
+        /// 参与缓存键的默认请求头名称（大小写不敏感）。默认包含 Authorization、Cookie、
+        /// Accept、Accept-Language、X-Tenant-Id 等会影响响应内容的头；
+        /// Date、X-Request-Id、traceparent 等易变头不在白名单内，因此不会影响缓存键。
+        /// <para>实际缓存键 = 本白名单 ∪ 所有被判定为鉴权的头（显式登记或头名命中
+        /// token/auth/session/credential/secret/key/bearer/jwt 的保守规则），后者无法被移除。</para>
+        /// <para>Default header names that participate in the cache key (case-insensitive).</para>
+        /// </summary>
+        public IReadOnlyCollection<string> CacheKeyHeaderNames => _cacheKeyHeaderNames;
+
+        /// <summary>
+        /// 被视为「携带鉴权」的请求头名称（大小写不敏感）。除本集合外，
+        /// 头名包含 token/auth/session/credential/secret/key/bearer/jwt 的自定义头也会被默认视为鉴权头。
+        /// 若自定义鉴权头名完全不含上述片段（如 X-Login），必须用 <see cref="SetAuthenticationHeaders"/>
+        /// 显式登记，否则无法保证默认绕过缓存。
+        /// <para>Header names treated as authentication (case-insensitive).</para>
+        /// </summary>
+        public IReadOnlyCollection<string> AuthenticationHeaderNames => _authenticationHeaderNames;
+
+        /// <summary>
+        /// 是否允许所有带鉴权请求参与缓存。
+        /// 默认 false：只要有效请求头（单次请求头覆盖默认头）中任意一个头被判定为鉴权头，
+        /// 请求就绕过缓存，因此不会跨账号命中。
+        /// 显式置 true（或用 <see cref="AddAuthenticatedCacheUrlPrefix"/> 放行接口）后允许缓存；
+        /// 此时所有鉴权头——包括未显式登记、仅由命名规则识别的自定义头（如 token、X-Session-Token）
+        /// ——的值都会以哈希形式强制参与缓存键，不同账号/token 不会共用同一个键。
+        /// 残余条件：64 位哈希碰撞（概率可忽略，极高安全要求可替换为加密哈希）。
+        /// <para>Whether authenticated requests may be cached. Default false: bypass cache.</para>
+        /// </summary>
+        public bool AllowAuthenticatedCache
+        {
+            get => _allowAuthenticatedCache;
+            set => _allowAuthenticatedCache = value;
+        }
+
+        /// <summary>
+        /// 替换参与缓存键的默认请求头白名单；传 null 或空集合表示不把任何默认头纳入缓存键。
+        /// <para>Replace the header whitelist used by the cache key.</para>
+        /// </summary>
+        /// <param name="headerNames">请求头名称集合 <para>Header names</para></param>
+        public void SetCacheKeyHeaders(IEnumerable<string> headerNames)
+        {
+            _cacheKeyHeaderNames.Clear();
+            if (headerNames == null) return;
+            foreach (var name in headerNames)
+                if (!string.IsNullOrWhiteSpace(name))
+                    _cacheKeyHeaderNames.Add(name.Trim());
+        }
+
+        /// <summary>
+        /// 追加一个参与缓存键的默认请求头。
+        /// <para>Add one default header to the cache key whitelist.</para>
+        /// </summary>
+        /// <param name="headerName">请求头名称 <para>Header name</para></param>
+        public void AddCacheKeyHeader(string headerName)
+        {
+            if (!string.IsNullOrWhiteSpace(headerName))
+                _cacheKeyHeaderNames.Add(headerName.Trim());
+        }
+
+        /// <summary>
+        /// 从缓存键白名单移除一个默认请求头。
+        /// 若该头同时被判定为鉴权头（显式登记或头名命中鉴权命名规则），仍会强制参与缓存键，无法通过本方法移除。
+        /// <para>Remove one default header from the cache key whitelist.</para>
+        /// </summary>
+        /// <param name="headerName">请求头名称 <para>Header name</para></param>
+        public void RemoveCacheKeyHeader(string headerName)
+        {
+            if (!string.IsNullOrWhiteSpace(headerName))
+                _cacheKeyHeaderNames.Remove(headerName.Trim());
+        }
+
+        /// <summary>
+        /// 替换会被视为鉴权的请求头集合；传 null 或空集合表示不再额外登记鉴权头。
+        /// 注意：即使不在集合中，头名包含 token/auth/session/credential/secret/key/bearer/jwt 的头
+        /// 仍会按保守规则被视为鉴权头；显式允许鉴权缓存时，所有这些头都会强制参与缓存键。
+        /// <para>Replace the header set treated as authentication.</para>
+        /// </summary>
+        /// <param name="headerNames">请求头名称集合 <para>Header names</para></param>
+        public void SetAuthenticationHeaders(IEnumerable<string> headerNames)
+        {
+            _authenticationHeaderNames.Clear();
+            if (headerNames == null) return;
+            foreach (var name in headerNames)
+                if (!string.IsNullOrWhiteSpace(name))
+                    _authenticationHeaderNames.Add(name.Trim());
+        }
+
+        /// <summary>
+        /// 显式允许某个接口（按 URL 前缀匹配）在携带鉴权头时参与缓存。
+        /// 带鉴权请求默认绕过缓存，只有在此登记过的接口或 <see cref="AllowAuthenticatedCache"/> 为 true 时才缓存；
+        /// 放行后所有鉴权头（显式登记或命名形态识别）的值哈希都会强制参与缓存键。
+        /// <para>Allow authenticated caching for URLs with the given prefix.</para>
+        /// </summary>
+        /// <param name="urlPrefix">URL 前缀，如 https://api.example.com/profile <para>URL prefix</para></param>
+        public void AddAuthenticatedCacheUrlPrefix(string urlPrefix)
+        {
+            if (string.IsNullOrWhiteSpace(urlPrefix)) return;
+            var prefix = urlPrefix.Trim();
+            if (!_authenticatedCacheUrlPrefixes.Contains(prefix))
+                _authenticatedCacheUrlPrefixes.Add(prefix);
+        }
+
+        /// <summary>
+        /// 清空带鉴权缓存接口白名单。
+        /// <para>Clear authenticated cache URL prefixes.</para>
+        /// </summary>
+        public void ClearAuthenticatedCacheUrlPrefixes() => _authenticatedCacheUrlPrefixes.Clear();
+
+        // 头名是否被判定为鉴权头：显式登记 ∪ 命名形态保守识别
+        private bool IsAuthenticationHeader(string headerName)
+            => _authenticationHeaderNames.Contains(headerName) || LooksLikeAuthenticationHeader(headerName);
+
+        // 头名是否需要进入缓存键：缓存键白名单 ∪ 鉴权头（鉴权头不可被白名单移除）
+        private bool IsCacheKeyHeader(string headerName)
+            => _cacheKeyHeaderNames.Contains(headerName) || IsAuthenticationHeader(headerName);
+
+        // 判断有效请求头（单次请求头覆盖默认头）中是否包含任一鉴权头。
+        // 逐条检查实际头名，确保未显式登记但形态像鉴权的自定义头（token、X-Session-Token 等）也被识别。
+        private bool HasAuthenticationHeader(HttpRequest request)
+        {
+            var requestHeaders = request.Headers;
+            var defaultHeaders = _context?.DefaultHeaders;
+            var overriddenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (requestHeaders != null)
+            {
+                foreach (var kv in requestHeaders)
+                {
+                    overriddenNames.Add(kv.Key);
+                    if (!string.IsNullOrEmpty(kv.Value) && IsAuthenticationHeader(kv.Key))
+                        return true;
+                }
+            }
+
+            if (defaultHeaders != null)
+            {
+                foreach (var kv in defaultHeaders)
+                {
+                    // 单次请求头可显式覆盖同名默认头
+                    if (overriddenNames.Contains(kv.Key)) continue;
+                    if (!string.IsNullOrEmpty(kv.Value) && IsAuthenticationHeader(kv.Key))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        // 含鉴权头的请求默认绕过缓存；只有全局开关或接口白名单显式允许时才缓存
+        private bool CanUseCache(HttpRequest request)
+        {
+            if (!HasAuthenticationHeader(request)) return true;
+
+            if (_allowAuthenticatedCache) return true;
+            if (string.IsNullOrEmpty(request.Url)) return false;
+
+            foreach (var prefix in _authenticatedCacheUrlPrefixes)
+            {
+                if (!string.IsNullOrEmpty(prefix) &&
+                    request.Url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+
+        // 在请求自身缓存键（请求级头值已哈希）基础上，补充所有需要参与键的默认头值哈希。
+        // 关键不变量：被判定为鉴权头的默认头一定进入键，即使它不在 _cacheKeyHeaderNames 中。
+        private string BuildCacheKey(HttpRequest request)
+        {
+            string key = request.CacheKey;
+            var defaultHeaders = _context?.DefaultHeaders;
+            if (defaultHeaders == null || defaultHeaders.Count == 0)
+                return key;
+
+            // 单次请求头已包含在 request.CacheKey 中，且大小写不敏感地覆盖默认头
+            var requestHeaderNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (request.Headers != null)
+            {
+                foreach (var kv in request.Headers)
+                    requestHeaderNames.Add(kv.Key);
+            }
+
+            var entries = new List<KeyValuePair<string, string>>();
+            foreach (var kv in defaultHeaders)
+            {
+                if (requestHeaderNames.Contains(kv.Key)) continue;
+                if (string.IsNullOrEmpty(kv.Value)) continue;
+                // 同一头名不同大小写重复出现时逐条计入；宁可缓存 miss，也不让不同值共用键
+                if (!IsCacheKeyHeader(kv.Key)) continue;
+                entries.Add(kv);
+            }
+
+            if (entries.Count == 0) return key;
+            entries.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Key, b.Key));
+
+            var sb = new StringBuilder(key);
+            foreach (var entry in entries)
+            {
+                // 只拼接头值哈希，避免 token 等敏感内容以明文进入缓存键
+                sb.Append("|h:").Append(entry.Key.ToLowerInvariant()).Append('=')
+                    .Append(HttpRequest.HashHeaderValue(entry.Value));
+            }
+
+            return sb.ToString();
+        }
+
+        #endregion
+
+        #region 当前服务引用 / Active Services
+
         /// <summary>
         /// 当前生效的发送实现
         /// <para>Active sender</para>
@@ -335,9 +612,11 @@ namespace EasyFramework.Http
             if (_sender == null)
                 return UniTask.FromResult(new HttpResponse { IsSuccess = false, Error = "HttpManager 尚未初始化" });
 
-            // 仅幂等（GET/HEAD）的文本请求参与缓存；写请求与非文本结果一律直发
-            if (_cache != null && request.CanCache)
-                return _cache.GetOrLoadAsync(request.CacheKey, _sender, request, token);
+            // 仅幂等（GET/HEAD）的文本请求参与缓存；写请求与非文本结果一律直发。
+            // 鉴权头（显式登记或头名形态识别）默认绕过缓存；显式允许时其值哈希强制进入缓存键，
+            // 避免切换账号/语言后读到上一账号的缓存。
+            if (_cache != null && request.CanCache && CanUseCache(request))
+                return _cache.GetOrLoadAsync(BuildCacheKey(request), _sender, request, token);
 
             return _sender.SendAsync(request, token);
         }

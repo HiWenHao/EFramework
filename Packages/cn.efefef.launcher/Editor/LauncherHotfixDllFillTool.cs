@@ -42,7 +42,8 @@ namespace EasyFramework.Launcher.Editor
 
             var result = LauncherHotfixEntryBinder.Build(config, options, apply: true);
             var aot = LauncherAotMetadataBinder.Bind(config, options, apply: true);
-            string message = Describe(config, result, aot);
+            var manifest = LauncherHotfixManifestGenerator.Generate(config, apply: true);
+            string message = Describe(config, result, aot, manifest);
 
             D.Log("[EF.Launcher] " + message.Replace("\n", "\n[EF.Launcher] "));
             EditorUtility.DisplayDialog(DialogTitle, message, LC.Combine("Launcher.Ok"));
@@ -82,7 +83,8 @@ namespace EasyFramework.Launcher.Editor
             return LauncherHotfixDllSortTool.ResolveTargetConfig(createIfMissing: true);
         }
 
-        private static string Describe(LauncherConfig config, HotfixBindResult result, AotBindResult aot)
+        private static string Describe(LauncherConfig config, HotfixBindResult result, AotBindResult aot,
+            HotfixManifestResult manifest)
         {
             if (!string.IsNullOrEmpty(result.Error))
                 return result.Error;
@@ -94,6 +96,7 @@ namespace EasyFramework.Launcher.Editor
             };
 
             AppendAot(lines, aot);
+            AppendManifest(lines, manifest);
 
             if (result.Missing > 0)
             {
@@ -134,6 +137,29 @@ namespace EasyFramework.Launcher.Editor
             lines.Add(LC.Combine("Launcher.AotMissingHeader"));
             foreach (string name in aot.MissingNames)
                 lines.Add("   - " + name);
+        }
+
+        // 清单是热更 DLL 的加载前提：生成失败必须显式出现在同步结果里，不能只写日志
+        private static void AppendManifest(List<string> lines, HotfixManifestResult manifest)
+        {
+            if (manifest == null)
+                return;
+
+            if (!string.IsNullOrEmpty(manifest.Error))
+            {
+                lines.Add(manifest.Error);
+                return;
+            }
+
+            if (manifest.EntryCount == 0)
+                return;
+
+            lines.Add(LC.Tr(
+                $"热更 DLL SHA-256 清单：{manifest.EntryCount} 项 → {manifest.ManifestPath}（Location：{manifest.ManifestLocation}）",
+                $"Hotfix DLL SHA-256 manifest: {manifest.EntryCount} entries -> {manifest.ManifestPath} (Location: {manifest.ManifestLocation})"));
+            lines.Add(LC.Tr(
+                "清单地址与每个条目的哈希均已按 YooAsset collector 实际解析结果生成。",
+                "Manifest address and every entry hash were resolved from the YooAsset collector."));
         }
 
         // 写回后的数组就是运行时真实加载顺序，直接念出来，省得再去 Inspector 里数

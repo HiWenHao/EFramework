@@ -62,5 +62,13 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         public System.Collections.Generic.HashSet<string> CompletedTagSets =
             new System.Collections.Generic.HashSet<string>();
+
+        /// <summary>
+        /// CompletedTagSets 当前对应的远端版本号。只有该版本真正变化时才清空 tag 记录，
+        /// 避免纯分区下载（不提交整包版本）的包在每次检查时反复清空。
+        /// <para>The remote version that CompletedTagSets belongs to. Tag records are cleared only
+        /// when this version actually changes.</para>
+        /// </summary>
+        public string CompletedTagVersion;
     }
 }

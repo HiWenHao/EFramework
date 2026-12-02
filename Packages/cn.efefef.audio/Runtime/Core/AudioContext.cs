@@ -104,20 +104,22 @@ namespace EasyFramework.Audio
         #region 设置写 / 播放读（消除接口互相引用）
 
         /// <summary>
-        /// 主音量
-        /// <para>Master volume</para>
+        /// 主音量（线性 0~1）。最终由 Master 总线应用：dB = 20 * log10(volume)（静音时为 -80dB）。
+        /// <para>Master volume (linear 0~1), applied on the Master bus in dB.</para>
         /// </summary>
         public float MasterVolume = 1f;
 
         /// <summary>
-        /// BGM 音量
-        /// <para>BGM volume</para>
+        /// BGM 音量（线性 0~1）。最终直接写入 AudioSource.volume，不再写入 BGM MixerGroup，
+        /// 避免同一音量同时经 Mixer dB 与 AudioSource.volume 应用导致听感约为 volume²。
+        /// <para>BGM volume (linear 0~1), written to AudioSource.volume only.</para>
         /// </summary>
         public float BgmVolume = 1f;
 
         /// <summary>
-        /// 音效音量
-        /// <para>Effect volume</para>
+        /// 音效音量（线性 0~1）。最终直接写入 AudioSource.volume，不再写入 Effect MixerGroup，
+        /// 避免同一音量同时经 Mixer dB 与 AudioSource.volume 应用导致听感约为 volume²。
+        /// <para>Effect volume (linear 0~1), written to AudioSource.volume only.</para>
         /// </summary>
         public float EffectVolume = 1f;
 
@@ -144,6 +146,12 @@ namespace EasyFramework.Audio
         public event Action MuteChanged;
 
         /// <summary>
+        /// BGM / 音效线性音量变更后触发，播放实现据此更新已存在 AudioSource 的 volume
+        /// <para>Raised after BGM / effect linear volume changes.</para>
+        /// </summary>
+        public event Action VolumeChanged;
+
+        /// <summary>
         /// 触发混音器组变更通知
         /// <para>Raise the mixer group changed event.</para>
         /// </summary>
@@ -156,6 +164,12 @@ namespace EasyFramework.Audio
         public void NotifyMuteChanged() => MuteChanged?.Invoke();
 
         /// <summary>
+        /// 触发音量变更通知
+        /// <para>Raise the volume changed event.</para>
+        /// </summary>
+        public void NotifyVolumeChanged() => VolumeChanged?.Invoke();
+
+        /// <summary>
         /// 清理所有事件订阅
         /// <para>Clear all event subscriptions</para>
         /// </summary>
@@ -163,6 +177,7 @@ namespace EasyFramework.Audio
         {
             EffectGroupChanged = null;
             MuteChanged = null;
+            VolumeChanged = null;
         }
 
         #endregion
