@@ -22,7 +22,11 @@ namespace EasyFramework.Managers.Assets
     /// 补丁资源更新管理器
     /// <para>Patch resource update manager</para>
     /// </summary>
-    [Manager(Order = 99300)]
+    // Order 必须晚于 AssetsManager(99600)：EFC 退出时按 Order 升序 Quit。
+    // YooAssetsSystem 的句柄释放发生在 AssetsManager.Quit → YooAssetsSystem.Destroy → ReleaseAll；
+    // 若本管理器先退出并 YooAssets.Destroy()，随后释放句柄会作用在已销毁的包/已卸载的 AB 上。
+    // 取 99650（介于 AssetsManager 99600 与 I18NManager 99700 之间），保证先释放句柄再销毁 YooAssets。
+    [Manager(Order = 99650)]
     public class PatchManager : MonoSingleton<PatchManager>, ISingleton
     {
         /// <summary>
@@ -98,6 +102,9 @@ namespace EasyFramework.Managers.Assets
             IsChecked = false;
             _isNeedUpdate = false;
             _packageVersion = null;
+
+            // 本管理器 Order(99650) 晚于 AssetsManager(99600)，此前 YooAssetsSystem 已随
+            // AssetsManager.Quit 完成 ReleaseAll（句柄全部释放），此处销毁 YooAssets 才不会作用在已销毁对象上。
             YooAssets.Destroy();
         }
 

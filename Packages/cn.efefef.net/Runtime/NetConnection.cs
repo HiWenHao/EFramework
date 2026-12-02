@@ -337,13 +337,13 @@ namespace EasyFramework.Systems.Net
 
             if (resultCode == 0)
             {
-                NetHandshakeResult?.Invoke(this, true, 0, string.Empty);
+                RaiseHandshakeResult(true, 0, string.Empty);
                 OnConnected();
                 return;
             }
 
             string reason = string.IsNullOrEmpty(message) ? $"Handshake rejected (code={resultCode})" : message;
-            NetHandshakeResult?.Invoke(this, false, resultCode, reason);
+            RaiseHandshakeResult(false, resultCode, reason);
 
             // 握手失败：按策略决定继续重试还是放弃
             if (_settings.HandshakeFailureRetries)
@@ -375,7 +375,7 @@ namespace EasyFramework.Systems.Net
             CloseSession();
 
             if (wasConnected)
-                NetDisconnected?.Invoke(this, reason);
+                RaiseDisconnected(reason);
 
             if (_closedByUser || !_settings.AutoReconnect)
             {
@@ -389,7 +389,7 @@ namespace EasyFramework.Systems.Net
             _nextRetryTime = Now() + delay;
             _reconnectPending = true;
             SetState(NetConnectionState.Reconnecting);
-            NetReconnectScheduled?.Invoke(this, _reconnectAttempt, delay, reason);
+            RaiseReconnectScheduled(_reconnectAttempt, delay, reason);
         }
 
         /// <summary>
@@ -449,7 +449,7 @@ namespace EasyFramework.Systems.Net
             _reconnectAttempt = 0;
             _announcedConnected = true;
             SetState(NetConnectionState.Connected);
-            NetConnected?.Invoke(this);
+            RaiseConnected();
         }
 
         // 发送心跳
@@ -463,15 +463,23 @@ namespace EasyFramework.Systems.Net
         }
 
         // 排队一次重连（退避计时）
+        // 统一入口：初次连接失败与运行期掉线都走这里，因此 AutoReconnect / 用户主动关闭必须在此拦截，
+        // 否则首次连接失败会无条件无限重连，形成 Connect 返回 null 但后台仍持续重连的僵尸连接。
         private void ScheduleReconnect(string reason)
         {
+            if (_closedByUser || !_settings.AutoReconnect)
+            {
+                SetState(NetConnectionState.Closed);
+                return;
+            }
+
             _reconnectAttempt++;
             TotalReconnectCount++;
             float delay = _settings.GetReconnectDelay(_reconnectAttempt);
             _nextRetryTime = Now() + delay;
             _reconnectPending = true;
             SetState(NetConnectionState.Reconnecting);
-            NetReconnectScheduled?.Invoke(this, _reconnectAttempt, delay, reason);
+            RaiseReconnectScheduled(_reconnectAttempt, delay, reason);
         }
 
         // 关闭并释放当前会话
@@ -488,8 +496,68 @@ namespace EasyFramework.Systems.Net
             if (_state == state) return;
             NetConnectionState old = _state;
             _state = state;
-            StateChanged?.Invoke(this, old, state);
+            RaiseStateChanged(old, state);
         }
+
+        // 安全派发：任一订阅者抛异常不得中断连接状态机或整轮 NetworkManager.Update。
+        // 每个订阅者独立 try/catch，记录日志后继续派发其余订阅者与本帧后续逻辑。
+        private void RaiseConnected()
+        {
+            var handlers = NetConnected;
+            if (handlers == null) return;
+            foreach (Action<NetConnection> handler in handlers.GetInvocationList())
+            {
+                try { handler(this); }
+                catch (Exception e) { LogSubscriberException(nameof(NetConnected), e); }
+            }
+        }
+
+        private void RaiseDisconnected(string reason)
+        {
+            var handlers = NetDisconnected;
+            if (handlers == null) return;
+            foreach (Action<NetConnection, string> handler in handlers.GetInvocationList())
+            {
+                try { handler(this, reason); }
+                catch (Exception e) { LogSubscriberException(nameof(NetDisconnected), e); }
+            }
+        }
+
+        private void RaiseReconnectScheduled(int attempt, float delay, string reason)
+        {
+            var handlers = NetReconnectScheduled;
+            if (handlers == null) return;
+            foreach (Action<NetConnection, int, float, string> handler in handlers.GetInvocationList())
+            {
+                try { handler(this, attempt, delay, reason); }
+                catch (Exception e) { LogSubscriberException(nameof(NetReconnectScheduled), e); }
+            }
+        }
+
+        private void RaiseHandshakeResult(bool success, int code, string message)
+        {
+            var handlers = NetHandshakeResult;
+            if (handlers == null) return;
+            foreach (Action<NetConnection, bool, int, string> handler in handlers.GetInvocationList())
+            {
+                try { handler(this, success, code, message); }
+                catch (Exception e) { LogSubscriberException(nameof(NetHandshakeResult), e); }
+            }
+        }
+
+        private void RaiseStateChanged(NetConnectionState oldState, NetConnectionState newState)
+        {
+            var handlers = StateChanged;
+            if (handlers == null) return;
+            foreach (Action<NetConnection, NetConnectionState, NetConnectionState> handler in handlers.GetInvocationList())
+            {
+                try { handler(this, oldState, newState); }
+                catch (Exception e) { LogSubscriberException(nameof(StateChanged), e); }
+            }
+        }
+
+        private static void LogSubscriberException(string eventName, Exception e)
+            => D.Error($"[ NetConnection ] {eventName} 订阅者异常，已隔离并继续派发: {e}");
 
         // 当前时刻（秒，单调时钟，不受系统时间调整影响）
         private static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;

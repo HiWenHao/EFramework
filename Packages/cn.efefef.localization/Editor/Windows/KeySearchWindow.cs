@@ -252,9 +252,27 @@ namespace EasyFramework.Localization.Edit
         private static string CreateAndPick(string name)
         {
             var path = LocalizationData.JsonPath;
-            var file = File.Exists(path)
-                ? LocalizationKeyFile.Load(path)
-                : new LocalizationKeyFile();
+            LocalizationKeyFile file = null;
+            if (File.Exists(path))
+            {
+                file = LocalizationKeyFile.Load(path);
+
+                // 清单 JSON 损坏/读取失败时 Load 返回 null（具体异常已由 Load 写入 Console）。
+                // 这里必须中止创建并给出可读提示：继续 EnsureDefaults 会 NRE，静默失败还会误导用户以为已创建。
+                if (file == null)
+                {
+                    EditorUtility.DisplayDialog(LC.Combine("Error"),
+                        LC.Tr("无法创建 key：Key 清单文件损坏或无法读取，请先修复后重试。\n{0}",
+                            "Unable to create the key: the Key manifest is corrupted or unreadable. Fix it and retry.\n{0}",
+                            path),
+                        LC.Combine("Confirm"));
+                    return null;
+                }
+            }
+            else
+            {
+                file = new LocalizationKeyFile();
+            }
 
             file.EnsureDefaults();
 

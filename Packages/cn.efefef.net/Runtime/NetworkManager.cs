@@ -241,6 +241,14 @@ namespace EasyFramework.Systems.Net
             HookConnection(connection);
             connection.Start();
 
+            // 初次连接失败且不重连（AutoReconnect=false / 已被用户关闭）时连接已是终态：
+            // 立即从管理器移除，避免 Connect 返回 null 但后台仍残留不再驱动的僵尸连接。
+            if (connection.State == NetConnectionState.Closed)
+            {
+                RemoveConnection(connection);
+                return null;
+            }
+
             return connection.Session;
         }
 
