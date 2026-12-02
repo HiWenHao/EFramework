@@ -51,11 +51,13 @@ namespace EasyFramework.Systems.Net
         // 全部逻辑连接
         private readonly List<NetConnection> _connections = new List<NetConnection>();
 
+        // 每帧 Update 遍历用的连接快照（增删时失效，稳态零分配）
+        private NetConnection[] _connectionSnapshot;
+
         // sessionId → 连接
         private readonly Dictionary<int, NetConnection> _connectionMap = new Dictionary<int, NetConnection>();
 
         // 全局消息路由
-        private readonly MessageDispatcher _dispatcher = new MessageDispatcher();
 
         #endregion
 
@@ -71,7 +73,7 @@ namespace EasyFramework.Systems.Net
         /// 全局消息分发器（业务在此注册 Handler / 设置序列化器）
         /// <para>Global dispatcher (register handlers / serializer here)</para>
         /// </summary>
-        public MessageDispatcher Dispatcher => _dispatcher;
+        public MessageDispatcher Dispatcher { get; } = new MessageDispatcher();
 
         /// <summary>
         /// 序列化器（透传给分发器）
@@ -79,8 +81,8 @@ namespace EasyFramework.Systems.Net
         /// </summary>
         public IMessageSerializer Serializer
         {
-            get => _dispatcher.Serializer;
-            set => _dispatcher.Serializer = value;
+            get => Dispatcher.Serializer;
+            set => Dispatcher.Serializer = value;
         }
 
         /// <summary>
@@ -145,8 +147,8 @@ namespace EasyFramework.Systems.Net
         void ISingleton.Init()
         {
             IsPaused = false;
-            _dispatcher.RpcTimedOut -= OnRpcTimedOut;
-            _dispatcher.RpcTimedOut += OnRpcTimedOut;
+            Dispatcher.RpcTimedOut -= OnRpcTimedOut;
+            Dispatcher.RpcTimedOut += OnRpcTimedOut;
         }
 
         // 每帧驱动：推进所有连接 + 检查 RPC 超时
@@ -155,12 +157,13 @@ namespace EasyFramework.Systems.Net
             if (IsPaused) return;
 
             // 快照遍历：connection.Update 内会派发事件，业务回调可能重入连接管理
-            // （新建/关闭连接 → 增删 _connections），直接按原集合索引会错位或漏更新
-            var snapshot = _connections.ToArray();
+            // （新建/关闭连接 → 增删 _connections）；快照增删时失效、稳态复用，避免每帧 ToArray
+            var snapshot = _connectionSnapshot ??= _connections.ToArray();
             foreach (var connection in snapshot)
             {
-                // 回调可能已将该连接移除，跳过避免处理已失效对象
-                if (!_connections.Contains(connection)) continue;
+                // 回调可能已将该连接移除，用 map 判活（O(1)，替代 List.Contains 的 O(n) 扫描）
+                if (!_connectionMap.TryGetValue(connection.SessionId, out var current) ||
+                    !ReferenceEquals(current, connection)) continue;
 
                 connection.Update();
 
@@ -171,13 +174,13 @@ namespace EasyFramework.Systems.Net
                 }
             }
 
-            _dispatcher.CheckTimeouts(Environment.TickCount);
+            Dispatcher.CheckTimeouts(Environment.TickCount);
         }
 
         // 退出（EFC 注销时调用）：关闭所有连接
         void ISingleton.Quit()
         {
-            _dispatcher.RpcTimedOut -= OnRpcTimedOut;
+            Dispatcher.RpcTimedOut -= OnRpcTimedOut;
             CloseAll("Network Manager quit");
         }
 
@@ -186,7 +189,8 @@ namespace EasyFramework.Systems.Net
         {
             if (!_connectionMap.Remove(connection.SessionId)) return;
             _connections.Remove(connection);
-            _dispatcher.UnregisterSessionHandlers(connection.SessionId);
+            _connectionSnapshot = null;
+            Dispatcher.UnregisterSessionHandlers(connection.SessionId);
         }
 
         // RPC 超时
@@ -224,9 +228,10 @@ namespace EasyFramework.Systems.Net
         {
             int sessionId = _nextSessionId++;
 
-            var connection = new NetConnection(sessionId, host, port, _dispatcher, AllocateConv,
+            var connection = new NetConnection(sessionId, host, port, Dispatcher, AllocateConv,
                 settings, socketFactory, token);
             _connections.Add(connection);
+            _connectionSnapshot = null;
             _connectionMap[sessionId] = connection;
 
             HookConnection(connection);
@@ -374,7 +379,7 @@ namespace EasyFramework.Systems.Net
         /// <param name="handler">处理回调<para>Handle callback</para></param>
         public void RegisterHandler(int opcode, Action<NetPacket> handler)
         {
-            _dispatcher.RegisterHandler(opcode, handler);
+            Dispatcher.RegisterHandler(opcode, handler);
         }
 
         /// <summary>
@@ -386,7 +391,7 @@ namespace EasyFramework.Systems.Net
         /// <param name="handler">处理回调<para>Handle callback</para></param>
         public void RegisterHandler(int sessionId, int opcode, Action<NetPacket> handler)
         {
-            _dispatcher.RegisterHandler(sessionId, opcode, handler);
+            Dispatcher.RegisterHandler(sessionId, opcode, handler);
         }
 
         /// <summary>
@@ -396,7 +401,7 @@ namespace EasyFramework.Systems.Net
         /// <param name="handler">处理器对象<para>Handler object</para></param>
         public void RegisterHandler(IMessageHandler handler)
         {
-            _dispatcher.RegisterHandler(handler);
+            Dispatcher.RegisterHandler(handler);
         }
 
         /// <summary>
@@ -407,7 +412,7 @@ namespace EasyFramework.Systems.Net
         /// <param name="handler">处理器对象<para>Handler object</para></param>
         public void RegisterHandler(int sessionId, IMessageHandler handler)
         {
-            _dispatcher.RegisterHandler(sessionId, handler);
+            Dispatcher.RegisterHandler(sessionId, handler);
         }
 
         /// <summary>
@@ -421,7 +426,7 @@ namespace EasyFramework.Systems.Net
             where TMessage : class
             where THandler : class, IMessageHandler<TMessage>, new()
         {
-            _dispatcher.RegisterHandler<TMessage, THandler>(handler);
+            Dispatcher.RegisterHandler<TMessage, THandler>(handler);
         }
 
         /// <summary>
@@ -436,7 +441,7 @@ namespace EasyFramework.Systems.Net
             where TMessage : class
             where THandler : class, IMessageHandler<TMessage>, new()
         {
-            _dispatcher.RegisterHandler<TMessage, THandler>(sessionId, handler);
+            Dispatcher.RegisterHandler<TMessage, THandler>(sessionId, handler);
         }
 
         /// <summary>
@@ -447,7 +452,7 @@ namespace EasyFramework.Systems.Net
         /// <returns>是否注销成功<para>Whether unregistered</para></returns>
         public bool UnregisterHandler(int opcode)
         {
-            return _dispatcher.UnregisterHandler(opcode);
+            return Dispatcher.UnregisterHandler(opcode);
         }
 
         /// <summary>
@@ -459,7 +464,7 @@ namespace EasyFramework.Systems.Net
         /// <returns>是否注销成功<para>Whether unregistered</para></returns>
         public bool UnregisterHandler(int sessionId, int opcode)
         {
-            return _dispatcher.UnregisterHandler(sessionId, opcode);
+            return Dispatcher.UnregisterHandler(sessionId, opcode);
         }
 
         // 分配一个全局唯一的 conv

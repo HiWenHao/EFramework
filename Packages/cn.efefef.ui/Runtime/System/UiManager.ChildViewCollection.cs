@@ -23,10 +23,20 @@ namespace EasyFramework.Ui
         // 按类型分组索引
         public readonly Dictionary<Type, List<IUiView>> ByType = new Dictionary<Type, List<IUiView>>();
 
+        // All 的快照缓存：每帧 Update 遍历用，增删时失效，稳态零分配
+        private IUiView[] _allSnapshot;
+
+        /// <summary>
+        /// 获取 All 的只读快照（增删之间复用同一数组）。
+        /// <para>Gets a cached snapshot of All; reused between add/remove operations.</para>
+        /// </summary>
+        public IUiView[] GetAllSnapshot() => _allSnapshot ??= All.ToArray();
+
         // 添加一个子面板
         public void Add(IUiView child)
         {
             All.Add(child);
+            _allSnapshot = null;
             Type type = child.GetType();
             if (!ByType.TryGetValue(type, out var list))
                 ByType[type] = list = new List<IUiView>();
@@ -37,6 +47,7 @@ namespace EasyFramework.Ui
         public void Remove(IUiView child)
         {
             All.Remove(child);
+            _allSnapshot = null;
             Type type = child.GetType();
             if (!ByType.TryGetValue(type, out var list)) return;
             list.Remove(child);

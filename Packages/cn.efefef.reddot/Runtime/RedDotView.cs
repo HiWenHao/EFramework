@@ -29,6 +29,7 @@ namespace EasyFramework.RedDot
 
         private RedDotNode _node; // 绑定的红点节点
         private readonly List<RedDotRendererBase> _activeRenderers = new(); // 运行时生效的渲染器列表
+        private RedDotRendererBase[] _rendererSnapshot; // 刷新遍历用的快照（增删时失效，稳态复用）
         private IRedDotContext _context; // 可注入的上下文（默认回退门面单例，便于测试）
         private string _pendingKey;      // Start 之前 SetKey 记录的目标 key
         private bool _initialized;       // Initialize 是否已执行（区分"未启动"与"已启动但无节点"）
@@ -107,7 +108,10 @@ namespace EasyFramework.RedDot
                 foreach (var r in renderers)
                 {
                     if (r != null && !_activeRenderers.Contains(r))
+                    {
                         _activeRenderers.Add(r);
+                        _rendererSnapshot = null;
+                    }
                 }
             }
 
@@ -124,7 +128,7 @@ namespace EasyFramework.RedDot
         // 异步刷新所有渲染器（每个渲染器内部根据 node.Number 自行决定显隐）
         private async UniTask RefreshAsync(RedDotNode node)
         {
-            var activeRenderers = new List<RedDotRendererBase>(_activeRenderers);
+            var activeRenderers = _rendererSnapshot ??= _activeRenderers.ToArray();
             foreach (var render in activeRenderers)
             {
                 if (_destroyed) return;
@@ -175,6 +179,7 @@ namespace EasyFramework.RedDot
         {
             if (render == null || _activeRenderers.Contains(render)) return;
             _activeRenderers.Add(render);
+            _rendererSnapshot = null;
 
             // 若此前 SetKey 因无渲染器而跳过绑定，这里补上：
             // 订阅事件并刷新，避免渲染器加入后节点变更永远不触发。
@@ -194,7 +199,8 @@ namespace EasyFramework.RedDot
         public void RemoveRenderer(RedDotRendererBase render)
         {
             if (render == null) return;
-            _activeRenderers.Remove(render);
+            if (_activeRenderers.Remove(render))
+                _rendererSnapshot = null;
         }
     }
 }

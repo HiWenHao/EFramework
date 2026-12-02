@@ -86,6 +86,11 @@ namespace EasyFramework.Ui
         private RectTransform _header; //  首元素引用
         private RectTransform _viewRectTran; //  视口 RectTransform
 
+        // 边界检测用的角坐标缓冲（复用，避免每次 GetWorldCorners 分配数组）
+        private readonly Vector3[] _leftCorners = new Vector3[4];
+        private readonly Vector3[] _rightCorners = new Vector3[4];
+        private readonly Vector3[] _worldCorners = new Vector3[4];
+
         protected override void Awake()
         {
             base.Awake();
@@ -301,8 +306,8 @@ namespace EasyFramework.Ui
             if (left == null || right == null)
                 return 0;
 
-            Vector3[] leftCorners = new Vector3[4];
-            Vector3[] rightCorners = new Vector3[4];
+            Vector3[] leftCorners = _leftCorners;
+            Vector3[] rightCorners = _rightCorners;
             left.GetWorldCorners(leftCorners);
             right.GetWorldCorners(rightCorners);
 
@@ -332,9 +337,8 @@ namespace EasyFramework.Ui
         /// <param name="axis">坐标轴 <para>Axis</para></param>
         private float GetWorldCorner(int corner, AxisType axis)
         {
-            Vector3[] corners = new Vector3[4];
-            _viewRectTran.GetWorldCorners(corners);
-            return axis == AxisType.Horizontal ? corners[corner].x : corners[corner].y;
+            _viewRectTran.GetWorldCorners(_worldCorners);
+            return axis == AxisType.Horizontal ? _worldCorners[corner].x : _worldCorners[corner].y;
         }
 
         /// <summary>
