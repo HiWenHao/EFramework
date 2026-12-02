@@ -69,7 +69,7 @@ namespace ExampleGame
         {
             Bg = null;
             _data = null;
-            Run.onClick.RemoveAllListeners();
+            Run.onClick.RemoveListener(OnClickSelf);
             IptContents = null;
             DisplayID = null;
             DisplayName = null;

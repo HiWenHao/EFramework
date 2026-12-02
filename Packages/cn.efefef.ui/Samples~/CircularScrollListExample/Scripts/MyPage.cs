@@ -29,10 +29,10 @@ namespace EasyFramework.Ui
 
         private void Awake()
         {
-            JumpToIndex.onClick.AddListener(OnBtnJumpToIndex);
-            ScrollClick.onClick.AddListener(OnBtnScrollClick);
-            DataChange.onClick.AddListener(OnBtnDataChange);
-            Refresh.onClick.AddListener(OnBtnRefresh);
+            JumpToIndex?.onClick.AddListener(OnBtnJumpToIndex);
+            ScrollClick?.onClick.AddListener(OnBtnScrollClick);
+            DataChange?.onClick.AddListener(OnBtnDataChange);
+            Refresh?.onClick.AddListener(OnBtnRefresh);
         }
 
         private void Start()
@@ -57,10 +57,10 @@ namespace EasyFramework.Ui
 
         private void OnDestroy()
         {
-            JumpToIndex.onClick.RemoveAllListeners();
-            ScrollClick.onClick.RemoveAllListeners();
-            DataChange.onClick.RemoveAllListeners();
-            Refresh.onClick.RemoveAllListeners();
+            JumpToIndex?.onClick.RemoveListener(OnBtnJumpToIndex);
+            ScrollClick?.onClick.RemoveListener(OnBtnScrollClick);
+            DataChange?.onClick.RemoveListener(OnBtnDataChange);
+            Refresh?.onClick.RemoveListener(OnBtnRefresh);
         }
 
         [ContextMenu("瞬间跳转 - 10")]

@@ -123,10 +123,12 @@ namespace EasyFramework.Packages
         /// <para>Deserialize the package configuration from JSON and refresh the summary.</para>
         /// </summary>
         /// <param name="json">JSON 文本<para>JSON text.</para></param>
-        /// <returns>包配置对象<para>The package configuration.</para></returns>
+        /// <returns>包配置对象；反序列化失败时返回 null<para>The package configuration, or null when deserialization fails.</para></returns>
         public static PackageConfig FromJson(string json)
         {
             var config = JsonUtility.FromJson<PackageConfig>(json);
+            if (config == null)
+                return null;
             config.RefreshSummary();
             return config;
         }

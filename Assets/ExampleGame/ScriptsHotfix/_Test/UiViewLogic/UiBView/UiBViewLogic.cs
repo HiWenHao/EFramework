@@ -41,7 +41,7 @@ namespace EFExample
 
         void IUiView.Quit()
         {
-            Sld_Volum.onValueChanged.RemoveAllListeners();
+            Sld_Volum.onValueChanged.RemoveListener(OnVolumChanged);
             D.Warning("B quit");
         }
 

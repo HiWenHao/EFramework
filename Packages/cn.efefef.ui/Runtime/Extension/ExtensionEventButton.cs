@@ -54,7 +54,11 @@ namespace EasyFramework.Ui
             int tempLength = buttons.Count;
 
             while (--tempLength >= 0)
-                buttons[tempLength].onClick.RemoveAllListeners();
+            {
+                // 列表元素可能被外部置空（按钮销毁/热更对象释放），跳过避免 NRE
+                if (buttons[tempLength] != null)
+                    buttons[tempLength].onClick.RemoveAllListeners();
+            }
 
             buttons.Clear();
             return buttons;

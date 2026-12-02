@@ -147,29 +147,34 @@ namespace EFExample
 
         private void RemoveAllListeners()
         {
-            BtnAppend?.onClick.RemoveAllListeners();
-            BtnPrepend?.onClick.RemoveAllListeners();
-            BtnInsert?.onClick.RemoveAllListeners();
-            BtnInsertRange?.onClick.RemoveAllListeners();
-            BtnRemoveLast?.onClick.RemoveAllListeners();
-            BtnRemoveAt?.onClick.RemoveAllListeners();
-            BtnClear?.onClick.RemoveAllListeners();
-            BtnBatch?.onClick.RemoveAllListeners();
-            BtnRefreshVis?.onClick.RemoveAllListeners();
-            BtnRefreshList?.onClick.RemoveAllListeners();
-            BtnRefreshItem?.onClick.RemoveAllListeners();
-            BtnRefreshRange?.onClick.RemoveAllListeners();
-            BtnRefreshContent?.onClick.RemoveAllListeners();
-            BtnScheduleTwinPass?.onClick.RemoveAllListeners();
-            BtnSetTotalCount?.onClick.RemoveAllListeners();
-            BtnExpand?.onClick.RemoveAllListeners();
-            BtnUpdateSize?.onClick.RemoveAllListeners();
-            BtnAnimateSize?.onClick.RemoveAllListeners();
-            BtnScrollTop?.onClick.RemoveAllListeners();
-            BtnScrollBottom?.onClick.RemoveAllListeners();
-            BtnScrollToIndex?.onClick.RemoveAllListeners();
-            BtnScrollToIndexAnim?.onClick.RemoveAllListeners();
-            BtnSnapshot?.onClick.RemoveAllListeners();
+            BtnAppend?.onClick.RemoveListener(OnClickAppend);
+            BtnPrepend?.onClick.RemoveListener(OnClickPrepend);
+            BtnInsert?.onClick.RemoveListener(OnClickInsert);
+            BtnInsertRange?.onClick.RemoveListener(OnClickInsertRange);
+            BtnRemoveLast?.onClick.RemoveListener(OnClickRemoveLast);
+            BtnRemoveAt?.onClick.RemoveListener(OnClickRemoveAt);
+            BtnClear?.onClick.RemoveListener(OnClickClear);
+            BtnBatch?.onClick.RemoveListener(OnClickBatch);
+            BtnRefreshVis?.onClick.RemoveListener(OnClickRefreshVis);
+            BtnRefreshList?.onClick.RemoveListener(OnClickRefreshList);
+            BtnRefreshItem?.onClick.RemoveListener(OnClickRefreshItem);
+            BtnRefreshRange?.onClick.RemoveListener(OnClickRefreshRange);
+            BtnRefreshContent?.onClick.RemoveListener(OnClickRefreshContent);
+            BtnScheduleTwinPass?.onClick.RemoveListener(OnClickScheduleTwinPass);
+            BtnSetTotalCount?.onClick.RemoveListener(OnClickSetTotalCount);
+            BtnExpand?.onClick.RemoveListener(OnClickExpand);
+            BtnUpdateSize?.onClick.RemoveListener(OnClickUpdateSize);
+            BtnAnimateSize?.onClick.RemoveListener(OnClickAnimateSize);
+            // 方法组委托的实参 ScrollList.ScrollToTop 会先于 RemoveListener 求值，
+            // 必须用守卫保护未赋值的 ScrollList（?. 只保护 BtnScrollTop，不保护实参）
+            if (ScrollList != null)
+            {
+                BtnScrollTop?.onClick.RemoveListener(ScrollList.ScrollToTop);
+                BtnScrollBottom?.onClick.RemoveListener(ScrollList.ScrollToBottom);
+            }
+            BtnScrollToIndex?.onClick.RemoveListener(OnClickScrollToIndex);
+            BtnScrollToIndexAnim?.onClick.RemoveListener(OnClickScrollToIndexAnim);
+            BtnSnapshot?.onClick.RemoveListener(OnClickSnapshot);
         }
 
         // ================================================================

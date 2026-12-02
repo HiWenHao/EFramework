@@ -306,10 +306,8 @@ namespace EasyFramework.Preference
             if (_storage == null)
                 return;
 
-            // 类型守卫：必须与 Get 使用同一套兼容判定。存储里的 JSON 数字经 ProbeType 探测只会得到
-            // long / double（Newtonsoft 把数值反序列化为 object 时的默认行为），若此处用严格相等判断，
-            // 任何「先 Get<float> 再 Set<float>」的链路都会被误判成类型不符而拒绝写入。
-            if (_types.TryGetValue(key, out var existing) && !IsCompatible(existing, typeof(T)))
+            _types.TryGetValue(key, out var existing);
+            if (existing != null && !IsCompatible(existing, typeof(T)))
             {
                 Warning($"[ {key} ] 键已有 {FriendlyName(existing)} 类型数据，与本次 {FriendlyName(typeof(T))} 不符，已退出写入",
                     $"The key [ {key} ] already has {FriendlyName(existing)} typed data, mismatched with {FriendlyName(typeof(T))}, write aborted");
@@ -329,13 +327,26 @@ namespace EasyFramework.Preference
                 return;
             }
 
-            _types[key] = typeof(T);
+            bool hadProperty = _properties.ContainsKey(key); // 本轮前是否已有绑定，避免回滚时误删既有订阅
+            BindableProperty<string> property;
+            try
+            {
+                _types[key] = typeof(T);
+                property = GetProperty(key, raw);
+                _storage.SetString(key, Encrypt(raw));
+                if (AutoFlush) _storage.Flush();
+            }
+            catch (Exception e)
+            {
+                // 仅回滚落盘阶段的状态；恢复原类型登记、移除本轮新建的通知属性
+                if (existing != null) _types[key] = existing;
+                else _types.Remove(key);
+                if (!hadProperty) _properties.Remove(key);
+                Error($"写入 [ {key} ] 失败，已回滚类型登记：{e.Message}",
+                    $"Failed to write [ {key} ]; type registration rolled back: {e.Message}");
+                return;
+            }
 
-            // 先落盘再通知：Value setter 会同步触发 Bind 回调，若回调内重入 Set 同键，
-            // 旧顺序会用外层旧值覆盖内层新值，导致内存与存储不一致（重启读回旧值）
-            var property = GetProperty(key, raw);
-            _storage.SetString(key, Encrypt(raw));
-            if (AutoFlush) _storage.Flush();
             property.Value = raw;
         }
 

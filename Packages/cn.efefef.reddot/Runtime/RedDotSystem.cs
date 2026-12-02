@@ -160,7 +160,7 @@ namespace EasyFramework.RedDot
         /// <param name="spriteLoader">资源加载代理器<para>Resource proxy</para></param>
         public void SetResourceProvider(Func<string, UniTask<Sprite>> spriteLoader)
         {
-            LoadSpriteAsync = spriteLoader;
+            LoadSpriteAsync = spriteLoader ?? DefaultLoadSpriteAsync;
         }
 
         #endregion

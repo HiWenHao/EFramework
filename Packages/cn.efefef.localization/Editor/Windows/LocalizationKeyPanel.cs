@@ -1085,7 +1085,6 @@ namespace EasyFramework.Localization.Edit
                 {
                     _file.meta.languages.Remove(language);
                     _dirty = true;
-                    break;
                 }
 
                 EditorGUILayout.EndHorizontal();

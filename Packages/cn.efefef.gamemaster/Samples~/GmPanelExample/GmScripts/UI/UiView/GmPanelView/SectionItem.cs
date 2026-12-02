@@ -44,7 +44,7 @@ namespace ExampleGame
 
         protected override void OnDestroyed()
         {
-            _selfButton.onClick.RemoveAllListeners();
+            _selfButton.onClick.RemoveListener(OnClickSelf);
             _content = null;
             _selfButton = null;
         }
