@@ -5,9 +5,14 @@
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-06-25 17:30:00
- * ScriptVersion: 0.1.2
+ * ModifyTime:    2026-12-02 18:00:00
+ * ScriptVersion: 0.1.3
  * Changelog:
+ *   0.1.3  终审数据安全回修：
+ *          - Quit 先 WaitForPendingWrites 再同步刷盘；刷盘失败用 Error 汇总并抛 IOException 上报；
+ *          - LoadOrCreate 遇到存在但不可读（损坏/JSON 无效）时明确失败并保留文件，不再重建默认档；
+ *          - 槽位扫描把旧格式/损坏/文件名不匹配的残留文件视为已占用，禁止复用（B-01）；
+ *          - DeleteKeyAsync 文档补充 KeyNotFoundException。
  *   0.1.2  修复退出时 UniTask "Not yet completed" 错误:
  *          - 删除 OnApplicationQuit 里的 UniTask 投递(EFC.OnApplicationQuit 也会触发
  *            ISingleton.Quit,两者重叠会在 PlayerLoop 关闭后产生死锁)。
@@ -22,6 +27,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
@@ -39,14 +45,17 @@ namespace EasyFramework
     [Manager(Order = 99100)]
     public class ArchiveManager : MonoSingleton<ArchiveManager>, ISingleton
     {
-        private IArchiveProvider _provider;           // 存档存储后端
+        private IArchiveProvider _provider; // 存档存储后端
         private readonly Dictionary<int, HashSet<string>> _dirtyKeys = new(); // 脏标记（槽位 → 已变动的 key 集合）
-        private readonly Dictionary<int, Dictionary<string, object>> _dataCache = new(); // 数据缓存（槽位 → key → 对象引用），用于自动保存重放
+
+        private readonly Dictionary<int, Dictionary<string, object>>
+            _dataCache = new(); // 数据缓存（槽位 → key → 对象引用），用于自动保存重放
+
         // 注意：缓存中只保存引用类型 / 可变对象。值类型(struct)在 MarkDirty 时
         // 必须配合 MarkDirtyWithData 重新装箱，否则会读到旧快照。
         private const int MaxCachedEntries = 50; // 缓存上限（防止内存无限增长）
-        private CancellationTokenSource _autoSaveCts;   // 自动保存取消令牌
-        private JsonSerializerSettings _jsonSettings;   // JSON 序列化设置（循环引用处理、字段忽略策略）
+        private CancellationTokenSource _autoSaveCts; // 自动保存取消令牌
+        private JsonSerializerSettings _jsonSettings; // JSON 序列化设置（循环引用处理、字段忽略策略）
 
         /// <summary>
         /// 当前激活的槽位编号（默认 0）
@@ -95,8 +104,28 @@ namespace EasyFramework
             // 解决方案:遍历 _dirtyKeys,直接调 provider.SaveRawSync() 同步写。
             // 同步路径用 FileOptions.WriteThrough + Flush(true),绕过系统缓存。
             StopAutoSave();
-            FlushDirtyKeysSync();
-            DisposeProvider();
+
+            // H-03：等待在飞异步写完成（FileArchiveProvider 的写锁在线程池上释放，不会因主线程阻塞而死锁），
+            // 再做同步刷盘。失败必须显式上报，不能只留一条日志后让内存脏数据随进程消失。
+            int failedCount = 0;
+            try
+            {
+                if (_provider is FileArchiveProvider fileProvider)
+                    fileProvider.WaitForPendingWrites();
+
+                failedCount = FlushDirtyKeysSync();
+            }
+            finally
+            {
+                DisposeProvider();
+            }
+
+            if (failedCount > 0)
+            {
+                throw new IOException(
+                    $"[ArchiveManager] Shutdown sync flush failed for {failedCount} key(s). " +
+                    "The latest in-memory data could not be persisted and will be lost when the process exits.");
+            }
         }
 
         // 释放当前 provider 持有的资源（AES 实例、数据库连接等）。
@@ -116,20 +145,6 @@ namespace EasyFramework
             {
                 _provider = null;
             }
-        }
-
-        // ⚠ 不再在 OnApplicationQuit 里投递 UniTask 刷盘任务。
-        // 原因:EFC.OnApplicationQuit → ISingleton.Quit 才是真正的退出入口,
-        // MonoBehaviour.OnApplicationQuit 投递的 UniTask 会与 ISingleton.Quit 重叠
-        // 死锁。让 ISingleton.Quit 一个入口处理所有退出刷盘逻辑。
-        //
-        // 此处保留为空以避免基类在某些 Unity 版本(2022/2023)的 OnApplicationQuit
-        // 反射调用造成未定义行为(基类 MonoSingleton 没有 OnApplicationQuit,
-        // 但部分 Unity 版本会在 Editor 停止播放时显式调用所有 MonoBehaviour 的
-        // OnApplicationQuit 一次,空方法不抛异常即可)。
-        private void OnApplicationQuit()
-        {
-            // 留空:所有刷盘逻辑由 ISingleton.Quit 处理。
         }
 
         #endregion
@@ -155,7 +170,8 @@ namespace EasyFramework
         {
             if (Settings == null)
             {
-                throw new InvalidOperationException("[ArchiveManager] Settings is null after LoadSettings.");}
+                throw new InvalidOperationException("[ArchiveManager] Settings is null after LoadSettings.");
+            }
 
             if (string.IsNullOrEmpty(Settings.fileStorageRoot))
                 throw new InvalidOperationException("[ArchiveManager] fileStorageRoot cannot be empty.");
@@ -201,7 +217,11 @@ namespace EasyFramework
                         if (takenIds.Contains(id)) continue;
 
                         var residualKeys = await _provider.ListKeysAsync(id);
-                        if (residualKeys is not { Length: > 0 }) return id;
+                        int unavailable = provider.GetUnavailableEntryCount(id);
+                        if (residualKeys is not { Length: > 0 } && unavailable == 0)
+                            return id;
+
+                        // 旧格式/损坏文件虽然不在 ListKeys 中，但仍是残留数据，绝不能当作空槽复用
                         takenIds.Add(id);
                     }
                 }
@@ -212,7 +232,8 @@ namespace EasyFramework
             }
 
             for (int i = 0; i < Settings.maxSlots; i++)
-                if (!takenIds.Contains(i)) return i;
+                if (!takenIds.Contains(i))
+                    return i;
 
             return -1;
         }
@@ -225,6 +246,7 @@ namespace EasyFramework
                 // 不警告：SaveToSlotAsync 会无副作用地调用 MarkClean（用户未标脏）
                 return;
             }
+
             set.Remove(key);
             if (set.Count == 0) _dirtyKeys.Remove(slotId);
         }
@@ -293,6 +315,7 @@ namespace EasyFramework
                         oldestKey = k;
                         break;
                     }
+
                     if (oldestKey == null) continue;
 
                     // 关键修复点：淘汰前检查 dirty
@@ -326,6 +349,7 @@ namespace EasyFramework
                     removed = true;
                     break;
                 }
+
                 // 防御：若所有槽位均为空但 totalCount 仍 > 0（极端情况），跳出避免死循环
                 if (!removed) break;
             }
@@ -402,6 +426,7 @@ namespace EasyFramework
                     {
                         LogError($"[ArchiveManager] Slot {slotId} key '{key}' marked dirty but slot cache is empty. Auto-save SKIPPED and dirty flag PRESERVED to prevent data loss. Use SaveToSlotAsync to provide data, or MarkDirtyWithData to provide current data.");
                     }
+
                     continue;
                 }
 
@@ -446,10 +471,10 @@ namespace EasyFramework
         // ⚠ 性能警告:PBKDF2 派生 10 万次迭代 + AES-256 加密 + 同步文件 I/O
         // 单个 key 大约 100-300ms;10 个 key 可能阻塞主线程 1-3 秒。
         // 但这是退出流程,可接受短时阻塞以保证数据安全。
-        private void FlushDirtyKeysSync()
+        private int FlushDirtyKeysSync()
         {
-            if (_provider == null) return;
-            if (_dirtyKeys.Count == 0) return;
+            if (_provider == null) return 0;
+            if (_dirtyKeys.Count == 0) return 0;
 
             int flushedCount = 0;
             int failedCount = 0;
@@ -457,8 +482,8 @@ namespace EasyFramework
             // 快照:防止枚举过程中被 MarkDirty / MarkClean 修改
             var snapshot = new List<KeyValuePair<int, string>>();
             foreach (var (slotId, keySet) in _dirtyKeys)
-                foreach (var key in keySet)
-                    snapshot.Add(new KeyValuePair<int, string>(slotId, key));
+            foreach (var key in keySet)
+                snapshot.Add(new KeyValuePair<int, string>(slotId, key));
 
             foreach (var pair in snapshot)
             {
@@ -469,6 +494,7 @@ namespace EasyFramework
                     !slotCache.TryGetValue(key, out var cached))
                 {
                     // 缓存缺失:保留 dirty 标记,等下次进程启动时用户补救
+                    failedCount++;
                     LogError($"[ArchiveManager] Sync flush: key '{key}' in slot {slotId} not in cache. Dirty flag preserved.");
                     continue;
                 }
@@ -488,14 +514,23 @@ namespace EasyFramework
                 }
             }
 
-            if (flushedCount > 0 || failedCount > 0)
+            if (failedCount > 0)
             {
-                ArchiveLog.Log($"[ArchiveManager] Shutdown sync flush: {flushedCount} keys saved, {failedCount} failed.", Settings);
+                // 退出刷盘失败必须用 Error 上报（enableLog 关闭时错误仍会输出）
+                ArchiveLog.Error(
+                    $"[ArchiveManager] Shutdown sync flush: {flushedCount} keys saved, {failedCount} FAILED. " +
+                    "Dirty data remains only in memory and cannot be retried after quit.",
+                    Settings);
+            }
+            else if (flushedCount > 0)
+            {
+                ArchiveLog.Log($"[ArchiveManager] Shutdown sync flush: {flushedCount} keys saved.", Settings);
             }
 
             // 注意:不在 finally 里清 _dataCache —— FlushAsync 公开 API 也用它,
             // 仅在 quit 流程中清掉 dirty 标记即可。
             // 实际在 ISingleton.Quit 之后 GameObject 会被 EFC 销毁,字段随对象释放。
+            return failedCount;
         }
 
         #endregion
@@ -562,10 +597,14 @@ namespace EasyFramework
             try
             {
                 var residualKeys = await _provider.ListKeysAsync(slotId, ct);
-                if (residualKeys != null && residualKeys.Length > 0)
+                int unavailable = _provider is FileArchiveProvider fileProvider
+                    ? fileProvider.GetUnavailableEntryCount(slotId)
+                    : 0;
+                if (residualKeys is { Length: > 0 } || unavailable > 0)
                 {
                     throw new InvalidOperationException(
-                        $"Slot {slotId} has residual data ({residualKeys.Length} keys) but no valid meta. " +
+                        $"Slot {slotId} has residual data ({residualKeys?.Length ?? 0} readable keys, " +
+                        $"{unavailable} legacy/unreadable files) but no valid meta. " +
                         "Refusing to reuse it to avoid permanent data loss. Remove or recover it manually.");
                 }
 
@@ -806,6 +845,8 @@ namespace EasyFramework
         /// 从指定槽位读取数据，若不存在则创建默认值并自动保存
         /// <para>Load data from a specific slot; if not found, create a default instance, save and return it</para>
         /// </summary>
+        /// <exception cref="ArchiveCorruptedException">条目存在但不可读（损坏/换盐）；原文件保留，不会重建默认档<para>Thrown when an existing entry is unreadable; the file is preserved.</para></exception>
+        /// <exception cref="JsonException">条目可解密但 JSON 无效；原文件保留，不会重建默认档<para>Thrown when an existing entry has invalid JSON; the file is preserved.</para></exception>
         public async UniTask<T> LoadOrCreateFromSlotAsync<T>(int slotId, string key, CancellationToken ct = default)
             where T : new()
         {
@@ -819,19 +860,28 @@ namespace EasyFramework
             }
             catch (ArchiveCorruptedException ex)
             {
-                // 损坏存档走与"不存在"相同的自愈路径：创建默认值覆盖损坏文件
-                LogWarning($"[ArchiveManager] Corrupted archive for key '{key}' in slot {slotId}: {ex.Message}. Recreating default.");
-                return await CreateDefaultAndSaveAsync<T>(slotId, key, ct);
+                // B-01：条目存在但不可读时绝不静默重建默认档，明确失败并保留原文件。
+                // 只有 KeyNotFoundException（确实不存在）才允许创建默认值。
+                ArchiveLog.Error(
+                    $"[ArchiveManager] Refusing to recreate unreadable archive for key '{key}' in slot {slotId}: " +
+                    $"{ex.Message}. The existing file is preserved; repair or delete it explicitly.",
+                    Settings);
+                throw;
             }
             catch (JsonException ex)
             {
-                LogWarning($"[ArchiveManager] Invalid JSON for key '{key}' in slot {slotId}: {ex.Message}. Recreating default.");
-                return await CreateDefaultAndSaveAsync<T>(slotId, key, ct);
+                // B-01：能解密但内容无法反序列化，同样视为“存在但不可读”，不覆盖原文件。
+                ArchiveLog.Error(
+                    $"[ArchiveManager] Refusing to recreate archive with invalid JSON for key '{key}' in slot {slotId}: " +
+                    $"{ex.Message}. The existing file is preserved; repair or delete it explicitly.",
+                    Settings);
+                throw;
             }
         }
 
-        // LoadOrCreate 的统一自愈路径：创建默认值并覆盖写回
-        private async UniTask<T> CreateDefaultAndSaveAsync<T>(int slotId, string key, CancellationToken ct) where T : new()
+        // 仅在 key 确实不存在时创建默认值并写回；损坏/不可读条目不会走到这里
+        private async UniTask<T> CreateDefaultAndSaveAsync<T>(int slotId, string key, CancellationToken ct)
+            where T : new()
         {
             var data = new T();
             await SaveToSlotAsync(slotId, key, data, ct);
@@ -853,6 +903,10 @@ namespace EasyFramework
         /// 从当前激活槽位删除指定键的数据
         /// <para>Delete a key from the active slot</para>
         /// </summary>
+        /// <exception cref="KeyNotFoundException">
+        /// key 不存在时抛出，不再静默成功。
+        /// <para>Thrown when the key does not exist; deletion no longer succeeds silently.</para>
+        /// </exception>
         public async UniTask DeleteKeyAsync(string key, CancellationToken ct = default)
         {
             // 顺序修正：先落盘删除，成功后才清脏标记与缓存。

@@ -15,6 +15,7 @@
  */
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 
@@ -64,6 +65,10 @@ namespace EasyFramework.Archive
         /// <param name="slotId">槽位编号<para>Slot ID</para></param>
         /// <param name="key">数据键名<para>Data key name</para></param>
         /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
+        /// <exception cref="KeyNotFoundException">
+        /// key 不存在时抛出（行为变更：不再静默成功）。
+        /// <para>Thrown when the key does not exist (behavior change: no longer succeeds silently).</para>
+        /// </exception>
         UniTask DeleteAsync(int slotId, string key, CancellationToken cancellationToken = default);
 
         /// <summary>
