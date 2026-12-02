@@ -217,7 +217,7 @@ namespace EasyFramework
             return -1;
         }
 
-        // 清除指定 key 的脏标记（仅自动保存线程调用，公开给重载使用）
+        // 清除指定 key 的脏标记（显式保存与自动保存成功后均调用）
         private void MarkClean(int slotId, string key)
         {
             if (!_dirtyKeys.TryGetValue(slotId, out var set))
@@ -421,7 +421,7 @@ namespace EasyFramework
                         string json = JsonConvert.SerializeObject(cached, _jsonSettings);
                         byte[] raw = Encoding.UTF8.GetBytes(json);
                         await _provider.SaveRawAsync(slotId, key, raw, ct);
-                        // 仅在自动保存路径调用 MarkClean（成功落盘后才清脏标记）
+                        // 落盘成功后清脏标记
                         MarkClean(slotId, key);
                     }
                     catch (OperationCanceledException)
@@ -687,10 +687,7 @@ namespace EasyFramework
                 LogWarning($"[ArchiveManager] Meta update for '{key}' in slot {slotId} failed: {ex.Message}. Data is safe, meta will be corrected on next save.");
             }
 
-            // 关键修复：不再在 SaveToSlotAsync 末尾调用 MarkClean。
-            // 语义修正：MarkClean 只在自动保存线程把脏数据成功落盘后才调用。
-            // 显式 SaveToSlotAsync 是用户主动行为，与脏标记无关。
-            // 仍然清除可能存在的脏标记：用户既 Save 又 MarkDirty 时，避免自动保存重复写一次
+            // 保存成功后清除脏标记，避免用户既 Save 又 MarkDirty 时自动保存重复写一次
             MarkClean(slotId, key);
 
             CacheData(slotId, key, data);

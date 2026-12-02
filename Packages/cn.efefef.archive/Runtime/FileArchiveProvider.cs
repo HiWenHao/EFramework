@@ -170,8 +170,8 @@ namespace EasyFramework.Archive
         }
 
         /// <summary>
-        /// 读取并校验一条存档数据。主文件损坏时自动沿备份链回退并自愈主文件。
-        /// <para>Loads and verifies an archive entry; falls back through the backup chain and self-heals the main file when it is corrupted.</para>
+        /// 读取并校验存档；主文件损坏时（若已启用备份）沿备份链回退并自愈
+        /// <para>Loads and verifies an entry; falls back through backups on corruption when backups are enabled.</para>
         /// </summary>
         /// <param name="slotId">槽位编号<para>Slot ID</para></param>
         /// <param name="key">数据键名<para>Data key name</para></param>

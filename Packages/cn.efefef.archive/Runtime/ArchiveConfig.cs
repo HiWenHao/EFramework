@@ -31,8 +31,8 @@ namespace EasyFramework.Archive
     public class ArchiveConfig : ScriptableObject
     {
         /// <summary>
-        /// 最大存档槽位数量（SQLite 等后端可无视此限制）
-        /// <para>Maximum number of save slots (backends such as SQLite may ignore this limit)</para>
+        /// 最大存档槽位数量
+        /// <para>Maximum number of save slots</para>
         /// </summary>
 #if UNITY_EDITOR
         [HeaderPro("槽位设置", "Slot Settings")]
@@ -54,8 +54,8 @@ namespace EasyFramework.Archive
         [Tooltip("自动保存时是否只保存变动的数据（脏标记模式）")] public bool autoSaveOnlyDirty = true;
 
         /// <summary>
-        /// AES 密钥派生盐值（建议每款游戏使用不同值）。留空则使用内置默认盐 EF.Archive.DefaultSalt（见 FileArchiveProvider.FallbackSalt）。
-        /// <para>AES key derivation salt (use a unique value per game). If left empty, the built-in default salt EF.Archive.DefaultSalt is used (see FileArchiveProvider.FallbackSalt).</para>
+        /// AES 密钥派生盐值（每款游戏应使用不同值，留空会导致初始化失败）
+        /// <para>AES key derivation salt (unique per game; empty value fails initialization)</para>
         /// </summary>
 #if UNITY_EDITOR
         [HeaderPro("加密设置", "Encryption Settings")]
@@ -64,10 +64,10 @@ namespace EasyFramework.Archive
         public string encryptionSalt = "EF.Archive.DefaultSalt";
 
         /// <summary>
-        /// AES 密钥长度（仅允许 128 / 192 / 256 位，其他值运行时会自动修正为最近合法值）
-        /// <para>AES key size (only 128 / 192 / 256 bits are allowed; other values are automatically corrected to the nearest valid value at runtime)</para>
+        /// AES 密钥长度（128 / 192 / 256 位）
+        /// <para>AES key size (128 / 192 / 256 bits)</para>
         /// </summary>
-        [Tooltip("AES 密钥长度（仅允许 128 / 192 / 256 位，其他值运行时会自动修正为最近合法值）")]
+        [Tooltip("AES 密钥长度（128 / 192 / 256 位）")]
         public AesKeySize aesKeySize = AesKeySize.Bits256;
 
         /// <summary>
