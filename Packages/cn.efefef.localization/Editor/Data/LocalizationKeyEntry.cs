@@ -361,7 +361,7 @@ namespace EasyFramework.Localization.Edit
                 EnsureFallbackLanguage();
 
                 var json = JsonConvert.SerializeObject(this, Settings);
-                AtomicFileTool.WriteAllText(path, json, new UTF8Encoding(false));
+                FileToolkit.WriteAllTextAtomic(path, json, new UTF8Encoding(false), keepTempOnFailure: false);
                 return true;
             }
             catch (Exception e)

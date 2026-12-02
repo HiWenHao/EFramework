@@ -7,7 +7,7 @@
  * ModifyTime:    2024-07-04 08:50:26
  * ScriptVersion: 0.1
  * ===============================================
-*/
+ */
 
 namespace EasyFramework
 {
@@ -19,5 +19,5 @@ namespace EasyFramework
     {
         RightOrUp = -1,
         LeftOrDown = 1,
-	}
+    }
 }

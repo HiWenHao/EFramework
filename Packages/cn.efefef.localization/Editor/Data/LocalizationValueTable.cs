@@ -323,7 +323,7 @@ namespace EasyFramework.Localization.Edit
                     if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                         Directory.CreateDirectory(dir);
 
-                    AtomicFileTool.WriteAllText(table.path, text, new UTF8Encoding(UseUtf8Bom));
+                    FileToolkit.WriteAllTextAtomic(table.path, text, new UTF8Encoding(UseUtf8Bom), keepTempOnFailure: false);
                     D.Warning(LC.Tr(
                         "[ Localization ] value 表编码已自动修复并回写为 UTF-8 BOM（原文件为非 UTF-8，常见于 Excel 另存降级）：{0}",
                         "[ Localization ] value table encoding was auto-repaired and rewritten as UTF-8 BOM " +
@@ -487,7 +487,7 @@ namespace EasyFramework.Localization.Edit
                         .Append(NEWLINE);
                 }
 
-                AtomicFileTool.WriteAllText(path, sb.ToString(), new UTF8Encoding(UseUtf8Bom));
+                FileToolkit.WriteAllTextAtomic(path, sb.ToString(), new UTF8Encoding(UseUtf8Bom), keepTempOnFailure: false);
                 return true;
             }
             catch (Exception e)

@@ -7,7 +7,8 @@
  * ModifyTime:    2024-07-04 08:40:26
  * ScriptVersion: 0.1
  * ===============================================
-*/
+ */
+
 namespace EasyFramework
 {
     /// <summary>

@@ -286,9 +286,9 @@ namespace EasyFramework.Edit
                 File.WriteAllText(tempPath, content, utf8NoBom);
                 File.WriteAllText(tempMetaPath, metaContent, utf8NoBom);
 
-                // 两份内容都准备成功后才替换目标；显式 UTF-8 无 BOM 避免平台默认编码差异
-                ReplaceTempFile(tempPath, path);
-                ReplaceTempFile(tempMetaPath, path + ".meta");
+                // 两份内容都准备成功后才替换目标；统一原子替换（含平台回退）
+                FileToolkit.ReplaceTempFile(tempPath, path);
+                FileToolkit.ReplaceTempFile(tempMetaPath, path + ".meta");
             }
             finally
             {
@@ -297,18 +297,6 @@ namespace EasyFramework.Edit
             }
 
             return metaGuid;
-        }
-
-        /// <summary>
-        /// 用临时文件替换目标文件：目标存在时走原子替换，不存在时直接移动
-        /// <para>Replace a destination with a temp file: atomic replace when it exists, move otherwise.</para>
-        /// </summary>
-        private static void ReplaceTempFile(string tempPath, string destPath)
-        {
-            if (File.Exists(destPath))
-                File.Replace(tempPath, destPath, null);
-            else
-                File.Move(tempPath, destPath);
         }
 
         #endregion

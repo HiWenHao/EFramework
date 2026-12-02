@@ -1321,23 +1321,11 @@ namespace EasyFramework.Edit
         /// <param name="model">语言文件模型<para>Language file model.</para></param>
         private static void WriteLanguageFile(string path, LanguageFileModel model)
         {
-            // 唯一临时文件名：避免并发写同一语言文件时争用固定 .tmp 名
-            string tempPath = path + "." + System.Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                File.WriteAllText(tempPath, JsonConvert.SerializeObject(model, Formatting.Indented), new UTF8Encoding(false));
-                // 目标已存在时走原子替换（.NET Standard 2.0+）；否则直接把临时文件落位
-                if (File.Exists(path))
-                    File.Replace(tempPath, path, null);
-                else
-                    File.Move(tempPath, path);
-            }
-            finally
-            {
-                // 写入/替换失败时清掉临时文件，避免残留 .tmp 文件污染目录
-                if (File.Exists(tempPath))
-                    File.Delete(tempPath);
-            }
+            // 统一原子写：唯一临时名 + WriteThrough 落盘 + 平台安全替换；
+            // 编辑器场景失败时清除临时文件（keepTempOnFailure:false）避免污染目录。
+            FileToolkit.WriteAllTextAtomic(path,
+                JsonConvert.SerializeObject(model, Formatting.Indented),
+                new UTF8Encoding(false), keepTempOnFailure: false);
         }
 
         #endregion

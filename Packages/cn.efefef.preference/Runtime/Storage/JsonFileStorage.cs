@@ -193,11 +193,10 @@ namespace EasyFramework.Preference
                     _loadFailed = false;
                 }
 
-                // 原子写：先写临时文件再替换，避免写入中断/断电把整个偏好文件截断
-                string tempPath = _filePath + ".tmp";
-                File.WriteAllText(tempPath, JsonConvert.SerializeObject(file, Formatting.Indented),
-                    new System.Text.UTF8Encoding(false));
-                AtomicReplace(tempPath, _filePath);
+                // 统一原子写工具：唯一临时名 + WriteThrough 落盘 + 平台安全的替换回退
+                FileToolkit.WriteAllTextAtomic(_filePath,
+                    JsonConvert.SerializeObject(file, Formatting.Indented),
+                    new System.Text.UTF8Encoding(false), keepTempOnFailure: true);
                 _dirty = false;
             }
             catch (Exception e)
@@ -205,28 +204,6 @@ namespace EasyFramework.Preference
                 // 磁盘满/只读/权限不足时保留 _dirty=true 供后续重试，不让异常中断 Quit 流程
                 D.Error($"[JsonFileStorage] 写入 {_filePath} 失败：{e.Message}");
             }
-        }
-
-        // 原子替换：File.Replace 保留文件身份，不支持的平台回退删除+移动
-        private static void AtomicReplace(string sourcePath, string destPath)
-        {
-            if (!File.Exists(destPath))
-            {
-                File.Move(sourcePath, destPath);
-                return;
-            }
-
-            try
-            {
-                File.Replace(sourcePath, destPath, null);
-            }
-            catch (PlatformNotSupportedException)
-            {
-                // 覆盖式 Copy 回退：任一时刻目标文件都存在，避免先删后移失败时丢失偏好文件
-                File.Copy(sourcePath, destPath, true);
-                File.Delete(sourcePath);
-            }
-            // 不吞 IOException：写失败时保留 .tmp 供人工恢复，让异常上抛由 Flush 记录。
         }
 
         #endregion

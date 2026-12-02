@@ -132,9 +132,17 @@ namespace EasyFramework.Archive
                 File.Copy(finalPath, finalPath + BackupExtension, overwrite: true);
             }
 
-            string tempPath = finalPath + ".tmp";
-            await WriteAllBytesAsync(tempPath, fileData, cancellationToken);
-            AtomicReplace(tempPath, finalPath);
+            string tempPath = FileToolkit.CreateTempPath(finalPath);
+            try
+            {
+                await WriteAllBytesAsync(tempPath, fileData, cancellationToken);
+                FileToolkit.ReplaceTempFile(tempPath, finalPath);
+            }
+            catch
+            {
+                FileToolkit.DeleteTempIfExists(tempPath);
+                throw;
+            }
         }
 
         /// <summary>
@@ -157,16 +165,8 @@ namespace EasyFramework.Archive
                 File.Copy(finalPath, finalPath + BackupExtension, overwrite: true);
             }
 
-            string tempPath = finalPath + ".tmp";
-            // 同步写,使用 FileOptions.WriteThrough 提示系统绕过缓存直接落盘
-            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write,
-                       FileShare.None, bufferSize: 4096, options: FileOptions.WriteThrough))
-            {
-                fs.Write(fileData, 0, fileData.Length);
-                fs.Flush(true); // flushToDisk = true
-            }
-
-            AtomicReplace(tempPath, finalPath);
+            // 统一原子写：唯一临时名 + WriteThrough + Flush(true) + 平台安全替换（退出流程同步专用）
+            FileToolkit.WriteAllBytesAtomic(finalPath, fileData, keepTempOnFailure: true);
         }
 
         /// <summary>
@@ -203,15 +203,16 @@ namespace EasyFramework.Archive
 
                 // 自愈：用备份的原始字节原子替换损坏主文件。
                 // 否则下次 SaveRawAsync 会把损坏主文件轮转进 .bak，令损坏扩散。
+                string healTempPath = FileToolkit.CreateTempPath(path);
                 try
                 {
-                    string tempPath = path + ".tmp";
-                    await WriteAllBytesAsync(tempPath, recovery.RawFileData, cancellationToken);
-                    AtomicReplace(tempPath, path);
+                    await WriteAllBytesAsync(healTempPath, recovery.RawFileData, cancellationToken);
+                    FileToolkit.ReplaceTempFile(healTempPath, path);
                 }
                 catch (Exception healEx)
                 {
-                    // 自愈失败不影响本次读取：数据已成功恢复，下次仍会走备份链
+                    // 策略 2A：失败即清理唯一临时文件；自愈失败不影响本次读取（数据已恢复，下次仍走备份链）
+                    FileToolkit.DeleteTempIfExists(healTempPath);
                     ArchiveLog.Warning(
                         $"[ FileArchiveProvider ] 主存档自愈写入失败（不影响本次读取）: {healEx.Message}",
                         _settings);
@@ -396,9 +397,17 @@ namespace EasyFramework.Archive
             string json = JsonUtility.ToJson(meta, prettyPrint: true);
             byte[] data = Encoding.UTF8.GetBytes(json);
 
-            string tempPath = metaPath + ".tmp";
-            await WriteAllBytesAsync(tempPath, data, ct);
-            AtomicReplace(tempPath, metaPath);
+            string tempPath = FileToolkit.CreateTempPath(metaPath);
+            try
+            {
+                await WriteAllBytesAsync(tempPath, data, ct);
+                FileToolkit.ReplaceTempFile(tempPath, metaPath);
+            }
+            catch
+            {
+                FileToolkit.DeleteTempIfExists(tempPath);
+                throw;
+            }
         }
 
         /// <summary>
@@ -415,15 +424,8 @@ namespace EasyFramework.Archive
             string json = JsonUtility.ToJson(meta, prettyPrint: true);
             byte[] data = Encoding.UTF8.GetBytes(json);
 
-            string tempPath = metaPath + ".tmp";
-            using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write,
-                       FileShare.None, bufferSize: 4096, options: FileOptions.WriteThrough))
-            {
-                fs.Write(data, 0, data.Length);
-                fs.Flush(true);
-            }
-
-            AtomicReplace(tempPath, metaPath);
+            // 统一原子写（退出流程同步专用）
+            FileToolkit.WriteAllBytesAtomic(metaPath, data, keepTempOnFailure: true);
         }
 
         /// <summary>
@@ -683,15 +685,16 @@ namespace EasyFramework.Archive
 
         #region Internal: File I/O
 
-        // 异步写入全部字节到指定路径
+        // 异步写入全部字节到指定路径（WriteThrough + Flush(true) 与同步路径/FileToolkit 对齐落盘强度）
         private async UniTask WriteAllBytesAsync(string path, byte[] data, CancellationToken ct)
         {
             await UniTask.RunOnThreadPool(() =>
             {
                 using var fs = new FileStream(path, FileMode.Create, FileAccess.Write,
-                    FileShare.None, bufferSize: 4096, useAsync: true);
+                    FileShare.None, bufferSize: 4096,
+                    options: FileOptions.WriteThrough | FileOptions.Asynchronous);
                 fs.Write(data, 0, data.Length);
-                fs.Flush();
+                fs.Flush(true); // flushToDisk = true
             }, cancellationToken: ct);
         }
 
@@ -826,30 +829,6 @@ namespace EasyFramework.Archive
             string bakPath = basePath + BackupExtension;
             if (File.Exists(bakPath))
                 File.Move(bakPath, $"{basePath}{BackupExtension}.1");
-        }
-
-        // 原子替换文件（NTFS 级原子：File.Replace 保留文件身份不变，失败时回退 Delete+Move）
-        private static void AtomicReplace(string sourcePath, string destPath)
-        {
-            if (!File.Exists(destPath))
-            {
-                File.Move(sourcePath, destPath);
-                return;
-            }
-
-            try
-            {
-                File.Replace(sourcePath, destPath, null);
-            }
-            catch (PlatformNotSupportedException)
-            {
-                // 不支持 File.Replace 的平台：用覆盖式 Copy 回退。
-                // 不能用「先 Delete 再 Move」——Move 失败时原存档已丢失。
-                File.Copy(sourcePath, destPath, true);
-                File.Delete(sourcePath);
-            }
-            // 不吞 IOException：磁盘满/权限不足时保留 sourcePath 供人工恢复，
-            // 让异常上抛由调用方记录，绝不删除可能仍完好的原存档。
         }
 
         #endregion
