@@ -34,6 +34,17 @@ namespace EasyFramework.Managers.Assets
         AssetsSystemType SystemType { get; }
 
         /// <summary>
+        /// 规范化包名：把调用方传入的包名归一为本实现缓存键实际使用的包名。
+        /// 门面引用计数键与底层缓存键必须用同一把尺子，否则会出现"两个门面键指向同一底层条目"
+        /// （提前卸载）或"一个门面键对应多个底层条目"（句柄泄漏）。
+        /// <para>Normalize a caller-supplied package name to the one this implementation actually keys on.
+        /// The facade's ref-count key and the underlying cache key must use the same normalization.</para>
+        /// </summary>
+        /// <param name="packageName">调用方传入的包名（null 表示默认包）<para>Caller-supplied package name (null for default)</para></param>
+        /// <returns>规范化后的包名<para>Normalized package name</para></returns>
+        string NormalizePackageName(string packageName);
+
+        /// <summary>
         /// 初始化管理器
         /// <para>Initialize the asset system</para>
         /// </summary>

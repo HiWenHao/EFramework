@@ -13,7 +13,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
 using YooAsset;
 using Object = UnityEngine.Object;
 
@@ -31,12 +30,20 @@ namespace EasyFramework.Managers.Assets
         public bool OpenDebug { get; set; }
         public AssetsSystemType SystemType => AssetsSystemType.YooAsset;
 
-        /// <summary>资源句柄缓存（复合键 = 包名 + 路径，区分不同包的同名资源）<para>Asset handle cache (composite key = package name + path, distinguishes same-path assets across packages)</para></summary>
+        /// <summary>资源句柄缓存（键 = 规范化包名 + 资源路径）<para>Asset handle cache (key = normalized package name + path)</para></summary>
         private Dictionary<HandleKey, AssetHandle> _assetHandles;
 
-        // 句柄复合键：包名 + 资源路径，null 包名归一为 DefaultPackageKey，与门面 AssetsManager 的引用计数键语义一致
         private readonly struct HandleKey : IEquatable<HandleKey>
         {
+            /*
+             * 引用计数只在门面 AssetsManager 维护：同一 key 的 N 次 Load 在门面计数归零时才向本层发 1 次 Release。
+             * 本层只负责"一个缓存条目一个句柄"，收到 Release 即真正释放，不再重复计数——
+             * 否则门面只发 1 次 Release、本层却按每次 Load +1，计数永不归零导致句柄泄漏。
+             * 句柄键 = 规范化包名 + path，与门面 AssetsManager.MakeKey 用 NormalizePackageName 的结果完全一致。
+             * 包名参与键：支持不同包同名 path 的不同资源；规范化保证 Load(path) 与
+             * LoadFromPackage(默认包名, path) 落到同一条目（原始 Y3 问题）。
+             */
+
             private readonly string _package;
             private readonly string _path;
 
@@ -46,16 +53,11 @@ namespace EasyFramework.Managers.Assets
                 _path = path;
             }
 
-            public bool Equals(HandleKey other)
-            {
-                return string.Equals(_package, other._package, StringComparison.Ordinal)
-                       && string.Equals(_path, other._path, StringComparison.Ordinal);
-            }
+            public bool Equals(HandleKey other) =>
+                string.Equals(_package, other._package, StringComparison.Ordinal)
+                && string.Equals(_path, other._path, StringComparison.Ordinal);
 
-            public override bool Equals(object obj)
-            {
-                return obj is HandleKey other && Equals(other);
-            }
+            public override bool Equals(object obj) => obj is HandleKey other && Equals(other);
 
             public override int GetHashCode()
             {
@@ -66,6 +68,29 @@ namespace EasyFramework.Managers.Assets
                 }
             }
         }
+
+        // 规范化包名：解析为实际 ResourcePackage.PackageName，与底层缓存键完全一致。
+        // 门面引用计数键也调用本方法，两层共用同一解析逻辑。
+        // 与加载走同一路由（GetDefaultPackage / GetPackage），保证 Load(path) 与
+        // LoadFromPackage(默认包名, path) 归一到同一键（Y3 原始问题）。
+        public string NormalizePackageName(string packageName)
+        {
+            var pkg = ResolvePackage(packageName);
+            return pkg != null
+                ? pkg.PackageName
+                : (string.IsNullOrEmpty(packageName) ? DefaultPackageKey : packageName);
+        }
+
+        // 统一的包名解析路由：null/空走默认包，其余走 PatchManager 命名包查询。
+        // 门面规范化、加载、释放三处共用，保证键完全一致。
+        private ResourcePackage ResolvePackage(string packageName)
+        {
+            return string.IsNullOrEmpty(packageName) ? 
+                GetDefaultPackage() :
+                PatchManager.Instance?.GetPackage(packageName);
+        }
+
+        private static string CanonicalPackageName(ResourcePackage pkg) => pkg?.PackageName ?? DefaultPackageKey;
 
         /// <summary>
         /// 初始化管理器 —— PatchManager.Init 已先行初始化 YooAssets，此处仅创建句柄缓存
@@ -99,7 +124,7 @@ namespace EasyFramework.Managers.Assets
         public T Load<T>(string path) where T : Object
         {
             var pkg = GetDefaultPackage();
-            return pkg == null ? null : LoadInternal<T>(pkg, null, path);
+            return pkg == null ? null : LoadInternal<T>(pkg, path);
         }
 
         /// <summary>
@@ -108,12 +133,13 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
         /// <param name="path">资源路径<para>Asset path</para></param>
+        /// <param name="token">取消令牌<para>Cancellation token</para></param>
         /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
         public async UniTask<T> LoadAsync<T>(string path, CancellationToken token = default) where T : Object
         {
             var pkg = GetDefaultPackage();
             if (pkg == null) return null;
-            return await LoadAsyncInternal<T>(pkg, null, path, token);
+            return await LoadAsyncInternal<T>(pkg, path, token);
         }
 
         /// <summary>
@@ -126,14 +152,14 @@ namespace EasyFramework.Managers.Assets
         /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
         public T LoadFromPackage<T>(string packageName, string path) where T : Object
         {
-            var pkg = PatchManager.Instance.GetPackage(packageName);
+            var pkg = ResolvePackage(packageName);
             if (pkg == null)
             {
-                Error($"Package not found: {packageName}");
+                Error($"Package not found: {packageName ?? "default"}");
                 return null;
             }
 
-            return LoadInternal<T>(pkg, packageName, path);
+            return LoadInternal<T>(pkg, path);
         }
 
         /// <summary>
@@ -143,18 +169,15 @@ namespace EasyFramework.Managers.Assets
         /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
         /// <param name="packageName">包名（需已通过 PatchManager.RegisterSubPackages 注册）<para>Package name (must be registered via PatchManager.RegisterSubPackages)</para></param>
         /// <param name="path">资源路径<para>Asset path</para></param>
+        /// <param name="token">取消令牌<para>Cancellation token</para></param>
         /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
         public async UniTask<T> LoadAsyncFromPackage<T>(string packageName, string path,
             CancellationToken token = default) where T : Object
         {
-            var pkg = PatchManager.Instance.GetPackage(packageName);
-            if (pkg == null)
-            {
-                Error($"Package not found: {packageName}");
-                return null;
-            }
-
-            return await LoadAsyncInternal<T>(pkg, packageName, path, token);
+            var pkg = ResolvePackage(packageName);
+            if (pkg != null) return await LoadAsyncInternal<T>(pkg, path, token);
+            Error($"Package not found: {packageName ?? "default"}");
+            return null;
         }
 
         /// <summary>
@@ -166,13 +189,12 @@ namespace EasyFramework.Managers.Assets
         public async UniTask Release(string packageName, string path)
         {
             await UniTask.CompletedTask;
-            var key = new HandleKey(packageName, path);
-            if (_assetHandles.TryGetValue(key, out var handle))
-            {
-                handle.Release();
-                _assetHandles.Remove(key);
-                Log($"Released: {packageName ?? DefaultPackageKey}:{path}");
-            }
+            var key = new HandleKey(NormalizePackageName(packageName), path);
+            if (_assetHandles == null || !_assetHandles.TryGetValue(key, out var handle)) return;
+
+            handle.Release();
+            _assetHandles.Remove(key);
+            Log($"Released: {packageName ?? "default"}:{path}");
         }
 
         /// <summary>
@@ -186,6 +208,7 @@ namespace EasyFramework.Managers.Assets
             {
                 kvp.Value.Release();
             }
+
             _assetHandles.Clear();
             Log("All handles released.");
         }
@@ -242,7 +265,6 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         private ResourcePackage GetDefaultPackage()
         {
-            // 1. 从 PatchManager 已注册包中查找第一个核心包
             var registered = PatchManager.Instance.GetRegisteredConfigs();
             if (registered is { Count: > 0 })
             {
@@ -264,6 +286,7 @@ namespace EasyFramework.Managers.Assets
                 pkg = YooAssets.CreatePackage("DefaultPackage");
                 YooAssets.SetDefaultPackage(pkg);
             }
+
             return pkg;
         }
 
@@ -271,9 +294,10 @@ namespace EasyFramework.Managers.Assets
         /// 从指定 ResourcePackage 同步加载资源（命中缓存则直接返回）
         /// <para>Synchronously load an asset from a specific ResourcePackage (returns cached handle if available)</para>
         /// </summary>
-        private T LoadInternal<T>(ResourcePackage pkg, string packageName, string path) where T : Object
+        private T LoadInternal<T>(ResourcePackage pkg, string path) where T : Object
         {
-            var key = new HandleKey(packageName, path);
+            var canonical = CanonicalPackageName(pkg);
+            var key = new HandleKey(canonical, path);
             if (_assetHandles.TryGetValue(key, out var handle) && handle.IsValid)
                 return handle.AssetObject as T;
 
@@ -285,8 +309,12 @@ namespace EasyFramework.Managers.Assets
                 return null;
             }
 
+            // 旧的失效句柄仍占缓存位：先释放再覆盖，避免泄漏
+            if (_assetHandles.TryGetValue(key, out var invalid))
+                invalid.Release();
+
             _assetHandles[key] = newHandle;
-            Log($"Loaded: {packageName ?? DefaultPackageKey}:{path} [{pkg.PackageName}]");
+            Log($"Loaded: {canonical}:{path} [{pkg.PackageName}]");
             return newHandle.AssetObject as T;
         }
 
@@ -294,10 +322,11 @@ namespace EasyFramework.Managers.Assets
         /// 从指定 ResourcePackage 异步加载资源（命中缓存则直接返回）
         /// <para>Asynchronously load an asset from a specific ResourcePackage (returns cached handle if available)</para>
         /// </summary>
-        private async UniTask<T> LoadAsyncInternal<T>(ResourcePackage pkg, string packageName, string path,
+        private async UniTask<T> LoadAsyncInternal<T>(ResourcePackage pkg, string path,
             CancellationToken token) where T : Object
         {
-            var key = new HandleKey(packageName, path);
+            var canonical = CanonicalPackageName(pkg);
+            var key = new HandleKey(canonical, path);
             if (_assetHandles.TryGetValue(key, out var handle) && handle.IsValid)
                 return handle.AssetObject as T;
 
@@ -314,21 +343,24 @@ namespace EasyFramework.Managers.Assets
 
             if (!newHandle.IsValid || newHandle.AssetObject == null)
             {
-                Error($"Failed to load async: {packageName ?? DefaultPackageKey}:{path} from package: {pkg.PackageName}");
+                Error($"Failed to load async: {canonical}:{path} from package: {pkg.PackageName}");
                 newHandle.Release();
                 return null;
             }
 
-            // 并发同 key：await 期间另一个请求已写入缓存。释放本请求的句柄，复用缓存的那个，
-            // 否则后者覆盖前者时前者的引用计数永远泄漏。
+            // 并发同 key：await 期间另一个请求已写入缓存。释放本请求的句柄，复用缓存的那个。
+            // 引用计数由门面统一维护，本层不做二次计数。
             if (_assetHandles.TryGetValue(key, out var existing) && existing.IsValid)
             {
                 newHandle.Release();
                 return existing.AssetObject as T;
             }
 
+            if (_assetHandles.TryGetValue(key, out var invalid))
+                invalid.Release();
+
             _assetHandles[key] = newHandle;
-            Log($"Loaded async: {packageName ?? DefaultPackageKey}:{path} [{pkg.PackageName}]");
+            Log($"Loaded async: {canonical}:{path} [{pkg.PackageName}]");
             return newHandle.AssetObject as T;
         }
 
@@ -336,6 +368,7 @@ namespace EasyFramework.Managers.Assets
         {
             if (OpenDebug) D.Log($"[ YooAssetsSystem ] {msg}");
         }
+
         private static void Error(string msg) => D.Error($"[ YooAssetsSystem ] {msg}");
 
         #endregion

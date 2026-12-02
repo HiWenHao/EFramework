@@ -60,7 +60,7 @@ Unity 无法序列化接口，所以字段类型是 `MonoBehaviour`，`Awake` �
 | 表现层 | **audio** `EF.Audio` | 2D/3D 音效、BGM、混音器、可替换加载器与播放器 | ⚠️ 仅 1 行 |
 | 表现层 | **reddot** `EF.RedDot` | 树形红点、数值累加、脏标记增量刷新、批量合并、多种渲染器 | ❌ 无演示 |
 | 表现层 | **localization** `EF.Localization` | 多语言文本、key 检索、`LocalizedText` 组件、运行时切语言 | ❌ 无演示 |
-| 数据服务 | **archive** `EF.Archive` | 多槽位存档、AES 加密、SHA256 完整性校验、自动落盘 | ❌ 无演示 |
+| 数据服务 | **archive** `EF.Archive` | 多槽位存档、AES 加密、HMAC-SHA256 完整性校验、自动落盘 | ❌ 无演示 |
 | 数据服务 | **http** `EF.Http` | HTTP 请求门面：可替换发送/缓存/重试/设置，支持 GET/POST/上传/下载 | ❌ 无演示 |
 | 数据服务 | **net** `EF.Net` | 长连接（KCP/UDP）、会话管理、消息分发、请求-响应 Call | ❌ 无演示 |
 | 数据服务 | **preference** `EF.Preference` | 玩家偏好：类型化读写、键级变更通知、可替换存储与加密、生命周期落盘 | ❌ 无演示 |
@@ -213,7 +213,7 @@ int gold = await mgr.LoadOrDefaultFromSlotAsync<int>(slot, "gold", 0);
 mgr.StartAutoSave();  // 生命周期自动落盘
 ```
 
-支持多槽位、AES 加密、SHA256 完整性校验；`SetProvider(new FileArchiveProvider())` 可替换存储后端。
+支持多槽位、AES 加密、HMAC-SHA256 完整性校验；`SetProvider(new FileArchiveProvider())` 可替换存储后端。
 
 ### http `EF.Http` — HTTP 请求
 

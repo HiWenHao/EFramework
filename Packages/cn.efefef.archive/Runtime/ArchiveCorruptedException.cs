@@ -1,6 +1,6 @@
 /*
  * ================================================
- * Describe:      存档损坏异常。当 SHA256 校验不匹配或文件格式错误时抛出。
+ * Describe:      存档损坏异常。当 HMAC-SHA256 校验不匹配或文件格式错误时抛出。
  *                文件系统会自动保留 .bak 备份，可尝试回退恢复。
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
@@ -15,8 +15,8 @@ using System;
 namespace EasyFramework.Archive
 {
     /// <summary>
-    /// 存档损坏异常，当 SHA256 校验失败或文件格式错误时抛出。系统自动保留 .bak 备份供回退。
-    /// <para>Thrown when SHA256 verification fails or file format is invalid. .bak backups are kept for recovery.</para>
+    /// 存档损坏异常，当 HMAC-SHA256 校验失败或文件格式错误时抛出。系统自动保留 .bak 备份供回退。
+    /// <para>Thrown when HMAC-SHA256 verification fails or file format is invalid. .bak backups are kept for recovery.</para>
     /// </summary>
     public class ArchiveCorruptedException : Exception
     {

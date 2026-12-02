@@ -91,6 +91,9 @@ namespace EasyFramework.Launcher
         private ResourcePackage _package;
         private bool _running;
 
+        // 失败时管线仍在异步收尾，避免 _running 提前复位后与在途阶段并发跑起第二条管线
+        private bool _autoRetryRequested;
+
         private int _retryCount;
 
         // 退避等待是否已排上；UniTask 没有 Coroutine 句柄，用标记位防止重复排程
@@ -157,6 +160,7 @@ namespace EasyFramework.Launcher
             }
 
             _fsm.Allow((int)LauncherState.Failed, (int)LauncherState.Retrying);
+            _fsm.Allow((int)LauncherState.Failed, (int)LauncherState.Booting);
             _fsm.Allow((int)LauncherState.Retrying, (int)LauncherState.Idle);
             _fsm.SetInitial((int)LauncherState.Idle);
         }
@@ -284,6 +288,13 @@ namespace EasyFramework.Launcher
             {
                 // 正常结束、失败、异常、取消都必须复位，否则 Retry()/Run() 会永久失效
                 _running = false;
+
+                // 管线已真正收口（所有在途阶段完成/取消），此刻排程自动重试不会与第二阶段并发
+                if (_autoRetryRequested)
+                {
+                    _autoRetryRequested = false;
+                    Retry();
+                }
             }
         }
 
@@ -981,7 +992,6 @@ namespace EasyFramework.Launcher
 
         private void Fail(LauncherErrorCode code, string message)
         {
-            _running = false;
             D.Error($"{LogTag} {L("启动失败", "Boot failed")} [{code}] {message}");
             // 状态必须走 SetState：直接赋属性会让界面收不到 Failed，独立加载屏会停在上一阶段
             SetState(LauncherState.Failed);
@@ -989,8 +999,10 @@ namespace EasyFramework.Launcher
 
             BroadcastError(code, Retry);
 
+            // 自动重试不能在此时直接调 Retry()：其一 _running 仍为 true 会被拦下；
+            // 其二管线尚未收口。先记下请求，待 finally 复位 _running 后再统一排程。
             if (_config != null && _config.AutoRetryOnFailure)
-                Retry();
+                _autoRetryRequested = true;
         }
 
         // 错误码只下发给 ILauncherView，界面抛异常不影响启动流程。

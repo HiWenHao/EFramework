@@ -19,8 +19,8 @@ namespace EasyFramework.Managers.Assets
     /// </summary>
     internal class RemoteServices : IRemoteServices
     {
-        private readonly string _defaultHostServer;     // 默认主机服务器地址
-        private readonly string _fallbackHostServer;    // 备用服务器地址
+        private readonly string _defaultHostServer; // 默认主机服务器地址
+        private readonly string _fallbackHostServer; // 备用服务器地址
 
         /// <summary>
         /// 构造远端资源服务
@@ -30,8 +30,8 @@ namespace EasyFramework.Managers.Assets
         /// <param name="fallbackHostServer">备用服务器<para>Fallback host server URL</para></param>
         public RemoteServices(string defaultHostServer, string fallbackHostServer)
         {
-            _defaultHostServer = defaultHostServer.TrimEnd('/');
-            _fallbackHostServer = fallbackHostServer.TrimEnd('/');
+            _defaultHostServer = (defaultHostServer ?? string.Empty).TrimEnd('/');
+            _fallbackHostServer = (fallbackHostServer ?? string.Empty).TrimEnd('/');
         }
 
         /// <summary>

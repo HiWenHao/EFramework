@@ -739,6 +739,13 @@ namespace EasyFramework
             if (string.IsNullOrEmpty(key))
                 throw new ArgumentException("Key cannot be empty.", nameof(key));
 
+            // 关键修复：该 key 若有未保存修改（dirty），必须返回缓存中的最新对象，
+            // 不能用磁盘上的旧数据覆盖 —— 否则 Load 会让 MarkDirty 后的修改静默丢失。
+            if (IsDirty(slotId, key) &&
+                _dataCache.TryGetValue(slotId, out var dirtySlot) &&
+                dirtySlot.TryGetValue(key, out var cached) && cached is T cachedData)
+                return cachedData;
+
             byte[] raw = await _provider.LoadRawAsync(slotId, key, ct);
             if (raw == null)
                 throw new KeyNotFoundException($"Archive key '{key}' not found in slot {slotId}.");

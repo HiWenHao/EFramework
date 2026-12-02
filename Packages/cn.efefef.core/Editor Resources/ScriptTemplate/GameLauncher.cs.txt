@@ -41,7 +41,14 @@ namespace PleaseModify
         // 检查更新
         private async UniTask CheckUpdate(EPlayMode playMode)
         {
-            if (!await EF.Patch.CheckForUpdatePatches(playMode))
+            bool needUpdate = await EF.Patch.CheckForUpdatePatches(playMode);
+            if (!EF.Patch.IsChecked)
+            {
+                // 检查失败（版本/Manifest 请求失败）——不能当作"无需更新"带残缺资源启动
+                D.Error("资源更新检查失败, 请检查网络后重试。");
+                return;
+            }
+            if (!needUpdate)
             {
                 D.Log("没有需要更新的资源, 直接启动");
                 OnStartDownloadFile().Forget();

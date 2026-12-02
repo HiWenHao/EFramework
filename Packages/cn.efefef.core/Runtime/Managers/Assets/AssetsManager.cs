@@ -281,7 +281,12 @@ namespace EasyFramework.Managers.Assets
                 }
 
                 lock (_refGate)
+                {
+                    // 切换实现时递增代际：旧实现的句柄延迟 Dispose 时，其代际已落后，
+                    // 不会再按"新实现的规范化键"误扣新句柄的计数（否则新句柄的底层资源永不释放）。
+                    _generation++;
                     _refCounts?.Clear();
+                }
                 _assetsManager = newManager;
                 CurrentSystemType = systemType;
                 _isInitialized = true;
@@ -399,16 +404,17 @@ namespace EasyFramework.Managers.Assets
 
         #region 内部方法 Internal Methods
 
-        // 构造引用计数键：键粒度必须与底层 IAssetsSystem 的缓存粒度一致。
-        // DefaultAssetsSystem.LoadFromPackage 忽略 packageName 直接转发到 Load(path)，
-        // 底层只以 path 缓存；若门面仍按 (package,path) 计数，Load("a") 与
-        // LoadFromPackage("pkg","a") 会各记 1 但共享同一缓存条目，释放其一即移除缓存，
-        // 另一句柄持有的资源被提前卸载。故 Default 实现下忽略包名。
+        // 构造引用计数键：包名经底层 NormalizePackageName 规范化后与 path 组成复合键。
+        // 门面是唯一引用计数层，其键必须与底层缓存键用同一把尺子：
+        //   - 底层按 (规范包名, path) 缓存（Default 归一为空串=只按 path；YooAsset 归一为实际包名）
+        //   - 门面用同一个规范化结果计数，保证 Load(path) 与 LoadFromPackage(默认包名, path)
+        //     归一到同一键（修复 Y3 双句柄），同时不同包的同名 path 仍是不同键（支持分包同名资源）。
         private AssetKey MakeKey(string packageName, string path)
         {
-            return CurrentSystemType == AssetsSystemType.Default
-                ? new AssetKey(DefaultPackageKey, path)
-                : new AssetKey(packageName, path);
+            var normalized = _assetsManager != null
+                ? _assetsManager.NormalizePackageName(packageName)
+                : DefaultPackageKey;
+            return new AssetKey(normalized, path);
         }
 
         // 包装加载结果为句柄，成功时登记引用计数

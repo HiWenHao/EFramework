@@ -567,7 +567,8 @@ namespace EasyFramework.Systems.Net
                 seg.Una = _rcvNxt;
 
                 int need = Overhead + seg.Len;
-                if (ptr + need > _mtu)
+                // ptr==0 时无可冲刷内容，跳过调用，避免缩 MTU 后首个超大在途段触发空 UDP 包
+                if (ptr > 0 && ptr + need > _mtu)
                 {
                     _output(buffer, ptr);
                     ptr = 0;
@@ -707,6 +708,17 @@ namespace EasyFramework.Systems.Net
             if (mtu is < 50 or > 1500) throw new ArgumentOutOfRangeException(nameof(mtu));
             _mtu = mtu;
             _mss = _mtu - Overhead;
+
+            // flushBuffer 在 Flush 中按首次的 _mtu 分配一次；这里改变 MTU 必须重建，否则：
+            //   调大 MTU → 边界判断用新 _mtu、写入落在旧尺寸 buffer → BlockCopy 越界；
+            //   调小 MTU → 队列里已有按旧 mss 分片的段，seg.Len 可能 > 新 mss → 同样越界。
+            // 因此 buffer 尺寸取 max(新 MTU, 在途最大段长 + Overhead)，保证已入队段也能写出。
+            int required = _mtu;
+            for (var node = _sndQueue.First; node != null; node = node.Next)
+                required = Math.Max(required, node.Value.Len + Overhead);
+            for (var node = _sndBuf.First; node != null; node = node.Next)
+                required = Math.Max(required, node.Value.Len + Overhead);
+            _flushBuffer = new byte[required];
         }
 
         /// <summary>

@@ -57,7 +57,18 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         public EPlayMode CurrentPlayMode { get; set; } = EPlayMode.EditorSimulateMode;
 
-        private bool _isChecked;            // 是否已完成更新检查
+        /// <summary>
+        /// 最近一次更新检查是否成功完成（失败为 false，可与 检查成功但无需更新 区分）
+        /// <para>Whether the last update check completed successfully (false on failure, distinct from "checked with no update needed")</para>
+        /// </summary>
+        public bool IsChecked { get; private set; }
+
+        /// <summary>
+        /// 最近一次成功检查是否发现需要更新（检查失败时恒为 false）
+        /// <para>Whether the last successful check found an available update (always false when the check failed)</para>
+        /// </summary>
+        public bool IsNeedUpdate => IsChecked && _isNeedUpdate;
+
         private bool _isNeedUpdate;         // 是否需要更新
         private string _packageVersion;     // 远程资源版本号
         private ResourcePackage _package;   // 单包模式下的 ResourcePackage 实例
@@ -68,12 +79,13 @@ namespace EasyFramework.Managers.Assets
 
         void ISingleton.Init()
         {
-            // 幂等：Launcher 可能已经初始化过 YooAssets，重复调用只会刷一条 warning
-            // Idempotent: the launcher may have initialized YooAssets already
             if (!YooAssets.Initialized)
                 YooAssets.Initialize();
 
             _subPackages = new Dictionary<string, SubPackageInfo>();
+            IsChecked = false;
+            _isNeedUpdate = false;
+            _packageVersion = null;
             IsUse = true;
         }
 
@@ -83,6 +95,9 @@ namespace EasyFramework.Managers.Assets
             _package = null;
             _subPackages.Clear();
             _registeredConfigs = null;
+            IsChecked = false;
+            _isNeedUpdate = false;
+            _packageVersion = null;
             YooAssets.Destroy();
         }
 
@@ -596,6 +611,9 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         /// <param name="mode">Refresh scheme.<para>更新模式</para></param>
         /// <param name="packageName">The name of the package to update<para>要更新的包名</para></param>
+        /// <returns>是否需要更新；检查失败也返回 false，需结合 <see cref="IsChecked"/> 区分（false=失败，true 且本值为 false=无需更新）
+        /// <para>Whether an update is needed; failures also return false — combine with <see cref="IsChecked"/> (false = failed, true with this value false = no update needed)</para>
+        /// </returns>
         public async UniTask<bool> CheckForUpdatePatches(EPlayMode mode, string packageName = "DefaultPackage")
         {
             CurrentPlayMode = mode;
@@ -614,11 +632,23 @@ namespace EasyFramework.Managers.Assets
             // 并继续，_packageVersion 未被赋值，后续 StartUpdatePatches 会落盘空/旧版本。
             if (!await GetRemotePackageVersionAsync())
             {
-                _isChecked = false; // 允许下次重试
+                IsChecked = false; // 检查失败：允许下次重试，也让调用方区分"失败"与"无需更新"
                 return false;
             }
-            _isChecked = true;
-            return await UpdatePackageManifestAsync() && _isNeedUpdate;
+
+            // Manifest 更新失败同样是检查失败：不能沿用版本请求成功时的状态，
+            // 否则调用方会把失败当成"已检查且无需更新"静默启动，带着旧 Manifest 进游戏。
+            if (!await UpdatePackageManifestAsync())
+            {
+                IsChecked = false;
+                return false;
+            }
+
+            // 只有版本与 Manifest 都成功才标记检查完成。返回值保持"是否需要更新"语义，
+            // 兼容 GameLauncher 模板 `if (!CheckForUpdatePatches(...)) 直接启动` 的调用方式；
+            // 失败 vs 无需更新通过 IsChecked 区分：false 为失败，true 且返回 false 为无需更新。
+            IsChecked = true;
+            return _isNeedUpdate;
         }
 
         /// <summary>
@@ -638,9 +668,10 @@ namespace EasyFramework.Managers.Assets
             DownloaderOperation.DownloadError onDownloadError = null
         )
         {
-            if (!_isChecked)
+            if (!IsChecked)
             {
-                if (!await CheckForUpdatePatches(CurrentPlayMode)) return true;
+                if (!await CheckForUpdatePatches(CurrentPlayMode) && !IsChecked)
+                    return false;
             }
 
             var downloader = await CreateDownloader();

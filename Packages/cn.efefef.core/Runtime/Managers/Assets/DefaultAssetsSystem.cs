@@ -25,6 +25,10 @@ namespace EasyFramework.Managers.Assets
         public AssetsSystemType SystemType => AssetsSystemType.Default;
         public bool OpenDebug { get; set; }
 
+        // 本实现基于 Resources，LoadFromPackage 忽略包名直接转发到 Load(path)，缓存只按 path。
+        // 故所有包名都归一为空串，与门面引用计数键保持一致。
+        public string NormalizePackageName(string packageName) => string.Empty;
+
         /// <summary>已加载资源缓存（key = 资源路径）<para>Loaded asset cache (key = asset path)</para></summary>
         private Dictionary<string, Object> _assetsDictionary;
 

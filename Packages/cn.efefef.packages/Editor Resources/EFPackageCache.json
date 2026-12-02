@@ -4,7 +4,7 @@
         {
             "name": "cn.efefef.archive",
             "displayName": "EF.Archive",
-            "description": "游戏存档系统：多槽位管理、AES加密、SHA256完整性校验",
+            "description": "游戏存档系统：多槽位管理、AES加密、HMAC-SHA256完整性校验",
             "version": "0.1.0"
         },
         {

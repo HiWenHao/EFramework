@@ -211,14 +211,18 @@ namespace EasyFramework.Systems.Net
         // 收到握手结果包 → 解析并交给状态机
         private void OnHandshakePacket(NetPacket packet)
         {
-            int resultCode = 0;
-            string message = string.Empty;
-            if (packet.PayloadLength > 0)
+            // 空载荷不能当作 resultCode=0（成功）：这是畸形/截断包，误判成功会让连接进入
+            // 未真正握手的可用态（安全风险）。用明确的失败码拒绝。
+            if (packet.Payload == null || packet.PayloadLength < 1)
             {
-                resultCode = packet.Payload[0];
-                if (packet.PayloadLength > 1)
-                    message = Encoding.UTF8.GetString(packet.Payload, 1, packet.PayloadLength - 1);
+                OnHandshakeResult(-1, "Empty handshake result payload.");
+                return;
             }
+
+            int resultCode = packet.Payload[0];
+            string message = string.Empty;
+            if (packet.PayloadLength > 1)
+                message = Encoding.UTF8.GetString(packet.Payload, 1, packet.PayloadLength - 1);
             OnHandshakeResult(resultCode, message);
         }
 

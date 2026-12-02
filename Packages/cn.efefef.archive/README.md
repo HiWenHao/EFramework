@@ -1,6 +1,6 @@
 # EF.Archive
 
-游戏存档系统：多槽位、AES 加密、SHA256 完整性校验、脏标记自动保存与备份。
+游戏存档系统：多槽位、AES 加密、HMAC-SHA256 完整性校验、脏标记自动保存与备份。
 
 **依赖**：`cn.efefef.core` ｜ **程序集**：`EF.Archive` / `EF.Archive.Editor` ｜ **门面**：`EasyFramework.ArchiveManager`（`[Manager]`）
 

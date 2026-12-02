@@ -2,14 +2,16 @@
  * ================================================
  * Describe:      默认存档存储后端 —— 本地加密文件。
  *                每次写入：JSON序列化 → AES-256-CBC加密
- *                → SHA256校验 → 临时文件 → 原子重命名。
+ *                → HMAC-SHA256校验 → 临时文件 → 原子重命名。
  *                防止写入中断导致存档损坏。
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-06-25 17:30:00
- * ScriptVersion: 0.1.2
+ * ModifyTime:    2026-12-02 08:45:00
+ * ScriptVersion: 0.2.0
  * Changelog:
+ *   0.2.0  安全加固：密钥派生移除设备 ID 绑定（换设备不再无法解密），校验和由裸 SHA256
+ *          改为 HMAC-SHA256（密文篡改可被检出）。注意：此版本格式与 0.1.x 不兼容，旧存档需迁移。
  *   0.1.2  新增 SaveRawSync / SaveMetaSync / FlushSync 同步写入路径。
  *          退出时走这些同步方法,完全不依赖 PlayerLoop,避免 UniTask 死锁。
  *   0.1.1  增加 ScanSlotDirectoryIds 公共辅助,用于 FindFreeSlotIdAsync 防御残留目录。
@@ -33,7 +35,7 @@ namespace EasyFramework.Archive
     /// 基于本地文件系统的存档 Provider。每项数据加密存储为 .arc 文件，采用"临时文件 + 原子重命名"防写入中断。
     /// <para>Local filesystem archive provider. Each entry stored as an encrypted .arc file with temp-file + atomic rename.</para>
     /// <para>文件结构：{root}/Slot_{id}/{key}.arc</para>
-    /// <para>File header: [4B MAGIC][16B IV][4B len][N B ciphertext][32B SHA256]</para>
+    /// <para>File header: [4B MAGIC][16B IV][4B len][N B ciphertext][32B HMAC-SHA256]</para>
     /// </summary>
     public class FileArchiveProvider : IArchiveProvider
     {
@@ -46,9 +48,12 @@ namespace EasyFramework.Archive
 
         private readonly string _rootPath;                  // 存档根目录
         private readonly ArchiveConfig _settings;           // 全局配置引用
-        private readonly byte[] _salt;                      // 加密盐值
+        private readonly byte[] _salt;                      // 加密盐值（作为 PBKDF2 密钥材料）
+        // PBKDF2 的固定域分离常量：不绑定设备，换设备/重装后仍能解密自己的存档。
+        private static readonly byte[] KeyDerivationSalt = Encoding.UTF8.GetBytes("EF.Archive.v2.KeyDerivation");
         private volatile byte[] _cachedKey;                 // 缓存的 AES 密钥
-        private readonly object _keyLock = new();           // 保护 _cachedKey 的锁
+        private volatile byte[] _cachedMacKey;              // 缓存的 HMAC-SHA256 密钥（与 AES 密钥同源但独立派生）
+        private readonly object _keyLock = new();           // 保护密钥缓存的锁
         private readonly Aes _cachedAes = Aes.Create();     // 池化 AES 实例（减少 GC）
 
         /// <summary>
@@ -485,7 +490,11 @@ namespace EasyFramework.Archive
 
         #region Internal: Encryption
 
-        // 获取或派生出 AES 密钥（使用 PBKDF2 + 设备 ID + 盐值，缓存复用，线程安全）
+        // 派生 AES 密钥与 HMAC 密钥（PBKDF2 + 盐值，缓存复用，线程安全）
+        // 安全修复：不再绑定 SystemInfo.deviceUniqueIdentifier —— 设备 ID 换机/重装会变，
+        // 导致旧存档永久无法解密。改以配置的加密盐作为密钥材料、固定域常量作 PBKDF2 salt，
+        // 派生结果只取决于配置；一次派生足够字节，前段作 AES 密钥、后段作独立 HMAC 密钥
+        // （加解密与认证使用不同密钥材料，避免密钥复用）。
         private byte[] GetOrCreateKey()
         {
             if (_cachedKey != null)
@@ -496,26 +505,36 @@ namespace EasyFramework.Archive
                 if (_cachedKey != null)
                     return _cachedKey;
 
-                // 防御：SystemInfo.deviceUniqueIdentifier 在某些平台（编辑器/容器）可能为空。
-                // 退回到稳定标识 + 盐值，保证密钥派生至少有非空输入。
-                string deviceId = SystemInfo.deviceUniqueIdentifier;
-                if (string.IsNullOrEmpty(deviceId))
-                {
-                    deviceId = "EF.Archive.EmptyDeviceId";
-                    ArchiveLog.Warning(
-                        "[ FileArchiveProvider ] SystemInfo.deviceUniqueIdentifier is empty. Falling back to a fixed placeholder for key derivation. Archives written on this device may be readable on other devices with the same salt.",
-                        _settings);
-                }
-
+                int aesKeyBytes = (int)_settings.aesKeySize / 8;
+                const int macKeyBytes = 32; // HMAC-SHA256 密钥长度
                 using var derive = new Rfc2898DeriveBytes(
-                    Encoding.UTF8.GetBytes(deviceId),
                     _salt,
+                    KeyDerivationSalt,
                     _settings.pbkdf2Iterations,
                     HashAlgorithmName.SHA256);
 
-                _cachedKey = derive.GetBytes((int)_settings.aesKeySize / 8);
-                return _cachedKey;
+                byte[] all = derive.GetBytes(aesKeyBytes + macKeyBytes);
+                // 先后台填好两个局部数组，再按 _cachedMacKey → _cachedKey 顺序发布。
+                // _cachedKey 是"发布旗标"：无锁快路径只在它非 null 时才返回，此时 MAC 密钥已就绪。
+                // 若先发布 _cachedKey 再填内容，并发线程可能拿到全 0 的 key 或 null 的 MAC key，
+                // 写出永久无法读取的存档。
+                var aesKey = new byte[aesKeyBytes];
+                Buffer.BlockCopy(all, 0, aesKey, 0, aesKeyBytes);
+                var macKey = new byte[macKeyBytes];
+                Buffer.BlockCopy(all, aesKeyBytes, macKey, 0, macKeyBytes);
+                Array.Clear(all, 0, all.Length); // 清零含完整密钥材料的临时数组（兼容 .NET Standard 2.1）
+                _cachedMacKey = macKey;   // 先发布 MAC 密钥
+                _cachedKey = aesKey;      // 最后发布旗标
+                return aesKey;
             }
+        }
+
+        // 获取 HMAC 密钥：与 AES 密钥在同一次 PBKDF2 派生中产生
+        private byte[] GetOrCreateMacKey()
+        {
+            GetOrCreateKey();
+            // GetOrCreateKey 保证 _cachedKey 发布时 _cachedMacKey 已就绪
+            return _cachedMacKey ?? throw new InvalidOperationException("HMAC key not initialized.");
         }
 
         // AES-256-CBC 加密，返回 IV + 密文（复用缓存的 Aes 实例）
@@ -546,7 +565,7 @@ namespace EasyFramework.Archive
 
         #region Internal: Decryption & Verification
 
-        // 解析文件头 → 验证 SHA256 → 解密，失败时抛出 ArchiveCorruptedException
+        // 解析文件头 → 验证 HMAC-SHA256 → 解密，失败时抛出 ArchiveCorruptedException
         private byte[] DecryptAndVerify(byte[] fileData, string filePath)
         {
             if (fileData.Length < 56)
@@ -579,7 +598,7 @@ namespace EasyFramework.Archive
             byte[] actualChecksum = ComputeChecksum(ivPlusCipher);
             if (!ConstantTimeEquals(actualChecksum, expectedChecksum))
                 throw new ArchiveCorruptedException(filePath,
-                    "SHA256 checksum mismatch. File may be corrupted or tampered.");
+                    "HMAC-SHA256 checksum mismatch. File may be corrupted or tampered.");
 
             // 密钥/配置变更后 TransformFinalBlock 会抛原始 CryptographicException；
             // 统一包装为 ArchiveCorruptedException，让调用方能用单一异常类型处理损坏存档。
@@ -615,7 +634,7 @@ namespace EasyFramework.Archive
 
         #region Internal: File Format
 
-        // 封装文件：[MAGIC 4B][IV 16B][cipherLen 4B][密文][SHA256 32B]
+        // 封装文件：[MAGIC 4B][IV 16B][cipherLen 4B][密文][HMAC-SHA256 32B]
         private byte[] PackFile(byte[] encrypted, byte[] checksum)
         {
             byte[] iv = new byte[16];
@@ -639,11 +658,12 @@ namespace EasyFramework.Archive
 
         #region Internal: Checksum
 
-        // SHA256 哈希
+        // HMAC-SHA256 消息认证码：带密钥，攻击者篡改密文后无法在不知密钥的情况下重算有效校验值。
+        // 安全修复：原实现用裸 SHA256，校验和不含任何秘密，篡改者可改密文并重算哈希绕过完整性校验。
         private byte[] ComputeChecksum(byte[] data)
         {
-            using var sha = SHA256.Create();
-            return sha.ComputeHash(data);
+            using var hmac = new HMACSHA256(GetOrCreateMacKey());
+            return hmac.ComputeHash(data);
         }
 
         // 常量时间比较（防时序攻击）
