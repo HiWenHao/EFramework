@@ -146,10 +146,10 @@
     },
     {
       "name": "Ui.AutoDestroy",
-      "desc": "自动销毁",
+      "desc": "缓存倒计时销毁",
       "array": [
-        "Auto Destroy",
-        "自动销毁"
+        "Cache With Destroy Countdown",
+        "缓存倒计时销毁"
       ]
     },
     {
@@ -282,10 +282,10 @@
     },
     {
       "name": "Ui.DestroyCountdown",
-      "desc": "销毁倒计时",
+      "desc": "缓存销毁倒计时",
       "array": [
-        "Destroy Countdown",
-        "销毁倒计时"
+        "Cache Destroy Countdown",
+        "缓存销毁倒计时"
       ]
     },
     {

@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using EasyFramework.Edit;
 using EasyFramework.Edit.Windows;
 using EasyFramework.Edit.Windows.ConfigPanel;
@@ -46,6 +47,14 @@ namespace EasyFramework.Dataable
         private const string TablesFileName = "__tables__.xlsx";
         private const string LubanConfFileName = "luban.conf";
         private const string LubanDllFileName = "Luban.dll";
+
+        // luban.conf 中的 fileName / dataDir 字段：正则容忍冒号两侧空白与用户格式化，
+        // 改写后由调用方确认必需字段确实命中，避免静默生成指向错误路径的临时 conf。
+        private static readonly Regex FileNameFieldRegex =
+            new("\"fileName\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.Compiled);
+
+        private static readonly Regex DataDirFieldRegex =
+            new("\"dataDir\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.Compiled);
 
         private static DatableConfig _config;
 
@@ -197,7 +206,7 @@ namespace EasyFramework.Dataable
         // 绘制电子表格列表
         private void DrawExcelList()
         {
-            if (_config == null) return;
+            if (!_config) return;
             string root = _config.ResolveSourcePath();
             if (string.IsNullOrWhiteSpace(_config.LubanSourcePath))
             {
@@ -257,7 +266,8 @@ namespace EasyFramework.Dataable
                 if (File.Exists(path))
                     EditorUtility.OpenWithDefaultApp(path);
                 else
-                    D.Warning($"[ DatableConfigPanel ] 文件不存在，无法打开：{path}");
+                    D.Warning(LC.Tr("[ DatableConfigPanel ] 文件不存在，无法打开：{0}",
+                        "[ DatableConfigPanel ] File does not exist, cannot open: {0}", path));
             }
 
             EditorGUILayout.EndHorizontal();
@@ -269,7 +279,9 @@ namespace EasyFramework.Dataable
             string root = _config?.ResolveSourcePath();
             if (string.IsNullOrEmpty(root) || !File.Exists(absolutePath))
             {
-                D.Warning($"[ DatableConfigPanel ] 无法生成：文件不存在或未配置源路径：{absolutePath}");
+                D.Warning(LC.Tr("[ DatableConfigPanel ] 无法生成：文件不存在或未配置源路径：{0}",
+                    "[ DatableConfigPanel ] Cannot generate: file does not exist or source path is not set: {0}",
+                    absolutePath));
                 return;
             }
 
@@ -278,12 +290,22 @@ namespace EasyFramework.Dataable
             var tableNames = EasyFramework.Edit.XlsxRowAppender.GetTableNamesByInput(relative);
             if (tableNames.Count == 0)
             {
-                D.Warning($"[ DatableConfigPanel ] 未在 __tables__.xlsx 中找到「{relative}」对应的表定义，无法单表生成。请检查 E列 input 配置。");
+                D.Warning(LC.Tr("[ DatableConfigPanel ] 未在 __tables__.xlsx 中找到「{0}」对应的表定义，无法单表生成。请检查 E列 input 配置。",
+                    "[ DatableConfigPanel ] No table definition for \"{0}\" found in __tables__.xlsx; single-table generation aborted. Check the input column E.",
+                    relative));
                 return;
             }
 
-            D.Log($"[ DatableConfigPanel ] 单表生成：{relative} → {string.Join(", ", tableNames)}");
-            GenerateTables(tableNames);
+            //D.Log(LC.Tr("[ DatableConfigPanel ] 单表生成：{0} → {1}",
+            //    "[ DatableConfigPanel ] Generating single table: {0} → {1}",
+            //    relative, string.Join(", ", tableNames)));
+            if (GenerateTables(tableNames))
+                D.Log(LC.Tr("[ DatableConfigPanel ] 单表生成完成：{0}",
+                    "[ DatableConfigPanel ] Single-table generation completed: {0}", relative));
+            else
+                D.Error(LC.Tr("[ DatableConfigPanel ] 单表生成失败：{0}，详情见上方错误信息。",
+                    "[ DatableConfigPanel ] Single-table generation failed: {0}. See errors above for details.",
+                    relative));
         }
 
         // 初始化配置
@@ -393,7 +415,8 @@ namespace EasyFramework.Dataable
             string src = Path.Combine(ToolSourceDir, "DataTables");
             if (!Directory.Exists(src))
             {
-                D.Warning($"[ DatableConfigPanel ] 包内默认配置缺失：{src}");
+                D.Warning(LC.Tr("[ DatableConfigPanel ] 包内默认配置缺失：{0}",
+                    "[ DatableConfigPanel ] Package default configuration missing: {0}", src));
                 return;
             }
 
@@ -592,7 +615,8 @@ namespace EasyFramework.Dataable
             string sourcePath = _config.ResolveSourcePath();
             if (!Directory.Exists(sourcePath))
             {
-                D.Warning($"[ DatableConfigPanel ] Excel 源路径无效或未设置：{sourcePath}");
+                D.Warning(LC.Tr("[ DatableConfigPanel ] Excel 源路径无效或未设置：{0}",
+                    "[ DatableConfigPanel ] Excel source path is invalid or not set: {0}", sourcePath));
                 return false;
             }
 
@@ -600,7 +624,9 @@ namespace EasyFramework.Dataable
             string userConf = Path.Combine(ExcelFolderPath, LubanConfFileName);
             if (!File.Exists(userConf))
             {
-                D.Warning($"[ DatableConfigPanel ] 未找到用户配置副本：{userConf}，请重新打开面板以自动创建默认配置。");
+                D.Warning(LC.Tr("[ DatableConfigPanel ] 未找到用户配置副本：{0}，请重新打开面板以自动创建默认配置。",
+                    "[ DatableConfigPanel ] User config copy not found: {0}. Reopen the panel to auto-create the default config.",
+                    userConf));
                 return false;
             }
 
@@ -612,8 +638,31 @@ namespace EasyFramework.Dataable
 
             // 单表生成：Luban 会清空 outputDataDir，且 schema 阶段会读 __tables__ 全部定义。
             // 方案：精简表定义写到临时目录 + 生成指向它的临时 conf（绝对路径），原 __tables__.xlsx 全程不碰。
-            string tempRoot =
-                isFull ? null : Path.Combine(Path.GetTempPath(), "EF_Datable_" + Guid.NewGuid().ToString("N"));
+            // 临时目录必须先创建：后续精简表定义与临时 conf 都直接写入该目录，
+            // 目录不存在会让 WriteWorkbook 抛 DirectoryNotFoundException 并被吞成 false。
+            string tempRoot = null;
+            if (!isFull)
+            {
+                tempRoot = Path.Combine(Path.GetTempPath(), "EF_Datable_" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    Directory.CreateDirectory(tempRoot);
+                    Directory.CreateDirectory(Path.Combine(tempRoot, "data"));
+                    Directory.CreateDirectory(Path.Combine(tempRoot, "code"));
+                }
+                catch (Exception e)
+                {
+                    D.Error(LC.Tr(
+                        "[ DatableConfigPanel ] 无法创建单表生成临时目录：{0}\n{1}",
+                        "[ DatableConfigPanel ] Failed to create the temporary directory for single-table generation: {0}\n{1}",
+                        tempRoot, e.Message));
+                    // 根目录可能已建立、子目录才失败：此处尚未进入后续 try/finally，需主动清理
+                    TryDeleteDirectory(tempRoot,
+                        LC.Tr("单表生成临时目录", "Temporary directory for single-table generation"));
+                    return false;
+                }
+            }
+
             string outDataDir = isFull ? dataDir : Path.Combine(tempRoot, "data");
             string outCodeDir = isFull ? codeDir : Path.Combine(tempRoot, "code");
             string confForRun = userConf;
@@ -637,7 +686,9 @@ namespace EasyFramework.Dataable
                 {
                     if (!File.Exists(tablesPath))
                     {
-                        D.Warning($"[ DatableConfigPanel ] 未找到表定义文件：{tablesPath}");
+                        D.Error(LC.Tr("[ DatableConfigPanel ] 未找到表定义文件，无法单表生成：{0}",
+                            "[ DatableConfigPanel ] Table definition file not found, cannot generate single table: {0}",
+                            tablesPath));
                         return false;
                     }
 
@@ -650,73 +701,276 @@ namespace EasyFramework.Dataable
 
                     // 精简表定义 → 临时文件（原文件不动）
                     string tempTables = Path.Combine(tempRoot, TablesFileName);
-                    if (!EasyFramework.Edit.XlsxRowAppender.CreateFilteredTablesWorkbook(tableFullNames, tempTables))
+                    if (!XlsxRowAppender.CreateFilteredTablesWorkbook(tableFullNames, tempTables))
                     {
-                        D.Warning("[ DatableConfigPanel ] 精简表定义失败，本次不生成。");
+                        D.Error(LC.Tr("[ DatableConfigPanel ] 精简表定义失败，本次不生成。临时表定义：{0}",
+                            "[ DatableConfigPanel ] Failed to create the filtered table definition; nothing generated. Temp definition: {0}",
+                            tempTables));
                         return false;
                     }
 
                     // 临时 conf：所有路径转绝对路径，table 指向精简表
                     confForRun = Path.Combine(tempRoot, LubanConfFileName);
-                    CreateTempConfig(userConf, sourcePath, tempTables, confForRun);
+                    if (!CreateTempConfig(userConf, sourcePath, tempTables, confForRun))
+                    {
+                        D.Error(LC.Tr("[ DatableConfigPanel ] 临时 Luban 配置创建/改写失败，本次不生成：{0}",
+                            "[ DatableConfigPanel ] Failed to create/rewrite the temporary Luban config; nothing generated: {0}",
+                            confForRun));
+                        return false;
+                    }
+
                     int confIndex = args.IndexOf("--conf");
                     if (confIndex >= 0 && confIndex + 1 < args.Count)
                         args[confIndex + 1] = confForRun;
                 }
                 else
                 {
-                    // 全量生成：直接输出到正式目录，先清空
+                    // 全量生成：直接使用用户原始 luban.conf，不创建临时 conf、不改写任何 dataDir。
+                    // 输出目录清理保持既有行为，避免扩大本次修复范围。
                     ClearOutputDirectory(dataDir);
                 }
 
                 var result = ProcessToolkit.RunCaptured("dotnet", toolDir, args.ToArray());
                 if (result.ExitCode != 0)
                 {
-                    D.Error(
-                        $"[ DatableConfigPanel ] Luban 执行失败，退出码 {result.ExitCode}。\n{result.Error}\n{result.Output}");
+                    D.Error(LC.Tr("[ DatableConfigPanel ] Luban 执行失败，退出码 {0}。\n{1}\n{2}",
+                        "[ DatableConfigPanel ] Luban execution failed with exit code {0}.\n{1}\n{2}",
+                        result.ExitCode, result.Error, result.Output));
                     return false;
                 }
 
                 // 单表生成成功：只把临时数据目录的产物合并回正式目录（覆盖同名，不删除其它表）
                 // 代码目录【不合并】：-o 生成的代码只含单表（DatableMgr 也只注册单表），
                 // 合并回去会破坏全量生成的代码注册表。单表改的是数据内容，表结构没变，代码保持全量时的版本即可。
+                if (!isFull && !MergeOutput(outDataDir, dataDir))
+                {
+                    D.Error(LC.Tr("[ DatableConfigPanel ] 单表数据合并失败：{0} → {1}",
+                        "[ DatableConfigPanel ] Failed to merge single-table data: {0} → {1}",
+                        outDataDir, dataDir));
+                    return false;
+                }
+
+                // 先清理临时目录再刷新资产：EditorCommands.Refresh 可能触发域重载，
+                // 若等到 finally 再删，清理代码可能被跳过而在 %TEMP% 留下残留。
                 if (!isFull)
-                    MergeOutput(outDataDir, dataDir);
+                {
+                    TryDeleteDirectory(tempRoot,
+                        LC.Tr("单表生成临时目录", "Temporary directory for single-table generation"));
+                    tempRoot = null;
+                }
 
                 EditorCommands.SaveAssets();
                 EditorCommands.Refresh();
                 return true;
             }
+            catch (Exception e)
+            {
+                D.Error(LC.Tr("[ DatableConfigPanel ] 生成过程异常：{0}",
+                    "[ DatableConfigPanel ] Generation failed: {0}", e));
+                return false;
+            }
             finally
             {
-                // 清理临时输出目录（含精简表定义与临时 conf）；原始 __tables__.xlsx 全程未被修改
-                if (!string.IsNullOrEmpty(tempRoot) && Directory.Exists(tempRoot))
-                    Directory.Delete(tempRoot, true);
+                // 清理临时输出目录（含精简表定义与临时 conf）；原始 __tables__.xlsx 全程未被修改。
+                // 统一走 TryDeleteDirectory：清理失败只告警，不影响已完成的生成结果。
+                TryDeleteDirectory(tempRoot,
+                    LC.Tr("单表生成临时目录", "Temporary directory for single-table generation"));
             }
         }
 
-        // 把源目录的文件合并到目标目录：覆盖同名、保留目标中已有的其它文件；跳过 .meta
-        private static void MergeOutput(string sourceDir, string targetDir)
+        // 把源目录的文件合并到目标目录：覆盖同名、保留目标中已有的其它文件；跳过 .meta。
+        // 事务式合并：先把将被覆盖的目标文件备份到独立临时目录，再逐个复制；
+        // 任一步失败都会删除本次新增文件、还原已覆盖文件，避免目标目录出现“半新半旧”。
+        private static bool MergeOutput(string sourceDir, string targetDir)
         {
-            if (!Directory.Exists(sourceDir)) return;
-            Directory.CreateDirectory(targetDir);
-            foreach (var file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+            if (!Directory.Exists(sourceDir))
             {
-                if (file.EndsWith(".meta")) continue;
-                string relative = Path.GetRelativePath(sourceDir, file);
-                string dest = Path.Combine(targetDir, relative);
-                var destDir = Path.GetDirectoryName(dest);
-                if (!string.IsNullOrEmpty(destDir) && !Directory.Exists(destDir))
-                    Directory.CreateDirectory(destDir);
-                File.Copy(file, dest, true);
+                D.Error(LC.Tr("[ DatableConfigPanel ] 单表产物目录不存在，无法合并：{0}",
+                    "[ DatableConfigPanel ] Single-table output directory does not exist, cannot merge: {0}",
+                    sourceDir));
+                return false;
+            }
+
+            string backupRoot = Path.Combine(Path.GetTempPath(),
+                "EF_Datable_Merge_" + Guid.NewGuid().ToString("N"));
+            var files = new List<string>();
+            var overwrittenDests = new List<string>();
+            var overwrittenBackups = new List<string>();
+            var addedDests = new List<string>();
+            var createdDirs = new List<string>();
+
+            try
+            {
+                foreach (var file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+                {
+                    if (file.EndsWith(".meta")) continue;
+                    files.Add(file);
+                }
+
+                // 1) 先把目标中将被覆盖的文件备份到临时目录；此阶段不改动目标目录。
+                Directory.CreateDirectory(backupRoot);
+                foreach (var file in files)
+                {
+                    string relative = Path.GetRelativePath(sourceDir, file);
+                    string dest = Path.Combine(targetDir, relative);
+                    if (!File.Exists(dest)) continue;
+
+                    string backup = Path.Combine(backupRoot, relative);
+                    string backupDir = Path.GetDirectoryName(backup);
+                    if (!string.IsNullOrEmpty(backupDir))
+                        Directory.CreateDirectory(backupDir);
+
+                    File.Copy(dest, backup, true);
+                    overwrittenDests.Add(dest);
+                    overwrittenBackups.Add(backup);
+                }
+
+                // 2) 备份完成后才复制新产物；失败由 catch 统一回滚。
+                foreach (var file in files)
+                {
+                    string relative = Path.GetRelativePath(sourceDir, file);
+                    string dest = Path.Combine(targetDir, relative);
+                    var destDir = Path.GetDirectoryName(dest);
+                    if (!string.IsNullOrEmpty(destDir))
+                        EnsureDirectoryTracked(destDir, createdDirs);
+
+                    if (!File.Exists(dest))
+                        addedDests.Add(dest);
+
+                    File.Copy(file, dest, true);
+                }
+
+                return true;
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Tr("[ DatableConfigPanel ] 合并单表产物失败，已回滚目标目录：{0}",
+                    "[ DatableConfigPanel ] Failed to merge single-table output; the target directory was rolled back: {0}",
+                    e.Message));
+                RollbackMerge(addedDests, overwrittenDests, overwrittenBackups, createdDirs);
+                return false;
+            }
+            finally
+            {
+                TryDeleteDirectory(backupRoot,
+                    LC.Tr("合并备份临时目录", "Temporary directory for merge backup"));
+            }
+        }
+
+        // 创建目标目录并记录本次新建的层级，供失败回滚时按深度逆序删除。
+        private static void EnsureDirectoryTracked(string dir, List<string> createdDirs)
+        {
+            if (string.IsNullOrEmpty(dir) || Directory.Exists(dir)) return;
+
+            var missing = new List<string>();
+            string current = dir;
+            while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
+            {
+                missing.Add(current);
+                current = Path.GetDirectoryName(current);
+            }
+
+            // missing 为“叶子 → 根”，实际创建与记录按“根 → 叶子”
+            for (int i = missing.Count - 1; i >= 0; i--)
+            {
+                Directory.CreateDirectory(missing[i]);
+                createdDirs.Add(missing[i]);
+            }
+        }
+
+        // 合并失败回滚：删除本次新增文件、还原被覆盖文件、清理本次新建的空目录。
+        private static void RollbackMerge(List<string> addedDests, List<string> overwrittenDests,
+            List<string> overwrittenBackups, List<string> createdDirs)
+        {
+            foreach (var dest in addedDests)
+            {
+                try
+                {
+                    if (File.Exists(dest)) File.Delete(dest);
+                }
+                catch (Exception e)
+                {
+                    D.Warning(LC.Tr("[ DatableConfigPanel ] 回滚时删除新增文件失败：{0}\n{1}",
+                        "[ DatableConfigPanel ] Failed to delete an added file during rollback: {0}\n{1}",
+                        dest, e.Message));
+                }
+            }
+
+            for (int i = 0; i < overwrittenDests.Count; i++)
+            {
+                try
+                {
+                    if (File.Exists(overwrittenBackups[i]))
+                        File.Copy(overwrittenBackups[i], overwrittenDests[i], true);
+                }
+                catch (Exception e)
+                {
+                    D.Warning(LC.Tr("[ DatableConfigPanel ] 回滚时还原文件失败：{0}\n{1}",
+                        "[ DatableConfigPanel ] Failed to restore a file during rollback: {0}\n{1}",
+                        overwrittenDests[i], e.Message));
+                }
+            }
+
+            // 深路径先删，避免父目录因非空而删除失败
+            createdDirs.Sort((a, b) => b.Length.CompareTo(a.Length));
+            foreach (var dir in createdDirs)
+            {
+                try
+                {
+                    if (Directory.Exists(dir) && Directory.GetFileSystemEntries(dir).Length == 0)
+                        Directory.Delete(dir);
+                }
+                catch (Exception e)
+                {
+                    D.Warning(LC.Tr("[ DatableConfigPanel ] 回滚时清理空目录失败：{0}\n{1}",
+                        "[ DatableConfigPanel ] Failed to clean up an empty directory during rollback: {0}\n{1}",
+                        dir, e.Message));
+                }
+            }
+        }
+
+        // 尽力删除临时目录；失败只告警，不影响主流程结果。
+        private static void TryDeleteDirectory(string dir, string description)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            try
+            {
+                Directory.Delete(dir, true);
+            }
+            catch (Exception e)
+            {
+                D.Warning(LC.Tr("[ DatableConfigPanel ] {0}清理失败，可手动删除：{1}\n{2}",
+                    "[ DatableConfigPanel ] Failed to clean up {0}; you may delete it manually: {1}\n{2}",
+                    description, dir, e.Message));
             }
         }
 
         // 生成临时 luban.conf：基于用户配置，把所有 schema/data 路径改成绝对路径，table 指向精简表定义。
         // 这样临时 conf 放任意目录都能正确定位，且原配置文件不动。
-        private static void CreateTempConfig(string sourceConf, string sourceRoot, string tempTables, string targetConf)
+        // 返回 false 表示读取/改写/写入失败（已记录可读错误），调用方必须终止本次生成。
+        private static bool CreateTempConfig(string sourceConf, string sourceRoot, string tempTables, string targetConf)
         {
-            string text = File.ReadAllText(sourceConf);
+            // 安全边界：该改写只用于单表生成的临时 conf，绝不覆盖用户原始 luban.conf。
+            if (IsSamePath(sourceConf, targetConf))
+            {
+                D.Error(LC.Tr("[ DatableConfigPanel ] 临时 conf 目标与原始配置相同，拒绝改写：{0}",
+                    "[ DatableConfigPanel ] Temporary conf target is the same as the original config; rewrite refused: {0}",
+                    targetConf));
+                return false;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(sourceConf);
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Tr("[ DatableConfigPanel ] 读取 Luban 配置失败：{0}\n{1}",
+                    "[ DatableConfigPanel ] Failed to read the Luban config: {0}\n{1}",
+                    sourceConf, e.Message));
+                return false;
+            }
 
             // 原实现用字面量 "Datas/__tables__.xlsx" 等做精确替换，只在默认源路径下成立；
             // 用户自定义 LubanSourcePath 时 conf 里的 fileName 前缀不同，替换静默失效，
@@ -731,45 +985,87 @@ namespace EasyFramework.Dataable
             // 不依赖数据源路径的层级关系（自定义 LubanSourcePath 到工程外时仍正确）。
             string datableRoot = Path.GetDirectoryName(sourceConf) ?? dataRoot;
 
-            text = ReplaceJsonFileName(text, "Defines", Path.Combine(datableRoot, "Defines"));
-            text = ReplaceJsonFileName(text, "__tables__.xlsx", tempTables);
-            text = ReplaceJsonFileName(text, "__beans__.xlsx", Path.Combine(dataRoot, "__beans__.xlsx"));
-            text = ReplaceJsonFileName(text, "__enums__.xlsx", Path.Combine(dataRoot, "__enums__.xlsx"));
-            text = text.Replace("\"dataDir\": \"Datas\"",
-                $"\"dataDir\": \"{dataRoot.Replace('\\', '/')}\"");
+            // 可选定义文件：conf 里存在才需要改写，不存在不影响单表生成
+            ReplaceJsonFileName(ref text, "Defines", Path.Combine(datableRoot, "Defines"));
+            ReplaceJsonFileName(ref text, "__beans__.xlsx", Path.Combine(dataRoot, "__beans__.xlsx"));
+            ReplaceJsonFileName(ref text, "__enums__.xlsx", Path.Combine(dataRoot, "__enums__.xlsx"));
 
-            File.WriteAllText(targetConf, text);
+            // 必需改写：表定义必须指向精简副本；dataDir 必须指向真实数据根，
+            // 否则临时 conf 所在目录（%TEMP%）会被当成基准，Luban 读不到数据。
+            if (!ReplaceJsonFileName(ref text, "__tables__.xlsx", tempTables))
+            {
+                D.Error(LC.Tr(
+                    "[ DatableConfigPanel ] 临时 conf 改写失败：配置中未找到 __tables__.xlsx 的 fileName 项。\n配置：{0}",
+                    "[ DatableConfigPanel ] Failed to rewrite the temporary conf: no __tables__.xlsx fileName entry found.\nConfig: {0}",
+                    sourceConf));
+                return false;
+            }
+
+            // dataDir 只改临时 conf 中的顶层字段，且要求有且仅有一个：
+            // 多 dataDir 配置（多数据源/自定义 schema）不在单表生成支持范围内，直接报错，
+            // 避免把所有 dataDir 都重写成同一个值而改坏配置。
+            var dataDirMatches = DataDirFieldRegex.Matches(text);
+            if (dataDirMatches.Count != 1)
+            {
+                D.Error(LC.Tr(
+                    "[ DatableConfigPanel ] 临时 conf 改写失败：配置中应有且仅有一个 dataDir，实际 {0} 个。为避免改坏多数据源配置，本次不生成。\n配置：{1}",
+                    "[ DatableConfigPanel ] Failed to rewrite the temporary conf: exactly one dataDir is expected, but {0} were found. Aborting to avoid corrupting multi-source configs.\nConfig: {1}",
+                    dataDirMatches.Count, sourceConf));
+                return false;
+            }
+
+            var dataDirMatch = dataDirMatches[0];
+            string dataDirValue = "\"dataDir\": \"" + dataRoot.Replace('\\', '/') + "\"";
+            text = text.Substring(0, dataDirMatch.Index) + dataDirValue +
+                   text.Substring(dataDirMatch.Index + dataDirMatch.Length);
+
+            try
+            {
+                File.WriteAllText(targetConf, text);
+                return true;
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Tr("[ DatableConfigPanel ] 写入临时 Luban 配置失败：{0}\n{1}",
+                    "[ DatableConfigPanel ] Failed to write the temporary Luban config: {0}\n{1}",
+                    targetConf, e.Message));
+                return false;
+            }
         }
 
         // 把 JSON 中 fileName 字段里以 fileNameSuffix 结尾的路径整体替换为 newValue。
-        // 仅匹配 "fileName":"..." 形式（CreateConfig 的固定输出格式），不改动其它字段。
-        private static string ReplaceJsonFileName(string json, string fileNameSuffix, string newValue)
+        // 正则容忍 key 与冒号之间的空白；返回是否实际发生替换。
+        private static bool ReplaceJsonFileName(ref string json, string fileNameSuffix, string newValue)
         {
-            string marker = "\"fileName\":\"";
-            int searchFrom = 0;
-            while (true)
+            bool replaced = false;
+            string replacementValue = newValue.Replace('\\', '/');
+            json = FileNameFieldRegex.Replace(json, match =>
             {
-                int valueStart = json.IndexOf(marker, searchFrom, StringComparison.Ordinal);
-                if (valueStart < 0) break;
-                valueStart += marker.Length;
-                int valueEnd = json.IndexOf('"', valueStart);
-                if (valueEnd < 0) break;
+                string normalized = match.Groups[1].Value.Replace('\\', '/');
+                if (normalized != fileNameSuffix &&
+                    !normalized.EndsWith("/" + fileNameSuffix, StringComparison.Ordinal))
+                    return match.Value;
 
-                string current = json.Substring(valueStart, valueEnd - valueStart);
-                string normalized = current.Replace('\\', '/');
-                if (normalized == fileNameSuffix || normalized.EndsWith("/" + fileNameSuffix, StringComparison.Ordinal))
-                {
-                    string replacement = newValue.Replace('\\', '/');
-                    json = json.Substring(0, valueStart) + replacement + json.Substring(valueEnd);
-                    searchFrom = valueStart + replacement.Length;
-                }
-                else
-                {
-                    searchFrom = valueEnd + 1;
-                }
+                replaced = true;
+                return "\"fileName\":\"" + replacementValue + "\"";
+            });
+
+            return replaced;
+        }
+
+        // 判断两个路径是否指向同一文件/目录（Windows 下大小写不敏感）。
+        private static bool IsSamePath(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            try
+            {
+                return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b),
+                    StringComparison.OrdinalIgnoreCase);
             }
-
-            return json;
+            catch
+            {
+                return false;
+            }
         }
     }
 }

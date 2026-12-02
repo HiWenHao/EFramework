@@ -141,7 +141,8 @@ namespace EasyFramework.Ui
 
                     if (_autoDestroyDic.TryGetValue(uiView, out float remaining))
                     {
-                        remaining -= elapse;
+                        // 与子面板缓存倒计时统一：使用 timeScale 无关的真实时间，暂停时同样到期
+                        remaining -= realElapse;
                         _autoDestroyDic[uiView] = remaining;
                         if (remaining > 0.0f)
                             continue;
@@ -167,6 +168,10 @@ namespace EasyFramework.Ui
                     child.Update(elapse, realElapse);
                 }
             }
+
+            // 子面板缓存的销毁倒计时（子面板不进 Cache 栈，需单独推进）
+            // 用 realElapse 与 UI 动画的 unscaledDeltaTime 对齐，暂停（timeScale=0）时仍按真实时间到期
+            UpdateChildCacheAutoDestroy(realElapse);
         }
 
         void ISingleton.Quit()

@@ -408,7 +408,13 @@ namespace EasyFramework.Edit
             try
             {
                 var sheetData = context.Sheet.Root.Element(context.SheetNs + "sheetData");
-                if (sheetData == null) return false;
+                if (sheetData == null)
+                {
+                    D.Error(LC.Tr("[ XlsxRowAppender ] 精简表定义失败：工作簿缺少 sheetData 节点，目标：{0}",
+                        "[ XlsxRowAppender ] Filter failed: the workbook has no sheetData node, target: {0}",
+                        targetPath));
+                    return false;
+                }
 
                 var fullCol = ToColumnName(ColFullName);
                 var rows = sheetData.Elements(context.SheetNs + "row").ToList();
@@ -438,8 +444,9 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 精简表定义失败：{0}",
-                    "[ XlsxRowAppender ] Failed to filter table definitions: {0}", e.Message));
+                D.Error(LC.Tr("[ XlsxRowAppender ] 精简表定义失败（目标：{1}）：{0}",
+                    "[ XlsxRowAppender ] Failed to filter table definitions (target: {1}): {0}",
+                    e.Message, targetPath));
                 return false;
             }
         }
@@ -983,9 +990,9 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 写入工作簿失败：{0}",
-                    "[ XlsxRowAppender ] Failed to write the workbook: {0}",
-                    e.Message));
+                D.Error(LC.Tr("[ XlsxRowAppender ] 写入工作簿失败：{0}\n目标路径：{1}",
+                    "[ XlsxRowAppender ] Failed to write the workbook: {0}\nTarget path: {1}",
+                    e.Message, dest));
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
                 return false;
             }

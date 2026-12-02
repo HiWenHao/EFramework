@@ -65,7 +65,8 @@ namespace EasyFramework.Ui
         }
 
         /// <inheritdoc cref="CloseView{T, TArgs1}(TArgs1)"/>
-        public async UniTask<bool> CloseView<T, TArgs1, TArgs2, TArgs3, TArgs4>(TArgs1 args1, TArgs2 args2, TArgs3 args3, TArgs4 args4)
+        public async UniTask<bool> CloseView<T, TArgs1, TArgs2, TArgs3, TArgs4>(TArgs1 args1, TArgs2 args2,
+            TArgs3 args3, TArgs4 args4)
             where T : IUiView, IUiDisable<TArgs1, TArgs2, TArgs3, TArgs4>
         {
             if (!TryFindActiveView<T>(out var uiView))
@@ -76,7 +77,8 @@ namespace EasyFramework.Ui
         }
 
         /// <inheritdoc cref="CloseView{T, TArgs1}(TArgs1)"/>
-        public async UniTask<bool> CloseView<T, TArgs1, TArgs2, TArgs3, TArgs4, TArgs5>(TArgs1 args1, TArgs2 args2, TArgs3 args3, TArgs4 args4, TArgs5 args5)
+        public async UniTask<bool> CloseView<T, TArgs1, TArgs2, TArgs3, TArgs4, TArgs5>(TArgs1 args1, TArgs2 args2,
+            TArgs3 args3, TArgs4 args4, TArgs5 args5)
             where T : IUiView, IUiDisable<TArgs1, TArgs2, TArgs3, TArgs4, TArgs5>
         {
             if (!TryFindActiveView<T>(out var uiView))
@@ -91,6 +93,7 @@ namespace EasyFramework.Ui
         /// <para>Close the view instance.</para>
         /// </summary>
         /// <param name="uiView">要被关闭的视窗</param>
+        /// <returns>是否真的执行了关闭；关闭动画被重新打开取消时返回 false</returns>
         public async UniTask<bool> CloseView(IUiView uiView)
             => await CloseViewCore(uiView, false);
 
@@ -106,15 +109,45 @@ namespace EasyFramework.Ui
             // 子面板不进全局栈：走子面板专用关闭路径（回子缓存），否则复用会失效
             if (uiView.Binding.IsChild && _childParentDic.ContainsKey(uiView))
             {
-                await CloseChildWithAnim(uiView, !disableAlreadyCalled);
-                return true;
+                // 关闭动画被重新打开取消时返回 false，调用方可据此区分“已关闭”与“关闭作废”
+                return await CloseChildWithAnim(uiView, !disableAlreadyCalled);
             }
 
+            bool predecessorWasActive = false;
             if (TryGetPredecessor(uiView, out var predecessor))
+            {
+                predecessorWasActive =
+                    predecessor.View != null && predecessor.View.gameObject != null &&
+                    predecessor.View.gameObject.activeSelf;
                 ViewEnable(predecessor);
+            }
 
-            await ViewCloseWithAnim(uiView, false, false, !disableAlreadyCalled);
-            return true;
+            bool closed = await ViewCloseWithAnim(uiView, false, false, !disableAlreadyCalled);
+            if (!closed && !predecessorWasActive)
+            {
+                // 关闭被重开取消：回滚关闭前为展示而启用的前驱，避免两个同类视图同时可见
+                RollbackPredecessor(predecessor);
+            }
+
+            return closed;
+        }
+
+        /// <summary>
+        /// 关闭被重新打开取消时，回滚关闭前为展示而启用的前驱视图（隐藏并触发 Disable 钩子），
+        /// 恢复“关闭前只有被关闭视图可见”的状态。
+        /// </summary>
+        private static void RollbackPredecessor(IUiView predecessor)
+        {
+            if (predecessor == null || predecessor.View == null || predecessor.View.gameObject == null)
+                return;
+
+            // 打开流程的 ViewCloseByTypeExcept 可能已经把它关掉；此处只处理仍可见的情况，避免重复触发 Disable
+            if (!predecessor.View.gameObject.activeSelf)
+                return;
+
+            if (predecessor is IUiDisable disable)
+                disable.Disable();
+            predecessor.View.gameObject.SetActive(false);
         }
 
         /// <summary>

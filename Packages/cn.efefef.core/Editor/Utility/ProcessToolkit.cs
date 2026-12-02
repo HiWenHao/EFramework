@@ -183,10 +183,10 @@ namespace EasyFramework.Edit
             string[] arguments = null, int timeoutMs = -1)
         {
             string message = $"cmd:\n{command}\nargs:\n{string.Join("\n", arguments ?? Array.Empty<string>())}\nwd:\n{workingDirectory}";
-            D.Log(LC.Tr(
-                "[ ProcessToolkit ] 捕获输出启动进程 RunCaptured：\n{0}",
-                "[ ProcessToolkit ] Process RunCaptured:\n{0}",
-                message));
+            //D.Log(LC.Tr(
+            //    "[ ProcessToolkit ] 捕获输出启动进程 RunCaptured：\n{0}",
+            //    "[ ProcessToolkit ] Process RunCaptured:\n{0}",
+            //    message));
             try
             {
                 bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);

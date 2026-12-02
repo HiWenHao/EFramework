@@ -62,8 +62,12 @@ namespace EasyFramework.Ui
             if (!TryFindActiveView<TCloseView>(out var uiView))
                 return;
 
+            bool predecessorWasActive = false;
             if (TryGetPredecessor(uiView, out var predecessor))
             {
+                predecessorWasActive = predecessor.View &&
+                                       predecessor.View.gameObject &&
+                                       predecessor.View.gameObject.activeSelf;
                 ViewEnable(predecessor);
                 if (predecessor is TEnableView)
                     inject(predecessor);
@@ -77,7 +81,12 @@ namespace EasyFramework.Ui
                 }
             }
 
-            await ViewCloseWithAnim(uiView, false, false);
+            if (await ViewCloseWithAnim(uiView, false, false)
+                || predecessorWasActive || predecessor == null)
+                return;
+
+            // 关闭被重开取消：回滚关闭前为展示而启用的前驱，避免两个同类视图同时可见
+            RollbackPredecessor(predecessor);
         }
     }
 }

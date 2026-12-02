@@ -37,7 +37,7 @@ namespace EasyFramework.Edit
         // 正在创建的类型集合：防止创建过程里又 Get 同类型导致递归；不同类型允许嵌套，互不覆盖
         // <para>Types currently being created: prevents same-type reentrancy while allowing nested
         // creation of different types without overwriting each other.</para>
-        private static readonly HashSet<Type> _creating = new();
+        private static readonly HashSet<Type> Creating = new();
 
         public static PathConfig Path => Get<PathConfig>(ConfigEditPath);
         public static ProjectConfig Project => Get<ProjectConfig>(ConfigRuntimePath);
@@ -65,25 +65,25 @@ namespace EasyFramework.Edit
                     for (int i = cachedList.Count - 1; i >= 0; i--)
                     {
                         ScriptableObject cached = cachedList[i];
-                        if (cached == null)
+                        if (!cached)
                         {
                             cachedList.RemoveAt(i);
                             continue;
                         }
-                        if (cached is T typed)
-                        {
-                            if (focusExisting) Focus(typed);
-                            return typed;
-                        }
+
+                        if (cached is not T typed) continue;
+                        if (focusExisting) Focus(typed);
+                        return typed;
                     }
+
                     if (cachedList.Count == 0)
                         Cache.Remove(typeof(T));
                 }
 
                 if (EditorUtils.CheckAssets<T>(out string configPath))
                 {
-                    var loaded = EditorUtils.LoadSettingAtPath<T>(configPath);
-                    if (loaded != null)
+                    T loaded = EditorUtils.LoadSettingAtPath<T>(configPath);
+                    if (loaded)
                     {
                         AddToCache(typeof(T), loaded);
                         if (focusExisting) Focus(loaded);
@@ -92,14 +92,14 @@ namespace EasyFramework.Edit
                 }
             }
 
-            if (!_creating.Add(typeof(T)))
+            if (!Creating.Add(typeof(T)))
                 return null;
 
             try
             {
                 string createPath = path ?? ConfigRuntimePath;
                 var created = CreateAsset<T>(createPath);
-                if (created != null)
+                if (created)
                 {
                     onCreated?.Invoke(created);
                     EditorUtility.SetDirty(created);
@@ -113,7 +113,7 @@ namespace EasyFramework.Edit
             }
             finally
             {
-                _creating.Remove(typeof(T));
+                Creating.Remove(typeof(T));
             }
         }
 
@@ -128,6 +128,7 @@ namespace EasyFramework.Edit
                 list = new List<ScriptableObject>();
                 Cache[type] = list;
             }
+
             if (!list.Contains(asset))
                 list.Add(asset);
         }
@@ -138,12 +139,17 @@ namespace EasyFramework.Edit
         /// </summary>
         private static T CreateAsset<T>(string folderPath) where T : ScriptableObject
         {
-            string configPath = System.IO.Path.Combine(folderPath, $"{typeof(T).Name}.asset");
-
-            T asset = ScriptableObject.CreateInstance<T>();
+            string baseName = typeof(T).Name;
+            string configPath = System.IO.Path.Combine(folderPath, $"{baseName}.asset").Replace('\\', '/');
             string folder = System.IO.Path.GetDirectoryName(configPath);
             if (!Directory.Exists(folder))
                 Directory.CreateDirectory(folder);
+
+            // 唯一路径同时检查 AssetDatabase 与磁盘：GenerateUniqueAssetPath 只看资产数据库，
+            // 磁盘上已存在但尚未导入的同名文件不会被计入，必须再用 File.Exists 兜底（按平台大小写规则）
+            configPath = GetUniqueAssetPath(configPath);
+
+            T asset = ScriptableObject.CreateInstance<T>();
             AssetDatabase.CreateAsset(asset, configPath);
             AssetDatabase.SaveAssets();
 
@@ -155,6 +161,38 @@ namespace EasyFramework.Edit
             T stable = AssetDatabase.LoadAssetAtPath<T>(configPath);
             Focus(stable);
             return stable;
+        }
+
+        /// <summary>
+        /// 同时基于 AssetDatabase 与文件系统生成唯一资产路径：已导入资产或磁盘上未导入的同名文件都会触发自增
+        /// <para>Generate a unique asset path considering both the AssetDatabase and files on disk,
+        /// including not-yet-imported files and following the platform's case rules.</para>
+        /// </summary>
+        private static string GetUniqueAssetPath(string assetPath)
+        {
+            string directory = System.IO.Path.GetDirectoryName(assetPath);
+            string prefix = string.IsNullOrEmpty(directory) ? string.Empty : directory.Replace('\\', '/') + "/";
+            string fileName = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+            string extension = System.IO.Path.GetExtension(assetPath);
+
+            string candidate = assetPath;
+            for (int index = 1; AssetExists(candidate) || ExistsOnDisk(candidate); index++)
+                candidate = $"{prefix}{fileName} {index}{extension}";
+
+            return candidate;
+        }
+
+        // AssetDatabase 视角：已导入/已登记的同名资产
+        private static bool AssetExists(string assetPath)
+        {
+            return !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(assetPath));
+        }
+
+        // 文件系统视角：磁盘上已存在但可能尚未导入的文件；File.Exists 遵循当前平台的大小写规则
+        private static bool ExistsOnDisk(string assetPath)
+        {
+            string projectRoot = System.IO.Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
+            return File.Exists(System.IO.Path.Combine(projectRoot, assetPath));
         }
 
         // 选中并在 Project 窗口定位资产（创建菜单、已存在资产聚焦时用）

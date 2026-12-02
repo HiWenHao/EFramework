@@ -225,6 +225,38 @@
       ]
     },
     {
+      "name": "Core.AnimCompressBlocked",
+      "desc": "动画压缩已拦截",
+      "array": [
+        "Animation compression blocked",
+        "动画压缩已拦截"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressBlockedMsg",
+      "desc": "输出目录不安全，已阻止删除",
+      "array": [
+        "Unsafe output directory; deletion blocked.\n{0}\n\nThe target must be inside the project Assets folder and must not be the source directory or its parent. Adjust ExtractPath in PathConfig.",
+        "输出目录不安全，已阻止删除：\n{0}\n\n目标必须位于工程 Assets 内，且不能等于源目录或是其父级。请调整 PathConfig 的 ExtractPath。"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressWarning",
+      "desc": "动画压缩警告",
+      "array": [
+        "Animation compression warning",
+        "动画压缩警告"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressWarningMsg",
+      "desc": "输出目录已存在且包含内容",
+      "array": [
+        "The output directory already exists and is not empty. Continuing will permanently delete all files in it:\n{0}\n\nContinue?",
+        "输出目录已存在且包含内容，继续将删除其中全部文件（不可恢复）：\n{0}\n\n是否继续？"
+      ]
+    },
+    {
       "name": "Core.AnimatExtractPath",
       "desc": "动画提取路径",
       "array": [
@@ -390,6 +422,30 @@
       "array": [
         "Current Project Info",
         "当前项目信息"
+      ]
+    },
+    {
+      "name": "Core.CancelAll",
+      "desc": "取消全部",
+      "array": [
+        "Cancel All",
+        "取消全部"
+      ]
+    },
+    {
+      "name": "Core.SkipThis",
+      "desc": "跳过此项",
+      "array": [
+        "Skip This",
+        "跳过此项"
+      ]
+    },
+    {
+      "name": "Core.DeleteAndContinue",
+      "desc": "删除并继续",
+      "array": [
+        "Delete and Continue",
+        "删除并继续"
       ]
     },
     {

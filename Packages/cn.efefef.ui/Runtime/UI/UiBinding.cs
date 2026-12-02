@@ -31,80 +31,85 @@ namespace EasyFramework.Ui
         {
 #if UNITY_EDITOR
             /// <summary> 是否禁用该绑定 </summary>
-            [HeaderPro("禁用", "Disabled", HeaderProType.Note)] [SerializeField]
+            [HeaderPro("禁用", "Disabled")] [SerializeField]
             public bool Disabled;
 #endif
             /// <summary> 组件全称 </summary>
-            [HeaderPro("组件全称", "Real Name", HeaderProType.Note)] [SerializeField]
+            [HeaderPro("组件全称", "Real Name")] [SerializeField]
             public string RealName;
 
             /// <summary> 脚本名 - Resolve 的查找 key </summary>
-            [HeaderPro("脚本名", "Script Name", HeaderProType.Note)] [SerializeField]
+            [HeaderPro("脚本名", "Script Name")] [SerializeField]
             public string ScriptName;
 
             /// <summary> 组件 </summary>
-            [HeaderPro("组件", "Component", HeaderProType.Note)] [SerializeField]
+            [HeaderPro("组件", "Component")] [SerializeField]
             public Component BindCom;
         }
 
         /// <summary> 待绑定列表 </summary>
         [HeaderPro("绑定", "Binding", HeaderProType.Title)]
-        [HeaderPro("待绑定列表", "Bind Data List", HeaderProType.Note)]
+        [HeaderPro("待绑定列表", "Bind Data List")]
         [SerializeField]
         public List<BindData> BindDatas = new List<BindData>();
 
         /// <summary> 是否为子面板（只能由 UiManager.AddChild 创建，禁止 OpenView 独立打开） </summary>
         /// <para>Whether this is a child view (created only via UiManager.AddChild; independent OpenView is forbidden).</para>
         [HeaderPro("子面板", "Child View", HeaderProType.Title)]
-        [HeaderPro("作为子面板", "Is Child", HeaderProType.Note)]
+        [HeaderPro("作为子面板", "Is Child")]
         [SerializeField]
         public bool IsChild;
 
-        /// <summary> 页面自动销毁 </summary>
+        /// <summary>
+        /// 关闭后是否进缓存倒计时：勾选 = 关闭后回缓存，倒计时结束再销毁；未勾选 = 关闭后立即销毁。
+        /// <para>Whether the view is cached with a destroy countdown after closing. Enabled: the view goes
+        /// back to the cache and is destroyed when the countdown ends. Disabled: destroyed immediately.</para>
+        /// </summary>
         [HeaderPro("生命周期", "Lifecycle", HeaderProType.Title)]
-        [HeaderPro("自动销毁", "Auto Destroy", HeaderProType.Note)]
+        [HeaderPro("缓存倒计时销毁", "Cache With Destroy Countdown")]
         [SerializeField]
         public bool AutoDestroy = true;
 
-        /// <summary> 自动销毁时间 </summary>
-        [HeaderPro("销毁倒计时（秒）", "Destroy Countdown (s)", HeaderProType.Note)] [SerializeField]
+        /// <summary> 缓存销毁倒计时（秒）：仅在 AutoDestroy 勾选时生效 </summary>
+        /// <para>Cache destroy countdown in seconds; effective only when AutoDestroy is enabled.</para>
+        [HeaderPro("缓存销毁倒计时（秒）", "Cache Destroy Countdown (s)")] [SerializeField]
         public float AutoDestroyCountdown = 10.0f;
 
         /// <summary> 页面类型 </summary>
         [HeaderPro("视图", "View", HeaderProType.Title)]
-        [HeaderPro("页面类型", "View Type", HeaderProType.Note)]
+        [HeaderPro("页面类型", "View Type")]
         [SerializeField]
         public UIViewType ViewType = UIViewType.Page;
 
         /// <summary> 页面关闭时反播打开动画 </summary>
-        [HeaderPro("关闭反播动画", "Close Reverse Animation", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("关闭反播动画", "Close Reverse Animation")] [SerializeField]
         public bool CloseViewReverseAnimation;
 
         /// <summary> 页面打开时的动画类型 </summary>
-        [HeaderPro("打开动画类型", "Open Animation Type", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("打开动画类型", "Open Animation Type")] [SerializeField]
         public UiViewAnimationType ViewAnimationType = UiViewAnimationType.Scale;
 
 #if UNITY_EDITOR
         /// <summary> 命名空间 </summary>
         [HeaderPro("代码生成", "Code Generation", HeaderProType.Title)]
-        [HeaderPro("命名空间", "Namespace", HeaderProType.Note)]
+        [HeaderPro("命名空间", "Namespace")]
         [SerializeField]
         public string Namespace;
 
         /// <summary> 脚本说明 </summary>
-        [HeaderPro("脚本说明", "Description", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("脚本说明", "Description")] [SerializeField]
         public string Describe = "Please modify the description.";
 
         /// <summary> 预制件路径 </summary>
-        [HeaderPro("预制件路径", "Prefab Path", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("预制件路径", "Prefab Path")] [SerializeField]
         public string PrefabPath;
 
         /// <summary> 脚本路径 </summary>
-        [HeaderPro("脚本路径", "Script Path", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("脚本路径", "Script Path")] [SerializeField]
         public string ScriptPath;
 
         /// <summary> 是否创建预制件 </summary>
-        [HeaderPro("创建预制件", "Create Prefab", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("创建预制件", "Create Prefab")] [SerializeField]
         public bool CreatePrefab;
 
         /// <summary> 绑定列表是否收起（编辑器 UI 状态，不序列化） </summary>

@@ -254,8 +254,8 @@ namespace EasyFramework.Ui
 
         #region Remove / Refresh - 移除与刷新
 
-        /// <summary> 移除指定子面板（按 AutoDestroy 决定回缓存或销毁） </summary>
-        /// <para>Remove a child view (cache or destroy based on AutoDestroy).</para>
+        /// <summary> 移除指定子面板（按 AutoDestroy 决定回缓存倒计时或立即销毁） </summary>
+        /// <para>Remove a child view (destroy countdown in cache or immediate destroy based on AutoDestroy).</para>
         public UniTask<bool> RemoveChild<TParent, TChild>(TChild child)
             where TParent : IUiView
             where TChild : IUiChildView
@@ -337,15 +337,19 @@ namespace EasyFramework.Ui
         /// 播放退场动画后关闭子面板（供 CloseView(instance) 走子面板路径时调用）
         /// <para>Close a child after playing the exit animation (used by CloseView(instance) for child views).</para>
         /// </summary>
-        private async UniTask CloseChildWithAnim(IUiView child, bool callDisable = true)
+        /// <returns>是否真的执行了关闭；动画被重新打开取消时返回 false</returns>
+        private async UniTask<bool> CloseChildWithAnim(IUiView child, bool callDisable = true)
         {
             if (child == null || child.Binding == null)
-                return;
+                return false;
             var type = child.Binding.ViewAnimationType;
             // 与主视图路径一致：关闭前取消在飞动画，并纳入 per-view CTS 生命周期，
             // 避免签名变更后遗漏 token 参数导致编译失败。
             var cts = BeginViewAnimation(child);
             var token = cts.Token; // 提前缓存，避免重入时读到已 Dispose 的 CTS.Token
+            bool cancelled = false;
+            Vector2 startPosition = default;
+            Vector3 startScale = default;
             try
             {
                 if (type != UiViewAnimationType.None && child.Binding.CloseViewReverseAnimation &&
@@ -353,19 +357,36 @@ namespace EasyFramework.Ui
                 {
                     animationConfig.GetDurationAndCurve(child.Binding.ViewType, out float duration, out var curve);
                     if (duration > 0f)
+                    {
+                        // 记录关闭动画开始前的姿态，取消时按其恢复
+                        startPosition = child.View.anchoredPosition;
+                        startScale = child.View.localScale;
                         await AnimateClose(child.View, type, duration, curve, token);
+                    }
+                    // 关闭动画期间被重新打开取消：以最新 token 为准，放弃本次关闭
+                    cancelled = token.IsCancellationRequested;
                 }
             }
             finally
             {
                 EndViewAnimation(child, cts);
             }
+
+            if (cancelled)
+            {
+                // 动画可能把 Transform 改到中间态；重开若无入场动画不会复位，恢复为关闭前姿态
+                RestoreTransformIfNoActiveAnimation(child, startPosition, startScale, cts);
+                return false;
+            }
+
             CloseChildView(child, callDisable);
+            return true;
         }
 
         /// <summary>
-        /// 关闭子面板：按 AutoDestroy 决定回缓存复用或彻底销毁，并清理登记
-        /// <para>Close a child: cache for reuse or destroy per AutoDestroy, then clean up registrations.</para>
+        /// 关闭子面板：按 AutoDestroy 决定回缓存倒计时或彻底销毁，并清理登记
+        /// <para>Close a child: cache with a destroy countdown or destroy immediately per AutoDestroy,
+        /// then clean up registrations.</para>
         /// </summary>
         /// <param name="callDisable">是否调用无参 Disable()。带参 CloseView 已触发带参 Disable 时为 false。</param>
         private void CloseChildView(IUiView child, bool callDisable = true)
@@ -385,19 +406,52 @@ namespace EasyFramework.Ui
             _childContainerDic.Remove(child);
             _childParentDic.Remove(child);
 
-            if (!child.Binding.AutoDestroy)
+            if (!ShouldCacheOnClose(child))
             {
                 DestroyChildView(child);
                 return;
             }
 
-            // 回缓存：挂到 Cache 容器，等待下次 AddChild 复用
+            // 回缓存：挂到 Cache 容器等待下次 AddChild 复用，同时开始销毁倒计时（与主视图 Cache 口径一致）
             Type type = child.GetType();
             if (!_childCacheDic.TryGetValue(type, out var cache))
                 _childCacheDic[type] = cache = new List<IUiView>();
             cache.Add(child);
+            _autoDestroyDic[child] = child.Binding.AutoDestroyCountdown;
             if (child.View != null)
                 child.View.SetParent(_viewParentDic[UIViewType.Cache], false);
+        }
+
+        /// <summary>
+        /// 推进子面板缓存倒计时，到期彻底销毁。
+        /// 判定口径与主视图 Cache 栈一致，时间基准使用真实帧间隔（与 UI 动画的 unscaledDeltaTime 对齐）。
+        /// <para>Tick the destroy countdown of cached child views and destroy expired ones.
+        /// Uses unscaled time to match UI animations.</para>
+        /// </summary>
+        /// <param name="unscaledElapse">真实帧间隔，与 UI 动画使用的 unscaledDeltaTime 一致</param>
+        private void UpdateChildCacheAutoDestroy(float unscaledElapse)
+        {
+            List<IUiView> expired = null;
+            foreach (var cache in _childCacheDic.Values)
+            {
+                for (int i = cache.Count - 1; i >= 0; i--)
+                {
+                    IUiView child = cache[i];
+                    if (_autoDestroyDic.TryGetValue(child, out float remaining))
+                    {
+                        remaining -= unscaledElapse;
+                        _autoDestroyDic[child] = remaining;
+                        if (remaining > 0.0f)
+                            continue;
+                    }
+
+                    (expired ??= new List<IUiView>()).Add(child);
+                }
+            }
+
+            if (expired == null) return;
+            foreach (var view in expired)
+                DestroyChildView(view);
         }
 
         #endregion

@@ -61,7 +61,7 @@ namespace EasyFramework.Ui
 
         private uint _serialId; // 页面序列号
 
-        /// <summary> 自动销毁计时 </summary>
+        /// <summary> 缓存销毁倒计时（秒），主视图与子面板缓存共用 </summary>
         private Dictionary<IUiView, float> _autoDestroyDic;
 
         /// <summary> 不同视窗类型的父节点存储字典 </summary>

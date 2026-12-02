@@ -92,7 +92,8 @@ namespace EasyFramework.Ui
 
             await ViewEnableWithAnim(uiView);
             ViewCloseByTypeExcept(uiView.Binding.ViewType, uiView);
-            return true;
+            // 快速“关→开”交错时以最新动画为准；按实际状态返回，避免返回成功但视图已被旧关闭流程关掉
+            return uiView.View != null && uiView.View.gameObject != null && uiView.View.gameObject.activeSelf;
         }
 
         /// <summary>

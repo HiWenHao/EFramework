@@ -81,6 +81,36 @@ namespace EasyFramework.Edit.MenuToolkit
                     // 以资源相对路径为基准解析为磁盘绝对路径，兼容配置值有/无尾斜杠
                     string pt = Path.Combine(ToFullPath(ConfigManager.Path.ExtractPath), directoryInfo.Name);
 
+                    // 删除目标必须位于工程 Assets 内，防止配置错误时递归删除工程外目录；
+                    // 且不能等于源目录或是源目录的父级（默认 ExtractPath=Assets/ 下选中
+                    // Assets/Anim 时会得到与源相同的目标，绝不能 Directory.Delete 源目录）
+                    if (!IsStrictlyInside(pt, Application.dataPath) || IsSameOrAncestor(pt, directoryInfo.FullName))
+                    {
+                        // 配置层硬错误：所有选中项都会命中，弹一次即中止，避免逐项弹窗
+                        EditorUtility.DisplayDialog(LC.Combine("Core.AnimCompressBlocked"),
+                            LC.Format("Core.AnimCompressBlockedMsg", pt),
+                            LC.Combine("Ok"));
+                        return;
+                    }
+
+                    // 目标已存在且非空时才二次确认：三态决策避免批量场景逐项弹窗
+                    if (Directory.Exists(pt) && Directory.GetFileSystemEntries(pt).Length > 0)
+                    {
+                        int choice = EditorUtility.DisplayDialogComplex(
+                            LC.Combine("Core.AnimCompressWarning"),
+                            LC.Format("Core.AnimCompressWarningMsg", pt),
+                            LC.Combine("Core.DeleteAndContinue"), // 0：删除并继续
+                            LC.Combine("Core.SkipThis"), // 1：跳过此项
+                            LC.Combine("Core.CancelAll")); // 2：取消全部
+                        switch (choice)
+                        {
+                            case 1:
+                                continue; // 跳过此项
+                            case 2:
+                                return; // 取消全部：中止整个批次
+                        }
+                    }
+
                     if (Directory.Exists(pt))
                         Directory.Delete(pt, true);
                     Directory.CreateDirectory(pt);
@@ -230,6 +260,48 @@ namespace EasyFramework.Edit.MenuToolkit
             return Path.GetFullPath(Path.IsPathRooted(normalized)
                 ? normalized
                 : Path.Combine(projectRoot, normalized));
+        }
+
+        /// <summary>
+        /// 当前平台的路径大小写比较规则：Windows 与 macOS 默认不区分大小写，避免大小写差异绕过硬拦截
+        /// <para>Path comparison rule per platform; Windows and macOS are case-insensitive by default.</para>
+        /// </summary>
+        private static StringComparison PathComparison =>
+            Path.DirectorySeparatorChar == '\\' || Application.platform == RuntimePlatform.OSXEditor
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+
+        /// <summary>
+        /// 判断 ancestor 是否与 path 相同、或是 path 的父级
+        /// <para>Whether ancestor equals path or is one of its parent directories.</para>
+        /// </summary>
+        private static bool IsSameOrAncestor(string ancestor, string path)
+        {
+            string a = NormalizePath(ancestor);
+            string p = NormalizePath(path);
+
+            return string.Equals(a, p, PathComparison) || p.StartsWith(a + Path.DirectorySeparatorChar, PathComparison);
+        }
+
+        /// <summary>
+        /// 判断 path 是否严格位于 directory 内部（不包含 directory 自身）
+        /// <para>Whether path is strictly inside directory, excluding the directory itself.</para>
+        /// </summary>
+        private static bool IsStrictlyInside(string path, string directory)
+        {
+            string d = NormalizePath(directory);
+            string p = NormalizePath(path);
+            return p.StartsWith(d + Path.DirectorySeparatorChar, PathComparison);
+        }
+
+        /// <summary>
+        /// 归一化为绝对路径并去掉尾部分隔符，便于路径比较
+        /// <para>Normalize to an absolute path without trailing separators for comparison.</para>
+        /// </summary>
+        private static string NormalizePath(string path)
+        {
+            return Path.GetFullPath(path)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         }
 
         /// <summary>

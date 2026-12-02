@@ -144,7 +144,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             _builder.ViewAnimationType = (UiViewAnimationType)EditorGUILayout.EnumPopup(
                 LC.Combine("Ui.AnimatType"), _builder.ViewAnimationType);
             _builder.CloseViewReverseAnimation = EditorGUILayout.ToggleLeft(
-                "  " + LC.Combine("Ui.WhenCloseView") + ", " + LC.Combine("Ui.ReversePlayAnimat"), _builder.CloseViewReverseAnimation);
+                "  " + LC.Combine("Ui.WhenCloseView") + ", " + LC.Combine("Ui.ReversePlayAnimat"),
+                _builder.CloseViewReverseAnimation);
 
             EditorGUILayout.Space(12f, true);
 
@@ -273,7 +274,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     }
 
                     EditorGUI.BeginChangeCheck();
-                    string editedName = EditorGUILayout.TextField(bindData.ScriptName, GUILayout.ExpandWidth(true), GUILayout.MinWidth(BindRowFieldMinWidth));
+                    string editedName = EditorGUILayout.TextField(bindData.ScriptName, GUILayout.ExpandWidth(true),
+                        GUILayout.MinWidth(BindRowFieldMinWidth));
                     if (EditorGUI.EndChangeCheck())
                     {
                         string filtered = FilterIdentifier(editedName);
@@ -286,7 +288,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
                     EditorGUI.BeginChangeCheck();
                     Component newCom = (Component)EditorGUILayout.ObjectField(
-                        bindData.BindCom, typeof(Component), true, GUILayout.ExpandWidth(true), GUILayout.MinWidth(BindRowFieldMinWidth));
+                        bindData.BindCom, typeof(Component), true, GUILayout.ExpandWidth(true),
+                        GUILayout.MinWidth(BindRowFieldMinWidth));
                     if (EditorGUI.EndChangeCheck())
                     {
                         Undo.RecordObject(_builder, "Set BindCom (ObjectField)");
@@ -419,13 +422,17 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         /// <summary> C# 关键字集合（字段名命中则生成代码无法编译） </summary>
         private static readonly HashSet<string> CsharpKeywords = new HashSet<string>
         {
-            "abstract","as","base","bool","break","byte","case","catch","char","checked","class","const",
-            "continue","default","delegate","do","double","else","enum","event","explicit","extern","false",
-            "finally","fixed","float","for","foreach","goto","if","implicit","in","int","interface","internal",
-            "is","lock","long","namespace","new","null","object","operator","out","override","params","private",
-            "protected","public","readonly","ref","return","sbyte","sealed","short","sizeof","stackalloc","static",
-            "string","struct","switch","this","throw","true","try","typeof","uint","ulong","unchecked","unsafe",
-            "ushort","using","virtual","void","volatile","while","var","nameof"
+            "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
+            "continue", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false",
+            "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
+            "internal",
+            "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+            "private",
+            "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc",
+            "static",
+            "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked",
+            "unsafe",
+            "ushort", "using", "virtual", "void", "volatile", "while", "var", "nameof"
         };
 
         /// <summary>
@@ -439,9 +446,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             for (int k = 0; k < raw.Length; k++)
             {
                 char c = raw[k];
-                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (k > 0 && c >= '0' && c <= '9');
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
+                          (k > 0 && c >= '0' && c <= '9');
                 if (ok) sb.Append(c);
             }
+
             return sb.ToString();
         }
 
@@ -457,7 +466,41 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
                     return false;
             }
+
             return true;
+        }
+
+        /// <summary> 命名空间过滤后仍为空时的兜底值（保证生成代码可编译） </summary>
+        private const string FallbackNamespace = "EasyFramework.Ui";
+
+        /// <summary>
+        /// 将命名空间过滤为可编译的 C# 命名空间：按 '.' 分段，每段仅保留字母/数字/下划线，
+        /// 丢弃空段（如默认值 "PleaseModifyTheNamespace." 的尾点）与前导数字，命中关键字时补 '_'；
+        /// 全部无效时回退为 <see cref="FallbackNamespace"/>。
+        /// </summary>
+        private static string FilterNamespace(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return FallbackNamespace;
+
+            var result = new StringBuilder(raw.Length);
+            string[] segments = raw.Split('.');
+            foreach (var str in segments)
+            {
+                string segment = FilterIdentifier(str);
+                int start = 0;
+                while (start < segment.Length && segment[start] >= '0' && segment[start] <= '9')
+                    start++;
+                if (start > 0)
+                    segment = segment[start..];
+                if (segment.Length == 0) continue;
+                if (CsharpKeywords.Contains(segment))
+                    segment += "_";
+
+                if (result.Length > 0) result.Append('.');
+                result.Append(segment);
+            }
+
+            return result.Length > 0 ? result.ToString() : FallbackNamespace;
         }
 
         /// <summary>
@@ -477,6 +520,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     issues.Add($"{idx} {LC.Combine("Row")}: {LC.Combine("NameIsEmpty")}, {LC.Combine("Ui.GeneratedCodeCompileError")}");
                     continue;
                 }
+
                 if (CsharpKeywords.Contains(name))
                     issues.Add($"{idx} {LC.Combine("Row")}: {LC.Combine("Ui.NameIs")} C# {LC.Combine("Ui.KeywordCompileError")}");
                 if (!IsValidIdentifier(name))
@@ -486,6 +530,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 else
                     seen[name] = idx;
             }
+
             return issues;
         }
 
@@ -503,6 +548,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                         return FilterIdentifier(rule.Prefix);
                 }
             }
+
             return FilterIdentifier(componentTypeName);
         }
 
@@ -559,9 +605,12 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                         "[ UiManager ] [ UiBindingEditor ] Generation aborted, field name issue → {0}",
                         issue));
                 }
+
                 return;
             }
-            GenAutoBindCode();
+
+            if (!GenAutoBindCode())
+                return;
             if (_builder.CreatePrefab) CreateOrModifyPrefab();
             EditorApplication.delayCall += AssetDatabase.Refresh;
         }
@@ -613,10 +662,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 for (int i = 0; i < _tempFiledNames.Count; i++)
                 {
                     Component com = child.GetComponent(_tempComponentTypeNames[i]);
-                    if (com == null) D.Error(LC.Tr(
-                        "[ UiManager ] [ UiBindingEditor ] {0}上不存在{1}的组件",
-                        "[ UiManager ] [ UiBindingEditor ] Component {1} not found on {0}",
-                        child.name, _tempComponentTypeNames[i]));
+                    if (com == null)
+                        D.Error(LC.Tr(
+                            "[ UiManager ] [ UiBindingEditor ] {0}上不存在{1}的组件",
+                            "[ UiManager ] [ UiBindingEditor ] Component {1} not found on {0}",
+                            child.name, _tempComponentTypeNames[i]));
                     else AddBindData(child.name, _tempFiledNames[i], com);
                 }
             }
@@ -704,10 +754,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     break;
                 }
 
-                if (!isFind) D.Warning(LC.Tr(
-                    "[ UiManager ] [ UiBindingEditor ] {0}的命名中{1}不存在对应的组件类型，绑定失败",
-                    "[ UiManager ] [ UiBindingEditor ] No component type matches the prefix {1} in the name of {0}, binding failed",
-                    trans.name, prefixes));
+                if (!isFind)
+                    D.Warning(LC.Tr(
+                        "[ UiManager ] [ UiBindingEditor ] {0}的命名中{1}不存在对应的组件类型，绑定失败",
+                        "[ UiManager ] [ UiBindingEditor ] No component type matches the prefix {1} in the name of {0}, binding failed",
+                        trans.name, prefixes));
             }
 
             return isFind;
@@ -744,7 +795,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         /// Gen auto bind code on the basis of special scriptName.
         /// 基于特殊名称生成自动绑定代码
         /// </summary>
-        private void GenAutoBindCode()
+        /// <returns>是否成功生成；存量 Logic 命名空间不一致等会导致终止并返回 false</returns>
+        private bool GenAutoBindCode()
         {
             string codePath = !string.IsNullOrEmpty(_builder.ScriptPath)
                 ? _builder.ScriptPath
@@ -793,7 +845,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             {
                 "UnityEngine",
                 "UnityEngine.UI",
-                "EasyFramework"
+                "EasyFramework",
+                "EasyFramework.Ui"
             };
             foreach (string ns in baseNamespaces)
             {
@@ -833,8 +886,25 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             }
 
             commonSb.AppendLine();
-            string commonNamespace =
+            string rawNamespace =
                 !string.IsNullOrEmpty(_builder.Namespace) ? _builder.Namespace : EFC.Projects.ScriptNamespace;
+            string commonNamespace = FilterNamespace(rawNamespace);
+            if (commonNamespace != rawNamespace)
+                D.Warning(LC.Tr(
+                    "[ UiManager ] [ UiBindingEditor ] 命名空间 [{0}] 含不支持的字符，已自动过滤为 [{1}]",
+                    "[ UiManager ] [ UiBindingEditor ] Namespace [{0}] contains unsupported characters; filtered to [{1}]",
+                    rawNamespace, commonNamespace));
+
+            // 存量 Logic 预检：命名空间不一致直接终止生成，且必须在写 View 文件之前拦截，
+            // 否则会留下“View 已改写、Logic 仍旧命名空间”的必然编译失败半成品。
+            List<string> existingLogicLines = null;
+            if (File.Exists(logicPath))
+            {
+                existingLogicLines = new List<string>(File.ReadAllLines(logicPath));
+                if (!EnsureLogicHeader(existingLogicLines, commonNamespace, logicPath))
+                    return false;
+            }
+
             commonSb.AppendLine($"namespace {commonNamespace}");
             commonSb.AppendLine("{");
 
@@ -955,7 +1025,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             }
             else
             {
-                List<string> logicList = new List<string>(File.ReadAllLines(logicPath));
+                // 已在写 View 文件前完成命名空间校验与 using 补齐
+                List<string> logicList = existingLogicLines ?? new List<string>(File.ReadAllLines(logicPath));
+
                 int endIndex = -1;
                 for (int i = logicList.Count - 1; i >= 0; i--)
                 {
@@ -994,6 +1066,71 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 ChangeFileHead(logicList);
                 File.WriteAllLines(logicPath, logicList);
             }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 存量 Logic 文件头校正：缺失时在顶层 using 区追加 <c>using EasyFramework.Ui;</c>（只插入一行，
+        /// 不改用户代码），并校验命名空间是否与本次生成结果一致；不一致返回 false 终止生成并报错。
+        /// </summary>
+        private static bool EnsureLogicHeader(List<string> lines, string expectedNamespace, string logicPath)
+        {
+            const string uiUsing = "using EasyFramework.Ui;";
+            bool hasUiUsing = false;
+            int lastTopLevelUsingIndex = -1;
+            int firstTopLevelNamespaceIndex = -1;
+            int conditionalDepth = 0;
+            string existingNamespace = null;
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string trimmed = lines[i].Trim();
+                // 当前行是否位于 #if 条件块内（#if 行本身按块外处理）
+                bool inConditional = conditionalDepth > 0;
+
+                if (trimmed.StartsWith("#if", StringComparison.Ordinal))
+                    conditionalDepth++;
+                else if (trimmed.StartsWith("#endif", StringComparison.Ordinal))
+                    conditionalDepth = Math.Max(0, conditionalDepth - 1);
+
+                if (inConditional) continue;
+
+                if (trimmed.StartsWith(uiUsing, StringComparison.Ordinal))
+                    hasUiUsing = true;
+                if (trimmed.StartsWith("using ", StringComparison.Ordinal))
+                    lastTopLevelUsingIndex = i;
+                if (firstTopLevelNamespaceIndex < 0 && trimmed.StartsWith("namespace ", StringComparison.Ordinal))
+                {
+                    firstTopLevelNamespaceIndex = i;
+                    string ns = trimmed["namespace ".Length..].TrimStart();
+                    int cut = ns.IndexOfAny(new[] { '{', ';', ' ', '\t' });
+                    existingNamespace = cut >= 0 ? ns[..cut] : ns;
+                }
+            }
+
+            if (existingNamespace != null && existingNamespace != expectedNamespace)
+            {
+                D.Error(LC.Tr(
+                    "[ UiManager ] [ UiBindingEditor ] 生成已终止：存量 Logic [{0}] 的命名空间 [{1}] 与本次生成结果 [{2}] 不一致。请统一命名空间后重试，或删除该 Logic 文件重新生成。",
+                    "[ UiManager ] [ UiBindingEditor ] Generation aborted: namespace [{1}] in existing Logic [{0}] differs from the generated namespace [{2}]. Unify the namespace and retry, or delete the Logic file and regenerate.",
+                    logicPath, existingNamespace, expectedNamespace));
+                return false;
+            }
+
+            if (!hasUiUsing)
+            {
+                // 只插入到顶层 using 区：有顶层 using 就追加在其后，否则放在顶层 namespace 之前，
+                // 不会落进 #if UNITY_EDITOR 之类的条件块，避免 Player 构建 CS0246
+                int insertIndex = lastTopLevelUsingIndex >= 0
+                    ? lastTopLevelUsingIndex + 1
+                    : firstTopLevelNamespaceIndex >= 0
+                        ? firstTopLevelNamespaceIndex
+                        : 0;
+                lines.Insert(insertIndex, uiUsing);
+            }
+
+            return true;
         }
 
         private void ChangeFileHead(List<string> strList)
