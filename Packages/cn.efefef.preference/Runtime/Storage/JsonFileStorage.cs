@@ -142,7 +142,6 @@ namespace EasyFramework.Preference
         /// <param name="value">要写入的 JSON 值文本<para>The JSON value text to write</para></param>
         public void SetString(string key, string value)
         {
-            JsonConvert.DeserializeObject(value);
             EnsureCache()[key] = value;
             _dirty = true;
         }

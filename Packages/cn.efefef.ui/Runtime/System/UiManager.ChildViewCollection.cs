@@ -12,13 +12,19 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 
 namespace EasyFramework.Ui
 {
     internal sealed class ChildViewCollection
     {
-        // 全部子面板（按添加顺序）
-        public readonly List<IUiView> All = new List<IUiView>();
+        // 全部子面板（按添加顺序，仅内部可改）
+        private readonly List<IUiView> _all = new List<IUiView>();
+
+        // All 的只读包装（缓存；ReadOnlyCollection 含 Contains 实例方法，保持调用点兼容）
+        private ReadOnlyCollection<IUiView> _allReadOnly;
+
+        public ReadOnlyCollection<IUiView> All => _allReadOnly ??= _all.AsReadOnly();
 
         // 按类型分组索引
         public readonly Dictionary<Type, List<IUiView>> ByType = new Dictionary<Type, List<IUiView>>();
@@ -30,12 +36,12 @@ namespace EasyFramework.Ui
         /// 获取 All 的只读快照（增删之间复用同一数组）。
         /// <para>Gets a cached snapshot of All; reused between add/remove operations.</para>
         /// </summary>
-        public IUiView[] GetAllSnapshot() => _allSnapshot ??= All.ToArray();
+        public IUiView[] GetAllSnapshot() => _allSnapshot ??= _all.ToArray();
 
         // 添加一个子面板
         public void Add(IUiView child)
         {
-            All.Add(child);
+            _all.Add(child);
             _allSnapshot = null;
             Type type = child.GetType();
             if (!ByType.TryGetValue(type, out var list))
@@ -46,7 +52,7 @@ namespace EasyFramework.Ui
         // 移除一个子面板
         public void Remove(IUiView child)
         {
-            All.Remove(child);
+            _all.Remove(child);
             _allSnapshot = null;
             Type type = child.GetType();
             if (!ByType.TryGetValue(type, out var list)) return;

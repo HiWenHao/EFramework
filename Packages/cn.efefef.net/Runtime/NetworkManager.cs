@@ -11,6 +11,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Text;
 using Cysharp.Threading.Tasks;
 
@@ -45,11 +46,14 @@ namespace EasyFramework.Systems.Net
         // 下一个 KCP 会话号（conv，双方必须一致）
         private uint _nextConv = 1;
 
-        // 下一个会话 Id
+        // 下一个会话 Id（回绕/冲突时跳过，见 AllocateSessionId）
         private int _nextSessionId = 1;
 
         // 全部逻辑连接
         private readonly List<NetConnection> _connections = new List<NetConnection>();
+
+        // Connections 的只读包装（缓存，避免每次访问分配）
+        private ReadOnlyCollection<NetConnection> _connectionReadOnly;
 
         // 每帧 Update 遍历用的连接快照（增删时失效，稳态零分配）
         private NetConnection[] _connectionSnapshot;
@@ -101,7 +105,7 @@ namespace EasyFramework.Systems.Net
         /// 逻辑连接列表（只读）
         /// <para>Logical connection list (read-only)</para>
         /// </summary>
-        public IReadOnlyList<NetConnection> Connections => _connections;
+        public IReadOnlyList<NetConnection> Connections => _connectionReadOnly ??= _connections.AsReadOnly();
 
         /// <summary>
         /// 当前活跃会话数量（已就绪的连接数）
@@ -226,7 +230,7 @@ namespace EasyFramework.Systems.Net
         public NetworkSession Connect(string host, int port, NetworkSettings settings, Func<ISocket> socketFactory,
             byte[] token)
         {
-            int sessionId = _nextSessionId++;
+            int sessionId = AllocateSessionId();
 
             var connection = new NetConnection(sessionId, host, port, Dispatcher, AllocateConv,
                 settings, socketFactory, token);
@@ -465,6 +469,18 @@ namespace EasyFramework.Systems.Net
         public bool UnregisterHandler(int sessionId, int opcode)
         {
             return Dispatcher.UnregisterHandler(sessionId, opcode);
+        }
+
+        // 分配正数且未占用的会话 Id；到 int.MaxValue 后回绕为 1，跳过非正数与冲突值
+        private int AllocateSessionId()
+        {
+            while (true)
+            {
+                int sessionId = _nextSessionId;
+                _nextSessionId = sessionId == int.MaxValue ? 1 : sessionId + 1;
+                if (sessionId <= 0 || _connectionMap.ContainsKey(sessionId)) continue;
+                return sessionId;
+            }
         }
 
         // 分配一个全局唯一的 conv
