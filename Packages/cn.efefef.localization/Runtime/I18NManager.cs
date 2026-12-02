@@ -89,14 +89,18 @@ namespace EasyFramework.Localization
         // 偏好存储中保存玩家语言选择的键
         private const string PrefsLanguageKey = "Localization_Language";
 
-        // 当前语言代码，未初始化时为空串（装载完成前先行赋值，供并发防串比对）
+        // 当前语言代码，未初始化时为空串（装载成功时由 TryApplyAsync 提交，失败保持空串）
         private string _currentLanguage = string.Empty;
+
+        // 是否已发起过 Init 的默认装载（与 _currentLanguage 解耦：装载失败时后者仍为空，
+        // 但不应重复发起默认装载；Quit 时重置以允许下次 Init 重新装载）
+        private bool _initStarted;
 
         // 当前语言的译文表（仅当前语言驻留内存；切换时整体替换，旧表交给 GC）
         private Dictionary<string, string> _table;
 
         // 当前语言表对应的资源句柄（切换/退出时释放）
-        private System.IDisposable _tableHandle;
+        private IDisposable _tableHandle;
 
         // 装载请求代数（每次发起装载递增；异步完成后比对，不一致说明结果已过期）
         private int _loadGeneration;
@@ -143,14 +147,45 @@ namespace EasyFramework.Localization
 
         #region Methods
 
-        // 静默装载（Init 自动路径专用）：失败不打任何日志，未接入多语言的工程零噪音
+        // 静默装载（Init 自动路径专用）：失败不打任何日志，未接入多语言的工程零噪音。
+        // 复用统一的"装载→失败回落兜底"管线。
+        // 无需在此清空状态：Init 不再抢先写 _currentLanguage，而 _table/_currentLanguage
+        // 只在 TryApplyAsync 成功时提交；装载失败时二者天然保持空（未初始化态），
+        // LocalizedText 因此走"保持美术原文"分支，不会显示 [Missing:key]。
         private async UniTaskVoid TryLoadSilently(string language)
         {
             // 抢占代数：与手动装载互斥，慢速的旧请求不覆盖新状态
             _loadGeneration++;
             var generation = _loadGeneration;
 
-            await TryApplyAsync(generation, language);
+            await LoadWithFallbackAsync(generation, language, silent: true);
+        }
+
+        // 统一的装载管线：先装载目标语言，失败（且未被新请求抢占）时回落兜底语言。
+        // silent=true 时全程不输出日志（Init 静默语义）；false 时按严重程度输出 Warning/Error。
+        // <para>Unified load pipeline: try the target language, fall back to the fallback language
+        // on failure unless superseded by a newer request.</para>
+        private async UniTask<bool> LoadWithFallbackAsync(int generation, string language, bool silent)
+        {
+            if (await TryApplyAsync(generation, language))
+                return true;
+
+            // 被更新的装载请求抢占：不再回落，让新请求的结果生效
+            if (generation != _loadGeneration)
+                return false;
+
+            if (language == FallbackLanguage)
+            {
+                if (!silent)
+                    D.Error($"[ Localization ] 兜底语言 {FallbackLanguage} 的语言表缺失，本地化不可用。");
+                return false;
+            }
+
+            if (!silent && OpenDebug)
+                D.Warning($"[ Localization ] 语言 {language} 加载失败，已回落 {FallbackLanguage}。");
+            // 回落本身是一次新的装载，重新抢占代数
+            generation = ++_loadGeneration;
+            return await TryApplyAsync(generation, FallbackLanguage);
         }
 
         // 应用指定语言的表（装载管线的终点：成功则替换内存表并广播事件，失败不动任何状态）
@@ -216,11 +251,10 @@ namespace EasyFramework.Localization
         /// </summary>
         public void Init()
         {
-            // 已初始化过（如使用者提前手动指定过语言）不重复走默认流程
-            if (!string.IsNullOrEmpty(_currentLanguage)) return;
+            if (_initStarted || !string.IsNullOrEmpty(_currentLanguage)) return;
+            _initStarted = true;
 
-            _currentLanguage = ResolveInitialLanguage();
-            TryLoadSilently(_currentLanguage).Forget();
+            TryLoadSilently(ResolveInitialLanguage()).Forget();
         }
 
         /// <summary>
@@ -234,6 +268,7 @@ namespace EasyFramework.Localization
             _tableHandle?.Dispose();
             _tableHandle = null;
             _currentLanguage = string.Empty;
+            _initStarted = false;
         }
 
         /// <summary>
@@ -312,29 +347,9 @@ namespace EasyFramework.Localization
         {
             if (string.IsNullOrEmpty(language)) return false;
 
-            // 抢占代数
+            // 抢占代数，复用统一装载管线（失败回落兜底；与 Init 静默路径共用同一实现）
             _loadGeneration++;
-            var generation = _loadGeneration;
-
-            if (!await TryApplyAsync(generation, language))
-            {
-                // 被更新的装载请求抢占：不再回落，让新请求的结果生效（旧代码复用过期代数做 fallback，会误伤新请求）
-                if (generation != _loadGeneration)
-                    return false;
-
-                if (language == FallbackLanguage)
-                {
-                    D.Error($"[ Localization ] 兜底语言 {FallbackLanguage} 的语言表缺失，本地化不可用。");
-                    return false;
-                }
-
-                if (OpenDebug) D.Warning($"[ Localization ] 语言 {language} 加载失败，已回落 {FallbackLanguage}。");
-                // 回落本身是一次新的装载，重新抢占代数
-                generation = ++_loadGeneration;
-                if (!await TryApplyAsync(generation, FallbackLanguage)) return false;
-            }
-
-            return true;
+            return await LoadWithFallbackAsync(_loadGeneration, language, silent: false);
         }
 
         #endregion

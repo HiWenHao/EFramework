@@ -391,8 +391,21 @@ namespace EasyFramework.Audio
             if (!clip) return 0;
             var effect = PlayEffect(clip, false, Vector3.zero, token, is3D: false, startTime: startTime);
             if (null == effect) return 0;
-            if (effect.CompletionSource != null)
-                await effect.CompletionSource.Task;
+            // 捕获局部引用：取消回调（UniTask.Post）会把 effect.CompletionSource 置 null，
+            // 局部持有保证 await 针对本次的 CompletionSource，不受后续字段清空影响。
+            var completion = effect.CompletionSource;
+            if (completion != null)
+            {
+                try
+                {
+                    await completion.Task;
+                }
+                catch (System.OperationCanceledException)
+                {
+                    return 0;
+                }
+            }
+
             return effect.ID;
         }
 
@@ -411,8 +424,21 @@ namespace EasyFramework.Audio
             if (!clip) return 0;
             var effect = PlayEffect(clip, false, worldPos, token, is3D: true, startTime: startTime);
             if (null == effect) return 0;
-            if (effect.CompletionSource != null)
-                await effect.CompletionSource.Task;
+            // 捕获局部引用：取消回调（UniTask.Post）会把 effect.CompletionSource 置 null，
+            // 局部持有保证 await 针对本次的 CompletionSource，不受后续字段清空影响。
+            var completion = effect.CompletionSource;
+            if (completion != null)
+            {
+                try
+                {
+                    await completion.Task;
+                }
+                catch (System.OperationCanceledException)
+                {
+                    return 0;
+                }
+            }
+
             return effect.ID;
         }
 
@@ -427,8 +453,7 @@ namespace EasyFramework.Audio
         /// <returns>循环音效播放器；失败为 null <para>Looping AudioSource, or null on failure</para></returns>
         public AudioSource PlayLoopEffect(AudioClip clip, bool is3D, Vector3 pos, float startTime)
         {
-            if (!clip) return null;
-            return PlayEffect(clip, true, pos, CancellationToken.None, is3D, startTime).Source;
+            return !clip ? null : PlayEffect(clip, true, pos, CancellationToken.None, is3D, startTime).Source;
         }
 
         /// <summary>

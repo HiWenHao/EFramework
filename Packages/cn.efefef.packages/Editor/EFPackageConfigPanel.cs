@@ -95,6 +95,11 @@ namespace EasyFramework.Packages
         private AddRequest _addRequest;
         private RemoveRequest _removeRequest;
 
+        // 当前异步安装/卸载的目标包：版本字段只在请求成功的回调里更新，失败时保留原值
+        // <para>Target package of the in-flight install/remove: version fields are updated only in
+        // the success callback, so a failed request leaves the original values intact.</para>
+        private EFPackageInfo _operatingPackageInfo;
+
         public override void OnEnable(string assetsPath)
         {
             LoadWindowData();
@@ -691,9 +696,7 @@ namespace EasyFramework.Packages
             _addRequest = Client.Add($"{path}{packageInfo.Name}");
             EditorApplication.update += AddPackageProgress;
 
-            packageInfo.CurrentVersion = packageInfo.ServerVersion;
-            packageInfo.PendingVersion = string.Empty;      // 安装/更新会替换 manifest，暂存值随之失效
-            packageInfo.NeedUpdate = false;
+            _operatingPackageInfo = packageInfo;
             _hasProcess = true;
         }
 
@@ -711,9 +714,7 @@ namespace EasyFramework.Packages
             _removeRequest = Client.Remove(packageInfo.Name);
             EditorApplication.update += RemovePackageProgress;
 
-            packageInfo.CurrentVersion = "";
-            packageInfo.PendingVersion = string.Empty;      // 卸载后包目录消失，暂存值随之失效
-            packageInfo.NeedUpdate = true;
+            _operatingPackageInfo = packageInfo;
             _hasProcess = true;
         }
 
@@ -753,11 +754,21 @@ namespace EasyFramework.Packages
                 return;
 
             if (_addRequest.Status != StatusCode.Success)
-                D.Error($"{LC.Combine("Packages.InstallError")}: {_addRequest.Error.message}");
+                D.Error($"{LC.Combine("Packages.InstallError")}: {_addRequest.Error?.message ?? "unknown"}");
+            else
+            {
+                if (_operatingPackageInfo != null)
+                {
+                    _operatingPackageInfo.CurrentVersion = _operatingPackageInfo.ServerVersion;
+                    _operatingPackageInfo.PendingVersion = string.Empty;
+                    _operatingPackageInfo.NeedUpdate = false;
+                }
+            }
 
             CustomProgressWindow.CloseWindow();
             EditorApplication.update -= AddPackageProgress;
             _addRequest = null;
+            _operatingPackageInfo = null;
             _hasProcess = false;
         }
 
@@ -768,10 +779,20 @@ namespace EasyFramework.Packages
                 return;
 
             if (_removeRequest.Status != StatusCode.Success)
-                D.Error($"{LC.Combine("Packages.UnloadError")}{_removeRequest.Error.message}");
+                D.Error($"{LC.Combine("Packages.UnloadError")}{_removeRequest.Error?.message ?? "unknown"}");
+            else
+            {
+                if (_operatingPackageInfo != null)
+                {
+                    _operatingPackageInfo.CurrentVersion = "";
+                    _operatingPackageInfo.PendingVersion = string.Empty;
+                    _operatingPackageInfo.NeedUpdate = true;
+                }
+            }
 
             EditorApplication.update -= RemovePackageProgress;
             _removeRequest = null;
+            _operatingPackageInfo = null;
             _hasProcess = false;
         }
 

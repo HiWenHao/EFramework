@@ -74,9 +74,24 @@ namespace ExampleGame
             RefreshSection(firstSection);
         }
 
+        /// <summary>
+        /// 刷新指定分组的命令列表；分组不存在（如零命令或失效事件）时渲染空列表而不抛异常
+        /// <para>Refreshes a section's command list; renders an empty list when the section is
+        /// absent (e.g. zero commands or a stale event) instead of throwing.</para>
+        /// </summary>
+        /// <param name="section">分组名<para>Section name.</para></param>
         private void RefreshSection(string section)
         {
-            GmData.CurrentCommandList = GmData.Map[section];
+            // 零命令时 Map 无任何条目、firstSection 仍为空串；事件也可能带来已失效的分组名。
+            // 直接索引会抛 KeyNotFoundException，这里统一回退到空列表；非空分组逻辑保持不变。
+            // <para>With zero commands Map has no entry and firstSection stays empty; an event may
+            // also carry a stale section name. Direct indexing throws KeyNotFoundException, so fall
+            // back to an empty list; the logic for existing sections is unchanged.</para>
+            if (GmData.Map == null || string.IsNullOrEmpty(section) ||
+                !GmData.Map.TryGetValue(section, out List<GmCommandInfo> commands))
+                commands = new List<GmCommandInfo>();
+
+            GmData.CurrentCommandList = commands;
             ScrList_CommandList.Initialize(GmData.CurrentCommandList.Count);
             D.Log($"Section changed to: {section}, Count: {GmData.CurrentCommandList.Count}");
         }
