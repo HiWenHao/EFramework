@@ -118,21 +118,9 @@ namespace EasyFramework.Ui
                 }
             }
 
-            // 验证 content sizeDelta
-            if (anyFilled && autoRebuildLayout)
-            {
-                float expectedTotal = CalculateTotalSize();
-                if (direction == Direction.Vertical)
-                {
-                    if (Mathf.Abs(_contentRect.sizeDelta.y - expectedTotal) > PositionEpsilon)
-                        _contentRect.sizeDelta = new Vector2(_contentRect.sizeDelta.x, expectedTotal);
-                }
-                else
-                {
-                    if (Mathf.Abs(_contentRect.sizeDelta.x - expectedTotal) > PositionEpsilon)
-                        _contentRect.sizeDelta = new Vector2(expectedTotal, _contentRect.sizeDelta.y);
-                }
-            }
+            // 验证 content sizeDelta（统一走回写方法：含视口兜底与变更守卫）
+            if (anyFilled)
+                SyncContentSizeDelta();
 
             for (int i = newFirst; i <= newLast; i++)
             {
@@ -177,18 +165,7 @@ namespace EasyFramework.Ui
                 }
             }
 
-            // 最终 content sizeDelta 校验
-            float expectedTotalValue = CalculateTotalSize();
-            if (direction == Direction.Vertical)
-            {
-                if (Mathf.Abs(_contentRect.sizeDelta.y - expectedTotalValue) > PositionEpsilon)
-                    _contentRect.sizeDelta = new Vector2(_contentRect.sizeDelta.x, expectedTotalValue);
-            }
-            else
-            {
-                if (Mathf.Abs(_contentRect.sizeDelta.x - expectedTotalValue) > PositionEpsilon)
-                    _contentRect.sizeDelta = new Vector2(expectedTotalValue, _contentRect.sizeDelta.y);
-            }
+            SyncContentSizeDelta();
         }
 
         // 查找指定索引的 item

@@ -33,6 +33,8 @@ namespace EasyFramework.Ui
                 ? scrollRect.viewport
                 : scrollRect.GetComponent<RectTransform>();
 
+            scrollRect.movementType = ScrollRect.MovementType.Elastic;
+
             _viewportSize = GetViewportSize();
 
             if (itemPrefab != null)
@@ -172,6 +174,8 @@ namespace EasyFramework.Ui
         {
             float total = CalculateTotalSize();
 
+            float contentSize = Mathf.Max(total, GetViewportSize());
+
             // 保存当前滚动偏移，避免 sizeDelta 变更时 ScrollRect 自动钳位丢失位置
             float savedOffset = preserveScroll ? GetContentScrollOffset() : 0f;
 
@@ -180,7 +184,7 @@ namespace EasyFramework.Ui
                 _contentRect.anchorMin = new Vector2(0, 1);
                 _contentRect.anchorMax = new Vector2(1, 1);
                 _contentRect.pivot = new Vector2(0.5f, 1);
-                _contentRect.sizeDelta = new Vector2(_contentRect.sizeDelta.x, total);
+                _contentRect.sizeDelta = new Vector2(_contentRect.sizeDelta.x, contentSize);
 
                 // 恢复滚动位置（钳位到新的有效范围）
                 if (preserveScroll)
@@ -207,7 +211,7 @@ namespace EasyFramework.Ui
                 // 不能用 _viewportSize——横向时它是视口宽度（滚动轴），会让 content 高度错等于宽度。
                 float viewportHeight = _viewportRect != null ? _viewportRect.rect.height : 0f;
                 float crossHeight = viewportHeight > 0f ? viewportHeight : _contentRect.sizeDelta.y;
-                _contentRect.sizeDelta = new Vector2(total, crossHeight);
+                _contentRect.sizeDelta = new Vector2(contentSize, crossHeight);
 
                 if (preserveScroll)
                 {

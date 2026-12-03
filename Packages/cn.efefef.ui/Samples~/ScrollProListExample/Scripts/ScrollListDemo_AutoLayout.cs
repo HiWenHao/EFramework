@@ -13,11 +13,11 @@ namespace EFExample
 {
     public class ScrollListDemo_AutoLayout : MonoBehaviour
     {
-        [HeaderPro("引用", "References")]
-        public ScrollListPro ScrollList;
+        [HeaderPro("引用", "References")] public ScrollListPro ScrollList;
 
-        [HeaderPro("UI — 增删", "UI — Add/Remove")] 
+        [HeaderPro("", "", HeaderProType.Separator)] [HeaderPro("UI — 增删", "UI — Add/Remove")]
         public Button BtnAppend;
+
         public Button BtnPrepend;
         public Button BtnInsert;
         public Button BtnInsertRange;
@@ -25,11 +25,9 @@ namespace EFExample
         public Button BtnRemoveAt;
         public Button BtnClear;
 
-        [HeaderPro("UI — 批处理", "UI — Batch")]
-        public Button BtnBatch;
+        [HeaderPro("UI — 批处理", "UI — Batch")] public Button BtnBatch;
 
-        [HeaderPro("UI — 刷新", "UI — Refresh")]
-        public Button BtnRefreshVis;
+        [HeaderPro("UI — 刷新", "UI — Refresh")] public Button BtnRefreshVis;
         public Button BtnRefreshList;
         public Button BtnRefreshItem;
         public Button BtnRefreshRange;
@@ -37,30 +35,29 @@ namespace EFExample
         public Button BtnScheduleTwinPass;
         public Button BtnSetTotalCount;
 
-        [HeaderPro("UI — 尺寸", "UI — Sizing")]
-        public Button BtnExpand;
+        [HeaderPro("UI — 尺寸", "UI — Sizing")] public Button BtnExpand;
         public Button BtnUpdateSize;
         public Button BtnAnimateSize;
 
         [HeaderPro("UI — 滚动", "UI — Scrolling")]
         public Button BtnScrollTop;
+
         public Button BtnScrollBottom;
         public Button BtnScrollToIndex;
         public Button BtnScrollToIndexAnim;
 
-        [HeaderPro("UI — 查询", "UI — Query")]
-        public Button BtnSnapshot;
+        [HeaderPro("UI — 查询", "UI — Query")] public Button BtnSnapshot;
 
-        [HeaderPro("UI — 信息", "UI — Info")]
-        public Text TxtInfo;
+        [HeaderPro("UI — 信息", "UI — Info")] public Text TxtInfo;
         public Text TxtEdgeHint;
-        
+
         [HeaderPro("UI — 输入框", "UI — Input Fields")]
         public InputField IptRemoveIndex;
+
         public InputField IptScrollToIndex;
         public InputField IptScrollToIndexAnimated;
 
-        [HeaderPro("模拟数据", "Mock Data")]
+        [HeaderPro("", "", HeaderProType.Separator)] [HeaderPro("模拟数据", "Mock Data")]
         public string[] SampleTexts = new string[]
         {
             "短文本",
@@ -70,9 +67,16 @@ namespace EFExample
             "又是一段中等长度的文本，演示自适应布局。",
         };
 
+        [HeaderPro("展开的显示文本", "Expanded display text")]
         public string ExpandText = " [ 展开演示数据 ] 这些内容会撑开高度，触发布局动画。";
 
-        private bool _expanded;     // 展开
+        [HeaderPro("", "", HeaderProType.Separator)] [HeaderPro("初始化总数", "Initial Total")]
+        public int InitCount = 30;
+
+        [HeaderPro("批量插入数", "Batch insertion of data")]
+        public int InsterCount = 5;
+
+        private bool _expanded; // 展开
         private List<string> _data; // 实际数据
 
         private void Start()
@@ -84,7 +88,7 @@ namespace EFExample
             }
 
             _data = new List<string>();
-            for (int i = 0; i < 30; i++) _data.Add(GetRandomText(i));
+            for (int i = 0; i < InitCount; i++) _data.Add(GetRandomText(i));
 
             DemoScrollItem.GetData = idx => _data[idx];
             ScrollList.OnGetItemSize = _ => 120f;
@@ -93,7 +97,8 @@ namespace EFExample
             ScrollList.OnItemVisibilityChanged += (idx, v) =>
             {
                 if (TxtEdgeHint)
-                    TxtEdgeHint.text =$"#{idx}{(v ? "进" : "出")} | T={ScrollList.IsAtTop()} B={ScrollList.IsAtBottom()}";
+                    TxtEdgeHint.text =
+                        $"#{idx}{(v ? "进" : "出")} | T={ScrollList.IsAtTop()} B={ScrollList.IsAtBottom()}";
             };
 
             ScrollList.Initialize(_data.Count);
@@ -115,34 +120,34 @@ namespace EFExample
 
         private void BindButtons()
         {
-            if (BtnAppend)            BtnAppend.onClick.AddListener(OnClickAppend);
-            if (BtnPrepend)           BtnPrepend.onClick.AddListener(OnClickPrepend);
-            if (BtnInsert)            BtnInsert.onClick.AddListener(OnClickInsert);
-            if (BtnInsertRange)       BtnInsertRange.onClick.AddListener(OnClickInsertRange);
-            if (BtnRemoveLast)        BtnRemoveLast.onClick.AddListener(OnClickRemoveLast);
-            if (BtnRemoveAt)          BtnRemoveAt.onClick.AddListener(OnClickRemoveAt);
-            if (BtnClear)             BtnClear.onClick.AddListener(OnClickClear);
+            if (BtnAppend) BtnAppend.onClick.AddListener(OnClickAppend);
+            if (BtnPrepend) BtnPrepend.onClick.AddListener(OnClickPrepend);
+            if (BtnInsert) BtnInsert.onClick.AddListener(OnClickInsert);
+            if (BtnInsertRange) BtnInsertRange.onClick.AddListener(OnClickInsertRange);
+            if (BtnRemoveLast) BtnRemoveLast.onClick.AddListener(OnClickRemoveLast);
+            if (BtnRemoveAt) BtnRemoveAt.onClick.AddListener(OnClickRemoveAt);
+            if (BtnClear) BtnClear.onClick.AddListener(OnClickClear);
 
-            if (BtnBatch)             BtnBatch.onClick.AddListener(OnClickBatch);
+            if (BtnBatch) BtnBatch.onClick.AddListener(OnClickBatch);
 
-            if (BtnRefreshVis)        BtnRefreshVis.onClick.AddListener(OnClickRefreshVis);
-            if (BtnRefreshList)       BtnRefreshList.onClick.AddListener(OnClickRefreshList);
-            if (BtnRefreshItem)       BtnRefreshItem.onClick.AddListener(OnClickRefreshItem);
-            if (BtnRefreshRange)      BtnRefreshRange.onClick.AddListener(OnClickRefreshRange);
-            if (BtnRefreshContent)    BtnRefreshContent.onClick.AddListener(OnClickRefreshContent);
-            if (BtnScheduleTwinPass)  BtnScheduleTwinPass.onClick.AddListener(OnClickScheduleTwinPass);
-            if (BtnSetTotalCount)     BtnSetTotalCount.onClick.AddListener(OnClickSetTotalCount);
+            if (BtnRefreshVis) BtnRefreshVis.onClick.AddListener(OnClickRefreshVis);
+            if (BtnRefreshList) BtnRefreshList.onClick.AddListener(OnClickRefreshList);
+            if (BtnRefreshItem) BtnRefreshItem.onClick.AddListener(OnClickRefreshItem);
+            if (BtnRefreshRange) BtnRefreshRange.onClick.AddListener(OnClickRefreshRange);
+            if (BtnRefreshContent) BtnRefreshContent.onClick.AddListener(OnClickRefreshContent);
+            if (BtnScheduleTwinPass) BtnScheduleTwinPass.onClick.AddListener(OnClickScheduleTwinPass);
+            if (BtnSetTotalCount) BtnSetTotalCount.onClick.AddListener(OnClickSetTotalCount);
 
-            if (BtnExpand)            BtnExpand.onClick.AddListener(OnClickExpand);
-            if (BtnUpdateSize)        BtnUpdateSize.onClick.AddListener(OnClickUpdateSize);
-            if (BtnAnimateSize)       BtnAnimateSize.onClick.AddListener(OnClickAnimateSize);
+            if (BtnExpand) BtnExpand.onClick.AddListener(OnClickExpand);
+            if (BtnUpdateSize) BtnUpdateSize.onClick.AddListener(OnClickUpdateSize);
+            if (BtnAnimateSize) BtnAnimateSize.onClick.AddListener(OnClickAnimateSize);
 
-            if (BtnScrollTop)         BtnScrollTop.onClick.AddListener(ScrollList.ScrollToTop);
-            if (BtnScrollBottom)      BtnScrollBottom.onClick.AddListener(ScrollList.ScrollToBottom);
-            if (BtnScrollToIndex)     BtnScrollToIndex.onClick.AddListener(OnClickScrollToIndex);
+            if (BtnScrollTop) BtnScrollTop.onClick.AddListener(ScrollList.ScrollToTop);
+            if (BtnScrollBottom) BtnScrollBottom.onClick.AddListener(ScrollList.ScrollToBottom);
+            if (BtnScrollToIndex) BtnScrollToIndex.onClick.AddListener(OnClickScrollToIndex);
             if (BtnScrollToIndexAnim) BtnScrollToIndexAnim.onClick.AddListener(OnClickScrollToIndexAnim);
 
-            if (BtnSnapshot)          BtnSnapshot.onClick.AddListener(OnClickSnapshot);
+            if (BtnSnapshot) BtnSnapshot.onClick.AddListener(OnClickSnapshot);
         }
 
         private void RemoveAllListeners()
@@ -172,6 +177,7 @@ namespace EFExample
                 BtnScrollTop?.onClick.RemoveListener(ScrollList.ScrollToTop);
                 BtnScrollBottom?.onClick.RemoveListener(ScrollList.ScrollToBottom);
             }
+
             BtnScrollToIndex?.onClick.RemoveListener(OnClickScrollToIndex);
             BtnScrollToIndexAnim?.onClick.RemoveListener(OnClickScrollToIndexAnim);
             BtnSnapshot?.onClick.RemoveListener(OnClickSnapshot);
@@ -210,8 +216,8 @@ namespace EFExample
         private void OnClickInsertRange()
         {
             int idx = Mathf.Max(0, ScrollList.FirstVisibleIndex);
-            for (int i = 0; i < 3; i++) _data.Insert(idx, $"[InsertRange] {GetRandomText(idx + i)}");
-            ScrollList.InsertRange(idx, 3);
+            for (int i = 0; i < InsterCount; i++) _data.Insert(idx, $"[InsertRange] {GetRandomText(idx + i)}");
+            ScrollList.InsertRange(idx, InsterCount);
             UpdateInfo();
         }
 
@@ -240,8 +246,8 @@ namespace EFExample
         {
             _data.Clear();
             ScrollList.Clear();
-            D.Log("[Clear] 列表已清空。重新初始化 10 条数据。");
-            for (int i = 0; i < 10; i++) _data.Add(GetRandomText(i));
+            D.Log($"[Clear] 列表已清空。重新初始化 {InitCount} 条数据。");
+            for (int i = 0; i < InitCount; i++) _data.Add(GetRandomText(i));
             ScrollList.Initialize(_data.Count);
             UpdateInfo();
         }

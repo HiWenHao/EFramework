@@ -116,13 +116,26 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 同步内容尺寸
+        // 同步内容尺寸：把真实内容尺寸写回 Content，内容小于视口时按视口兜底，
+        // 保证 ScrollRect 的滚动范围与滚动条比例正确（否则可滚距离为 0，拖拽被吃掉）。
+        // 尺寸未变化时跳过赋值，避免滚动/动画期间每帧重复写引发布局抖动。
         private void SyncContentSizeDelta()
         {
+            if (_contentRect == null) return;
+
             float total = CalculateTotalSize();
-            _contentRect.sizeDelta = direction == Direction.Vertical
-                ? new Vector2(_contentRect.sizeDelta.x, total)
-                : new Vector2(total, _contentRect.sizeDelta.y);
+            float contentSize = Mathf.Max(total, GetViewportSize());
+
+            if (direction == Direction.Vertical)
+            {
+                if (Mathf.Abs(_contentRect.sizeDelta.y - contentSize) > PositionEpsilon)
+                    _contentRect.sizeDelta = new Vector2(_contentRect.sizeDelta.x, contentSize);
+            }
+            else
+            {
+                if (Mathf.Abs(_contentRect.sizeDelta.x - contentSize) > PositionEpsilon)
+                    _contentRect.sizeDelta = new Vector2(contentSize, _contentRect.sizeDelta.y);
+            }
         }
 
         // 设置 content 的 anchoredPosition
