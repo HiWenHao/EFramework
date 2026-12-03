@@ -1,11 +1,11 @@
-﻿/*
+/*
  * ================================================
  * Describe:        This script is used to validate the AOT boundary of EF.Launcher.
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 16:38:00
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-16 11:35:00
- * ScriptVersion:   0.4
+ * ModifyTime:      2026-12-03 12:00:00
+ * ScriptVersion:   0.5
  * ================================================
  */
 
@@ -292,6 +292,7 @@ namespace EasyFramework.Launcher.Editor
             CheckNotInHotUpdateList(hot, violations);
             CheckAllowedBaseIsAot(hot, violations);
             CheckRuntimeSourceBoundary(violations);
+            CheckHotUpdateNoRuntimeInitialize(index, hot, violations);
 
             if (violations.Count == 0)
             {
@@ -433,6 +434,35 @@ namespace EasyFramework.Launcher.Editor
                 if (withoutStaticConfig.IndexOf("EFC.", StringComparison.Ordinal) >= 0)
                 {
                     violations.Add(LC.Format("Launcher.BootEfcAccess", name));
+                }
+            }
+        }
+
+        // 热更程序集禁止 RuntimeInitializeOnLoadMethod：Unity 只收集打进包体程序集的该特性，
+        // Assembly.Load 加载的热更 DLL 永远不会触发。编辑器里正常、真机上静默失效，
+        // 依赖它的初始化必须由使用方在合适的时机显式调用（框架不做隐式自动注册）。
+        private static void CheckHotUpdateNoRuntimeInitialize(AsmdefDatabase index, HotUpdateIndex hot, List<string> violations)
+        {
+            foreach (AsmdefInfo info in index.All)
+            {
+                if (info.IsEditorOnly || !hot.Contains(info))
+                    continue;
+
+                string sourceDir = Path.GetDirectoryName(info.Path);
+                if (string.IsNullOrEmpty(sourceDir) || !Directory.Exists(sourceDir))
+                    continue;
+
+                string[] files = Directory.GetFiles(sourceDir, "*.cs", SearchOption.AllDirectories);
+                foreach (string file in files)
+                {
+                    // 与 CheckRuntimeSourceBoundary 同策略：先剥注释再匹配，文档注释里提到该特性不算违规
+                    string source = StripComments(File.ReadAllText(file));
+                    if (source.IndexOf("RuntimeInitializeOnLoadMethod", StringComparison.Ordinal) < 0)
+                        continue;
+
+                    violations.Add(LC.Format("Launcher.HotUpdateRuntimeInit",
+                        info.Name, Path.GetFileName(file)));
+                    break; // 每个程序集只报一次
                 }
             }
         }

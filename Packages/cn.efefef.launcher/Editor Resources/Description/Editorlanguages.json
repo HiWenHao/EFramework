@@ -1,4 +1,4 @@
-﻿{
+{
   "LcList": [
     {
       "name": "Launcher.AboutToAdd",
@@ -334,6 +334,14 @@
       "array": [
         "Hotfix Assemblies",
         "热更程序集"
+      ]
+    },
+    {
+      "name": "Launcher.HotUpdateRuntimeInit",
+      "desc": "热更程序集使用了 RuntimeInitializeOnLoadMethod（{0}=程序集名，{1}=文件名）",
+      "array": [
+        "Hot update assembly {0} ({1}) uses [RuntimeInitializeOnLoadMethod]: the attribute is never collected for hot update DLLs loaded via Assembly.Load, so it silently does nothing on device; replace it with an explicit init call from the hot update entry.",
+        "热更程序集 {0} 的 {1} 使用了 [RuntimeInitializeOnLoadMethod]：该特性不会被 Unity 收集（热更 DLL 经 Assembly.Load 加载），真机上永远不会执行；请改为由热更入口/使用方显式调用初始化方法。"
       ]
     },
     {
