@@ -38,6 +38,7 @@ namespace EasyFramework.Launcher.Editor
 
         static LauncherToolbarButton()
         {
+            EditorApplication.delayCall += TryInject;
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
         }
 
