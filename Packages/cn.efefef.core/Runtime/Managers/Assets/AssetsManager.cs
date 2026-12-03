@@ -79,7 +79,7 @@ namespace EasyFramework.Managers.Assets
         // 避免旧句柄误释放 ReleaseAll 期间新加载的同 key 资源（代际隔离解决同 key 竞态）。
         private int _generation;
 
-        // 静态工厂注册表 —— 各包在启动时通过 RegisterAssetSystem() 注册自己的 IAssetsSystem 工厂
+        // 静态工厂注册表 —— 各包在启动时通过 Register<T>() 注册自己的 IAssetsSystem 工厂
         private static readonly Dictionary<AssetsSystemType, Func<IAssetsSystem>> Factories = new()
         {
             [AssetsSystemType.Default] = () => new DefaultAssetsSystem()
@@ -134,7 +134,7 @@ namespace EasyFramework.Managers.Assets
             // （gen=0）会与新会话句柄同代，ReleaseInternal 的代际校验失效而误释放新资源。
             // 让代际随实例单调递增（全新实例CLR默认从0起）。
             _refCounts = new Dictionary<AssetKey, int>();
-            InitDefaultAsync().Forget();
+            Register<DefaultAssetsSystem>().Forget();
         }
 
         void ISingleton.Quit()
@@ -156,7 +156,6 @@ namespace EasyFramework.Managers.Assets
             // 时若需主线程续帧（可替换 IAssetsSystem 可能真异步），同步等待会造成死锁。
             // 改为 fire-and-forget 异步销毁，通过 WaitAsync 与在途切换串行化。
             DestroyCurrentAsync().Forget();
-            // 不 Dispose _switchLock：InitDefaultAsync / 在途切换仍可能持有或等待它，随单例对象 GC。
         }
 
         // 异步销毁当前实现：等待在途切换结束后再销毁，全程不阻塞主线程
@@ -183,39 +182,9 @@ namespace EasyFramework.Managers.Assets
             }
         }
 
-        // 初始化默认实现，捕获异常避免 fire-and-forget 静默失败
-        private async UniTaskVoid InitDefaultAsync()
-        {
-            try
-            {
-                await ConfirmAssetsManagerType(AssetsSystemType.Default);
-            }
-            catch (Exception e)
-            {
-                Error($"Failed to initialize default asset system: {e}");
-            }
-        }
-
         #endregion
 
         #region 公开方法 Public Methods
-
-        /// <summary>
-        /// 注册资源管理器工厂（应在 <see cref="ISingleton.Init"/> 之前调用）
-        /// <para>Register an IAssetsSystem factory (call before <see cref="ISingleton.Init"/>)</para>
-        /// </summary>
-        /// <param name="type">资源管理器类型<para>Asset system type</para></param>
-        /// <param name="factory">工厂委托<para>Factory delegate</para></param>
-        public static void RegisterAssetSystem(AssetsSystemType type, Func<IAssetsSystem> factory)
-        {
-            if (factory == null)
-            {
-                Error($"Cannot register null factory for type: {type}");
-                return;
-            }
-
-            Factories[type] = factory;
-        }
 
         /// <summary>
         /// 设置是否输出调试日志，并同步到当前实现
@@ -230,36 +199,70 @@ namespace EasyFramework.Managers.Assets
         }
 
         /// <summary>
+        /// 注册 IAssetsSystem 实现
+        /// <para>Register an IAssetsSystem implementation</para>
+        /// </summary>
+        /// <typeparam name="T">实现类型<para>Implementation type</para></typeparam>
+        /// <param name="switchTo">true 时注册后立即切换到该实现；false 时仅注册<para>Switch to it right after registering</para></param>
+        /// <returns>切换成功返回 true；已是目标实现也视为成功<para>True on success or when already active</para></returns>
+        public async UniTask<bool> Register<T>(bool switchTo = true) where T : IAssetsSystem, new()
+        {
+            try
+            {
+                var probe = new T();
+                AssetsSystemType type = probe.SystemType;
+                Factories[type] = () => new T();
+
+                if (!switchTo)
+                    return true;
+
+                if (_isInitialized && CurrentSystemType == type && _assetsManager != null)
+                    return true;
+
+                return await ConfirmAssetsManagerType(type);
+            }
+            catch (Exception e)
+            {
+                // 异步方法内的异常必须在此捕获：调用方 .Forget() 的同步 try-catch 兜不住
+                Error($"Register<{typeof(T).Name}> failed: {e}");
+                return false;
+            }
+        }
+
+        /// <summary>
         /// 确认 / 切换资源管理器类型
         /// <para>Confirm or switch the asset manager type</para>
         /// </summary>
-        /// <param name="systemType">目标管理器类型<para>Target asset system type</para></param>
-        public async UniTask ConfirmAssetsManagerType(AssetsSystemType systemType)
+        /// <param name="systemType">目标管理器类型：<see cref="AssetsSystemType"/>
+        /// <para>Target asset system type: <see cref="AssetsSystemType"/></para></param>
+        /// <returns>True - 成功， False - 失败;<para>True - Success, False - Failure</para></returns>
+        public async UniTask<bool> ConfirmAssetsManagerType(AssetsSystemType systemType)
         {
             await _switchLock.WaitAsync();
             try
             {
                 // 拿锁后先检查退出标记：Quit 已排队销毁，此时不再装载新实现
                 if (_quitting)
-                    return;
+                    return false;
 
                 if (_isInitialized && CurrentSystemType == systemType && _assetsManager != null)
                 {
                     Warning($"Already using [{CurrentSystemType}], no switch needed.");
-                    return;
+                    return false;
                 }
 
                 if (!Factories.TryGetValue(systemType, out var factory) || factory == null)
                 {
-                    Error($"No factory registered for {systemType}. Call RegisterAssetSystem() first.");
-                    return;
+                    Error(
+                        $"The {systemType} factory has not been registered. Please first call Register<T>() for registration.");
+                    return false;
                 }
 
                 IAssetsSystem newManager = factory();
                 if (newManager == null)
                 {
                     Error($"Factory for {systemType} returned null.");
-                    return;
+                    return false;
                 }
 
                 newManager.OpenDebug = OpenDebug;
@@ -270,7 +273,7 @@ namespace EasyFramework.Managers.Assets
                 if (_quitting)
                 {
                     await newManager.Destroy();
-                    return;
+                    return false;
                 }
 
                 var oldManager = _assetsManager;
@@ -287,6 +290,7 @@ namespace EasyFramework.Managers.Assets
                     _generation++;
                     _refCounts?.Clear();
                 }
+
                 _assetsManager = newManager;
                 CurrentSystemType = systemType;
                 _isInitialized = true;
@@ -297,6 +301,8 @@ namespace EasyFramework.Managers.Assets
             {
                 _switchLock.Release();
             }
+
+            return true;
         }
 
         /// <summary>

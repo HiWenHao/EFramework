@@ -40,7 +40,11 @@ namespace EFExample
 
         private static async UniTaskVoid Run()
         {
-            await EF.Assets.ConfirmAssetsManagerType(AssetsSystemType.YooAsset);
+            if (!await EF.Assets.Register<YooAssetsSystem>())
+            {
+                D.Error("切换加载器失败，请检查");
+                return;
+            }
 
             //UI进入
             UiManager.Instance.OpenView<UiAView>().Forget();

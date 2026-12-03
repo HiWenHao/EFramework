@@ -18,12 +18,20 @@ namespace EasyFramework.Managers.Assets
     {
         /// <summary>
         /// 默认资源管理器 - Resources
+        /// <para>Default Explorer - Resources</para>
         /// </summary>
         Default,
-        
+
         /// <summary>
         /// Yoo资源管理器
+        /// <para>Plugin: YooAsset </para>
         /// </summary>
         YooAsset,
+
+        /// <summary>
+        /// 自定义加载管理器
+        /// <para>Custom loading manager</para>
+        /// </summary>
+        Other,
     }
 }
