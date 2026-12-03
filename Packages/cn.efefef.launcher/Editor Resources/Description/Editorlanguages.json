@@ -647,6 +647,102 @@
         "Fall back to a project-wide .dll.bytes search",
         "目录里找不到时，全 Assets 搜索同名 .dll.bytes"
       ]
+    },
+    {
+      "name": "Launcher.Tooltip",
+      "desc": "工具栏启动按钮提示",
+      "array": [
+        "Open scene 0 in Build Settings and play",
+        "打开 Build Settings 索引 0 的场景并运行"
+      ]
+    },
+    {
+      "name": "Launcher.StopTooltip",
+      "desc": "工具栏运行时停止提示",
+      "array": [
+        "Stop play mode and restore the previous scene",
+        "停止运行并恢复之前的场景"
+      ]
+    },
+    {
+      "name": "Launcher.CannotStart",
+      "desc": "无法启动标题",
+      "array": [
+        "Cannot start Launcher",
+        "无法启动 Launcher"
+      ]
+    },
+    {
+      "name": "Launcher.NoEnabledScene",
+      "desc": "无启用场景",
+      "array": [
+        "No enabled scene in Build Settings. Add and enable a scene in File > Build Settings first.",
+        "Build Settings 中没有启用的场景，请先在 File > Build Settings 中添加并启用场景。"
+      ]
+    },
+    {
+      "name": "Launcher.OpenSceneFailed",
+      "desc": "打开场景失败",
+      "array": [
+        "Failed to open scene: {0}\n{1}",
+        "无法打开场景：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Launcher.Confirm",
+      "desc": "确定",
+      "array": [
+        "OK",
+        "确定"
+      ]
+    },
+    {
+      "name": "Launcher.RestoreFailed",
+      "desc": "恢复场景失败日志",
+      "array": [
+        "[ LauncherToolbar ] Failed to restore scene '{0}': {1}",
+        "[ LauncherToolbar ] 恢复场景 '{0}' 失败：{1}"
+      ]
+    },
+    {
+      "name": "Launcher.UnsavedTitle",
+      "desc": "未保存场景",
+      "array": [
+        "Scene not in Build Settings",
+        "场景不在 Build Settings 中"
+      ]
+    },
+    {
+      "name": "Launcher.UnsavedMessage",
+      "desc": "询问是否保存并加入BuildSettings",
+      "array": [
+        "The current scene is not in Build Settings. Save it and add it to Build Settings before launching?",
+        "当前场景不在 Build Settings 中，是否保存并加入 Build Settings 后再启动？"
+      ]
+    },
+    {
+      "name": "Launcher.SaveAndContinue",
+      "desc": "加入 BuildSettings 并跳回",
+      "array": [
+        "Add to Build Settings and return",
+        "加入 BuildSettings 并跳回"
+      ]
+    },
+    {
+      "name": "Launcher.DontSaveAndContinue",
+      "desc": "不保存直接启动",
+      "array": [
+        "Launch without adding",
+        "不加入，直接启动"
+      ]
+    },
+    {
+      "name": "Launcher.Cancel",
+      "desc": "取消",
+      "array": [
+        "Cancel",
+        "取消"
+      ]
     }
   ]
 }
