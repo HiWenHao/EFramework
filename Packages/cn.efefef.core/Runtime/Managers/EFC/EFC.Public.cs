@@ -13,6 +13,7 @@
 using EasyFramework;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 
 /// <summary>
@@ -48,6 +49,14 @@ public sealed partial class EFC
             }
         }
     }
+
+    /// <summary>
+    /// 框架生命周期令牌：Initialize 时重建、QuitGames 时取消。
+    /// 传给 UniTask 的等待方法，退出后等待会立刻终止，避免恢复执行时访问已卸载的单例。
+    /// <para>Framework lifetime token: renewed on Initialize, cancelled on QuitGames.
+    /// Pass to UniTask waits so pending tasks abort instead of resuming after teardown.</para>
+    /// </summary>
+    public static CancellationToken LifetimeToken => _lifetimeCts?.Token ?? CancellationToken.None;
 
     /// <summary>
     /// 是否允许创建/注册单例：只有显式 Initialize 后、且未处于退出流程时才允许。
@@ -196,6 +205,8 @@ public sealed partial class EFC
             if (!_inRunning || _quitting) return;
             _inRunning = false;
             _quitting = true;
+            // 取消在途异步任务：绑定 LifetimeToken 的等待会立刻终止，避免退出后恢复执行访问已卸载的单例
+            CancelLifetime();
         }
 
         try
@@ -224,11 +235,11 @@ public sealed partial class EFC
 
             List<ISingleton> all = Registry.SnapshotAll();
             all.Sort(SingletonOrderComparison);
-            for (int i = 0; i < all.Count; i++)
+            foreach (var singleton in all)
             {
                 try
                 {
-                    Registry.Unregister(all[i], destroyGameObject: true);
+                    Registry.Unregister(singleton, destroyGameObject: true);
                 }
                 catch (Exception e)
                 {
@@ -255,8 +266,8 @@ public sealed partial class EFC
 
             // 完整卸载两个根节点（宿主挂在 Managers 上，随之销毁）；Destroy 延迟帧末，
             // 期间本帧回调不会再创建单例（_inRunning 为 false 且 _monoEfc 已置空）
-            if (singletonRoot != null) Destroy(singletonRoot.gameObject);
-            if (managersRoot != null) Destroy(managersRoot.gameObject);
+            if (singletonRoot) Destroy(singletonRoot.gameObject);
+            if (managersRoot) Destroy(managersRoot.gameObject);
         }
         finally
         {

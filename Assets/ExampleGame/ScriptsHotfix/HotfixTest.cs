@@ -81,7 +81,8 @@ namespace EFExample
         {
             for (int i = 0; i < 20; i++)
             {
-                await UniTask.WaitForSeconds(0.1f);
+                await UniTaskToolkit.Wait(0.1f);
+                //if (!EFC.IsRunning) return;
                 await UiManager.Instance.OpenViewOverlay<PopupView, string>($"\t{i}\tIndex");
             }
         }

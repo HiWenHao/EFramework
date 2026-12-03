@@ -14,6 +14,7 @@
 using EasyFramework;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -50,6 +51,9 @@ public sealed partial class EFC : MonoBehaviour
 
     // 正在退出：退出期间的 Register 不得恢复驱动
     private static volatile bool _quitting;
+
+    // 框架生命周期令牌源：Initialize 重建、QuitGames 取消，用于取消在途的异步任务
+    private static volatile CancellationTokenSource _lifetimeCts;
 
     // 框架宿主实例；使用 Unity 重载 == 判定 fake-null
     private static EFC _monoEfc;
@@ -120,6 +124,7 @@ public sealed partial class EFC : MonoBehaviour
         if (Projects == null)
             D.Error(LogTag + "找不到 Resources/Configs/ProjectConfig，语言默认值与内置资源路径不可用。请确认资产位于某个 Resources 目录下。");
 
+        RebuildLifetime();
         _inRunning = true;
         SubscribeLowMemory();
     }
@@ -307,16 +312,16 @@ public sealed partial class EFC : MonoBehaviour
     // 确保宿主存活：OnDestroy 之后再次 Register 时用于恢复真实帧泵
     private static void CreateHost()
     {
-        if (_monoEfc != null) return;
+        if (_monoEfc) return;
 
-        if (Manager == null)
+        if (!Manager)
         {
             GameObject managersRoot = new GameObject(ManagersRootName);
             DontDestroyOnLoad(managersRoot);
             Manager = managersRoot.transform;
         }
 
-        if (Singleton == null)
+        if (!Singleton)
         {
             GameObject singletonRoot = new GameObject(SingletonRootName);
             DontDestroyOnLoad(singletonRoot);
@@ -332,8 +337,28 @@ public sealed partial class EFC : MonoBehaviour
         EfcState.Reset();
         _inRunning = false;
         _quitting = false;
+        CancelLifetime();
         // 泛型静态缓存无法在此直接清空，递增代数让下一会话首次访问时重建
         Generation++;
+    }
+
+    // 重建生命周期令牌源：新会话开始，旧的已取消实例可以释放
+    private static void RebuildLifetime()
+    {
+        var old = _lifetimeCts;
+        _lifetimeCts = new CancellationTokenSource();
+        if (old == null) return;
+        old.Cancel();
+        old.Dispose();
+    }
+
+    // 取消生命周期：框架退出时让所有绑定 LifetimeToken 的异步任务立刻终止
+    private static void CancelLifetime()
+    {
+        var cts = _lifetimeCts;
+        if (cts == null || cts.IsCancellationRequested)
+            return;
+        cts.Cancel();
     }
 
     // 恢复驱动：先确保宿主真实存在，再置运行标志，避免"标志为真但帧泵不存在"
@@ -345,6 +370,7 @@ public sealed partial class EFC : MonoBehaviour
         lock (LockObj)
         {
             if (_inRunning || _quitting) return;
+            RebuildLifetime();
             _inRunning = true;
         }
 
