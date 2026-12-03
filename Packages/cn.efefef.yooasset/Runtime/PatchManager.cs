@@ -1,11 +1,11 @@
-﻿/*
+/*
  * ================================================
  * Describe:        用来处理补丁热更
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:04
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-29 15:03:04
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-03 15:30:00
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -227,7 +227,7 @@ namespace EasyFramework.Managers.Assets
 
         /// <summary>
         /// [分包] 检查单个子包的更新<br/>
-        /// 依次执行：初始化 → 请求远端版本 → 版本对比 → 更新 Manifest
+        /// 依次执行：初始化 → 请求远端版本 → 版本对比 → 更新 Manifest（版本相同也会执行清单更新）
         /// </summary>
         private async UniTask<bool> CheckSubPackageUpdate(SubPackageConfig cfg)
         {
@@ -277,9 +277,10 @@ namespace EasyFramework.Managers.Assets
                 info.CompletedTagVersion = info.RemoteVersion;
             }
 
-            if (!info.NeedUpdate)
-                return false;
-
+            // 版本相同也必须执行清单更新：YooAsset 的 InitializeAsync 不装载活动清单
+            // （ActiveManifest 唯一赋值点在 UpdatePackageManifestOperation），冷启动时若因
+            // “版本相同”跳过清单更新，后续加载资源会因 ActiveManifest == null 直接报错。
+            // 版本相同只是装载本地已有清单，无远端下载开销，与单包模式 CheckForUpdatePatches 行为一致。
             var manifestOp = pkg.UpdatePackageManifestAsync(info.RemoteVersion);
             await manifestOp.ToUniTask();
 
@@ -293,8 +294,9 @@ namespace EasyFramework.Managers.Assets
                 return false;
             }
 
-            D.Log($"[PatchSystem] {cfg.PackageName} 检测到更新: {info.LocalVersion} → {info.RemoteVersion}");
-            return true;
+            if (info.NeedUpdate)
+                D.Log($"[PatchSystem] {cfg.PackageName} 检测到更新: {info.LocalVersion} → {info.RemoteVersion}");
+            return info.NeedUpdate;
         }
 
         /// <summary>
