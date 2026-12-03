@@ -43,8 +43,10 @@ namespace EasyFramework.Pool
 
         private readonly List<PooledObject> _tempKeepList;          // 临时保存列表
 
+        // 当前激活对象集合：外部 Destroy 不会经过 Recycle，释放时以此剔除 fake-null 并校正计数
+        private readonly HashSet<PooledObject> _active = new();
+
 #if POOL_DEBUG
-        private readonly HashSet<PooledObject> _active = new();     // 调试用：记录当前激活的对象
         private readonly HashSet<PooledObject> _pooledSet = new();  // 调试用：记录池中空闲对象（用于重复回收检测）
 #endif
         /// <summary>
@@ -313,6 +315,7 @@ namespace EasyFramework.Pool
 
             m.OnDespawn();
 
+            _active.Remove(m);
             _activeCount = Mathf.Max(0, _activeCount - 1);
 
 #if POOL_DEBUG
@@ -325,7 +328,6 @@ namespace EasyFramework.Pool
                 DestroyInternal(m);
                 return;
             }
-            _active.Remove(m);
 #endif
 
             var go = m.gameObject;
@@ -425,7 +427,10 @@ namespace EasyFramework.Pool
 
             _releaseRequested = true;
 
-            // 已无人在用：连空闲缓存一起销毁；仍有活跃对象则保留缓存，等最后一个归还再统一销毁
+            // 已无人在用：先剔除被外部销毁的活跃对象，避免陈旧计数让池永远等不到归零
+            PruneDestroyedActive();
+
+            // 连空闲缓存一起销毁；仍有活跃对象则保留缓存，等最后一个归还再统一销毁
             if (_activeCount == 0)
                 Dispose();
         }
@@ -548,10 +553,22 @@ namespace EasyFramework.Pool
         {
             if (!_releaseRequested || _disposed)
                 return;
+
+            PruneDestroyedActive();
             if (_activeCount > 0)
                 return;
 
             Dispose();
+        }
+
+        // 剔除已被外部销毁的活跃对象，并以集合为准校正计数。
+        // 外部 Destroy(go) 不会走 Recycle，若只看 _activeCount 会一直大于 0，池根与空闲对象永不释放。
+        private void PruneDestroyedActive()
+        {
+            if (_active.Count > 0)
+                _active.RemoveWhere(x => x == null);
+
+            _activeCount = _active.Count;
         }
 
         // 创建一个新实例（不激活），并标记 IsFromPool = true。
@@ -583,13 +600,13 @@ namespace EasyFramework.Pool
         {
             var go = m.gameObject;
             go.SetActive(true);
-            m.OnSpawn();
 
+            // 先登记激活再回调 OnSpawn：若回调内归还池，Recycle 的递减能与之配对，
+            // 不会出现“对象已在池中却仍计为激活”的重复计数
+            _active.Add(m);
             _activeCount++;
 
-#if POOL_DEBUG
-            if (OpenDebug) _active.Add(m);
-#endif
+            m.OnSpawn();
         }
         
         // 彻底销毁一个 PooledObject 对应的 GameObject。
@@ -598,8 +615,8 @@ namespace EasyFramework.Pool
             if (m == null) 
                 return;
 
-#if POOL_DEBUG
             _active.Remove(m);
+#if POOL_DEBUG
             _pooledSet.Remove(m);
 #endif
 
@@ -607,7 +624,59 @@ namespace EasyFramework.Pool
                 _activeCount = Mathf.Max(0, _activeCount - 1);
             _aliveCount = Mathf.Max(0, _aliveCount - 1);
 
+            // 标记为池主动销毁，OnDestroy 不再重复回传计数
+            m.MarkDestroyedByPool();
             Object.Destroy(m.gameObject);
+        }
+
+        // 由 PooledObject.OnDestroy 调用：对象被外部销毁时同步修正池状态。
+        // 池内部销毁会先 MarkDestroyedByPool，不会走到这里。
+        internal void NotifyPooledObjectDestroyed(PooledObject m)
+        {
+            if (_disposed || ReferenceEquals(m, null))
+                return;
+
+            bool wasActive = _active.Remove(m);
+            bool wasIdle = m.IsInPool && RemoveFromIdleStack(m);
+
+#if POOL_DEBUG
+            _pooledSet.Remove(m);
+#endif
+
+            if (wasActive || wasIdle)
+                _aliveCount = Mathf.Max(0, _aliveCount - 1);
+
+            if (wasActive)
+                _activeCount = Mathf.Max(0, _activeCount - 1);
+
+            CheckPendingDispose();
+        }
+
+        // 从空闲栈中移除指定对象；栈顺序不重要，重建即可
+        private bool RemoveFromIdleStack(PooledObject target)
+        {
+            if (_stack.Count == 0)
+                return false;
+
+            bool removed = false;
+            _tempKeepList.Clear();
+            while (_stack.Count > 0)
+            {
+                var item = _stack.Pop();
+                if (!removed && ReferenceEquals(item, target))
+                {
+                    removed = true;
+                    continue;
+                }
+
+                _tempKeepList.Add(item);
+            }
+
+            for (int i = _tempKeepList.Count - 1; i >= 0; i--)
+                _stack.Push(_tempKeepList[i]);
+            _tempKeepList.Clear();
+
+            return removed;
         }
 
         private void Log(string msg)

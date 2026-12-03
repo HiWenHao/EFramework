@@ -92,6 +92,15 @@ namespace EasyFramework.Pool
         internal float IdleEnterTime { get; set; }
 
         private IPoolable[] _poolables;     // 所有实现 IPoolable 的组件
+        private bool _destroyedByPool;      // 是否由池主动销毁（避免 OnDestroy 重复回传计数）
+
+        /// <summary>
+        /// 由池在主动销毁前调用，标记该对象无需再回传销毁事件。
+        /// </summary>
+        internal void MarkDestroyedByPool()
+        {
+            _destroyedByPool = true;
+        }
         
         /// <summary>
         /// 由 GameObjectPool 调用，初始化组件。
@@ -201,6 +210,17 @@ namespace EasyFramework.Pool
             }
         }
         
+        // 外部 Destroy(go) 不会经过 Recycle；兜底通知所属池修正计数并触发待销毁判定。
+        // 池内部销毁会先 MarkDestroyedByPool，避免重复处理。
+        private void OnDestroy()
+        {
+            if (_destroyedByPool)
+                return;
+
+            if (OwnerPool is GameObjectPool pool)
+                pool.NotifyPooledObjectDestroyed(this);
+        }
+
         // 内部警告日志
         private void Warning(string msg)
         {

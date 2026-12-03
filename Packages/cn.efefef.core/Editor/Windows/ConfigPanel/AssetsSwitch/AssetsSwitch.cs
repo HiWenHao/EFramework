@@ -99,27 +99,44 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             _assets.ExampleSwitch = EditorGUILayout.ToggleLeft(LC.Combine("Core.ExampleProject"), _assets.ExampleSwitch);
             if (GUILayout.Button(LC.Combine(_assets.ExampleSwitch ? "Unload" : "Import"), GUILayout.Width(160f)))
             {
+                string examplePath = Path.Combine(Application.dataPath, EXAMPLEFOLDER);
                 if (_assets.ExampleSwitch)
                 {
-                    string path = Path.Combine(Application.dataPath, EXAMPLEFOLDER);
-                    if (Directory.Exists(path))
+                    // 删除示例工程前必须二次确认：取消时磁盘与配置保持不变
+                    if (EditorUtility.DisplayDialog(
+                            LC.Tr("卸载示例工程", "Unload Example Project"),
+                            LC.Tr("将删除 {0} 及其 .meta 文件，此操作无法撤销。是否继续？",
+                                "This will delete {0} and its .meta file. This cannot be undone. Continue?",
+                                examplePath),
+                            LC.Tr("删除", "Delete"), LC.Tr("取消", "Cancel")))
                     {
-                        Directory.Delete(path, true);
-                        File.Delete(path + ".meta");
+                        if (DeleteAssetFolder(examplePath))
+                        {
+                            _assets.ExampleSwitch = false;
+                            SaveAssetsInfo();
+                        }
                     }
-
-                    _assets.ExampleSwitch = false;
                 }
                 else
                 {
-                    string sorPath = Path.Combine(_assetsPath, EXAMPLEFOLDER);
-                    string desPath = Path.Combine(Application.dataPath, EXAMPLEFOLDER);
-                    EditorUtils.CopyFolder(sorPath, desPath);
-
-                    _assets.ExampleSwitch = true;
+                    string sourcePath = Path.Combine(_assetsPath, EXAMPLEFOLDER);
+                    if (!Directory.Exists(sourcePath))
+                    {
+                        D.Error($"[AssetsSwitch] Example source not found: {sourcePath}");
+                    }
+                    // 导入会写入/覆盖目标目录，同样先确认
+                    else if (EditorUtility.DisplayDialog(
+                                 LC.Tr("导入示例工程", "Import Example Project"),
+                                 LC.Tr("将把 {0} 复制到 {1}，同名文件会被覆盖。是否继续？",
+                                     "This will copy {0} to {1} and overwrite files with the same name. Continue?",
+                                     sourcePath, examplePath),
+                                 LC.Tr("导入", "Import"), LC.Tr("取消", "Cancel")))
+                    {
+                        EditorUtils.CopyFolder(sourcePath, examplePath);
+                        _assets.ExampleSwitch = true;
+                        SaveAssetsInfo();
+                    }
                 }
-
-                SaveAssetsInfo();
             }
 
             EditorGUILayout.EndHorizontal();
@@ -263,51 +280,85 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     isManager ? "EasyFramework/Scripts/Runtime/Managers" : "EasyFramework/ThirdPartyAssets",
                     info.Name);
 
+                string sourcePath = isLoad
+                    ? null
+                    : Path.Combine(_assetsPath, isManager ? "Scripts" : "Plugins", info.Name);
+
+                bool confirmed;
                 if (isLoad)
                 {
-                    if (Directory.Exists(path))
-                    {
-                        Directory.Delete(path, true);
-                        File.Delete(path + ".meta");
-                    }
+                    // 卸载会递归删除资源目录及 .meta，取消时不做任何磁盘改动
+                    confirmed = EditorUtility.DisplayDialog(
+                        LC.Tr("卸载资源", "Unload Asset"),
+                        LC.Tr("将删除 {0} 及其 .meta 文件，此操作无法撤销。是否继续？",
+                            "This will delete {0} and its .meta file. This cannot be undone. Continue?", path),
+                        LC.Tr("删除", "Delete"), LC.Tr("取消", "Cancel"));
+                }
+                else if (!Directory.Exists(sourcePath))
+                {
+                    D.Error($"[AssetsSwitch] Source not found: {sourcePath}");
+                    confirmed = false;
                 }
                 else
                 {
-                    string sorPath = Path.Combine(_assetsPath, isManager ? "Scripts" : "Plugins", info.Name);
-                    EditorUtils.CopyFolder(sorPath, path);
+                    // 导入会写入/覆盖目标目录，同样先确认
+                    confirmed = EditorUtility.DisplayDialog(
+                        LC.Tr("导入资源", "Import Asset"),
+                        LC.Tr("将把 {0} 复制到 {1}，同名文件会被覆盖。是否继续？",
+                            "This will copy {0} to {1} and overwrite files with the same name. Continue?",
+                            sourcePath, path),
+                        LC.Tr("导入", "Import"), LC.Tr("取消", "Cancel"));
                 }
 
-                if (isManager)
+                if (confirmed)
                 {
-                    string monoPath = Path.Combine(Application.dataPath,
-                        "EasyFramework/Scripts/Runtime/EF.Start.cs");
-                    ManagerInfo _manager = (ManagerInfo)info;
-                    if (File.Exists(monoPath))
+                    bool actionSucceeded = true;
+                    if (isLoad)
                     {
-                        string[] lines = File.ReadAllLines(monoPath);
-                        // MonoIndex 可能因源码改动而失效；load/unload 前校验索引与行前缀，
-                        // 避免注释掉错误行或误删正常代码的前两个字符
-                        if (_manager.MonoIndex >= 0 && _manager.MonoIndex < lines.Length)
-                        {
-                            string line = lines[_manager.MonoIndex];
-                            if (isLoad && !line.TrimStart().StartsWith("//"))
-                                lines[_manager.MonoIndex] = "//" + line;
-                            else if (!isLoad && line.TrimStart().StartsWith("//"))
-                            {
-                                int commentAt = line.IndexOf("//");
-                                lines[_manager.MonoIndex] = commentAt >= 0
-                                    ? line.Remove(commentAt, 2) : line;
-                            }
+                        actionSucceeded = DeleteAssetFolder(path);
+                        if (!actionSucceeded)
+                            D.Error($"[AssetsSwitch] Delete failed: {path}");
+                    }
+                    else
+                    {
+                        EditorUtils.CopyFolder(sourcePath, path);
+                    }
 
-                            File.WriteAllLines(monoPath, lines);
+                    if (actionSucceeded)
+                    {
+                        if (isManager)
+                        {
+                            string monoPath = Path.Combine(Application.dataPath,
+                                "EasyFramework/Scripts/Runtime/EF.Start.cs");
+                            ManagerInfo manager = (ManagerInfo)info;
+                            if (File.Exists(monoPath))
+                            {
+                                string[] lines = File.ReadAllLines(monoPath);
+                                // MonoIndex 可能因源码改动而失效；load/unload 前校验索引与行前缀，
+                                // 避免注释掉错误行或误删正常代码的前两个字符
+                                if (manager.MonoIndex >= 0 && manager.MonoIndex < lines.Length)
+                                {
+                                    string line = lines[manager.MonoIndex];
+                                    if (isLoad && !line.TrimStart().StartsWith("//"))
+                                        lines[manager.MonoIndex] = "//" + line;
+                                    else if (!isLoad && line.TrimStart().StartsWith("//"))
+                                    {
+                                        int commentAt = line.IndexOf("//", StringComparison.Ordinal);
+                                        lines[manager.MonoIndex] = commentAt >= 0
+                                            ? line.Remove(commentAt, 2) : line;
+                                    }
+
+                                    File.WriteAllLines(monoPath, lines);
+                                }
+                                else
+                                    D.Error($"[AssetsSwitch] MonoIndex {manager.MonoIndex} out of range in {monoPath}");
+                            }
                         }
-                        else
-                            D.Error($"[AssetsSwitch] MonoIndex {_manager.MonoIndex} out of range in {monoPath}");
+
+                        info.IsLoad = !isLoad;
+                        SaveAssetsInfo();
                     }
                 }
-
-                info.IsLoad = !isLoad;
-                SaveAssetsInfo();
             }
 
             EditorGUILayout.Space();
@@ -315,6 +366,52 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         }
 
         #endregion
+
+        // 仅允许删除工程内 Assets 下的资源，避免把任意绝对路径交给删除接口
+        static bool DeleteAssetFolder(string fullPath)
+        {
+            if (!TryGetAssetPath(fullPath, out string assetPath))
+            {
+                D.Error($"[AssetsSwitch] Refusing to delete path outside Assets: {fullPath}");
+                return false;
+            }
+
+            if (!AssetDatabase.IsValidFolder(assetPath))
+            {
+                D.Error($"[AssetsSwitch] Asset folder not found: {assetPath}");
+                return false;
+            }
+
+            // AssetDatabase.DeleteAsset 会同步处理 .meta，且受 Unity 资产管理约束
+            return AssetDatabase.DeleteAsset(assetPath);
+        }
+
+        static bool TryGetAssetPath(string path, out string assetPath)
+        {
+            assetPath = null;
+            if (string.IsNullOrEmpty(path))
+                return false;
+
+            try
+            {
+                // 先解析为绝对路径，避免 ".." 或相对路径绕过 Assets 边界
+                string fullPath = Path.GetFullPath(path).Replace('\\', '/');
+                string dataPath = Path.GetFullPath(Application.dataPath).Replace('\\', '/');
+                if (!fullPath.StartsWith(dataPath + "/", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                string relative = "Assets" + fullPath.Substring(dataPath.Length);
+                if (relative.Equals("Assets", StringComparison.OrdinalIgnoreCase))
+                    return false; // 禁止删除整个 Assets 根
+
+                assetPath = relative;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         void SaveAssetsInfo()
         {

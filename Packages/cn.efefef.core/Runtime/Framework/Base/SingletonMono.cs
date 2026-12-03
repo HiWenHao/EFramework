@@ -111,10 +111,9 @@ namespace EasyFramework
             createdNew = false;
             T instance = null;
             bool needActivate = false; // 复用的预置实例是否延迟到 Init 完成后激活
-            var existing = FindObjectsOfType<T>();
-            for (int i = 0; i < existing.Length; i++)
+            var existing = FindObjectsOfType<T>(true);
+            foreach (var candidate in existing)
             {
-                T candidate = existing[i];
                 // 只跳过 fake-null（Destroy 延迟到帧末期间仍可能被 FindObjectsOfType 找到）。
                 // 不能把 inactive 对象一律当残留销毁：场景中预置一个默认禁用、由代码在合适时机
                 // 启用的单例是常见做法，误删会丢失 Inspector 配置与预制体连线。
