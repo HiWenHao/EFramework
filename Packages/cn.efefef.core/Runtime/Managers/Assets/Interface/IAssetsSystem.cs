@@ -9,9 +9,11 @@
  * ===============================================
  */
 
+using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace EasyFramework.Managers.Assets
 {
@@ -103,7 +105,8 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         /// <param name="packageName">包名，null 表示默认包<para>Package name, null for default</para></param>
         /// <param name="path">资源路径<para>Asset path</para></param>
-        UniTask Release(string packageName, string path);
+        /// <param name="assetType">资源类型，与加载时 T 一致<para>Asset type, matching the load-time T</para></param>
+        UniTask Release(string packageName, string path, Type assetType);
 
         /// <summary>
         /// 释放所有已加载资源

@@ -67,7 +67,7 @@ namespace EasyFramework.Procedure
                 }
                 catch (Exception e)
                 {
-                    Debug.LogError(e);
+                    EasyFramework.D.Exception(e);
                 }
 
                 Context = null;
@@ -84,7 +84,8 @@ namespace EasyFramework.Procedure
         /// <returns>参数是否为指定类型</returns>
         protected bool GetParams<T>(out T param) where T : class
         {
-            if (Context.Params is T contextParams)
+            // Context 在 OnLeave 后被置 null，流程结束后误用 GetParams 不应 NRE
+            if (Context != null && Context.Params is T contextParams)
             {
                 param = contextParams;
                 return true;

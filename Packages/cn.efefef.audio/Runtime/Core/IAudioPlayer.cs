@@ -113,7 +113,10 @@ namespace EasyFramework.Audio
         /// <param name="is3D">是否按 3D 空间播放 <para>Whether to play in 3D space</para></param>
         /// <param name="pos">世界坐标 <para>World position</para></param>
         /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
-        /// <returns>循环音效播放器；失败为 null <para>Looping AudioSource, or null on failure</para></returns>
+        /// <returns>循环音效播放器；失败为 null。返回的 AudioSource 来自对象池，只能在循环音效播放期间
+        /// 传给 <see cref="StopLoopEffect"/>，不得长期持有——回收后引用会指向别的音效。
+        /// <para>Looping AudioSource, or null on failure. The returned source is pooled; only pass it to
+        /// <see cref="StopLoopEffect"/> while the loop plays — do not retain it after recycling.</para></returns>
         AudioSource PlayLoopEffect(AudioClip clip, bool is3D, Vector3 pos, float startTime);
 
         /// <summary>

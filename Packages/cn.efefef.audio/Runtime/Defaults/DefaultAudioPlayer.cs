@@ -155,8 +155,18 @@ namespace EasyFramework.Audio
             for (int i = _activeEffects.Count - 1; i >= 0; i--)
             {
                 var effect = _activeEffects[i];
-                if (effect.IsPaused || effect.Source.loop || effect.Source.isPlaying) continue;
                 if (effect.IsReleased) continue;
+                // Source 可能被外部 Destroy 成 fake-null：直接访问 .loop/.isPlaying 会报错，先清理条目
+                if (effect.Source == null)
+                {
+                    effect.CompletionSource?.TrySetResult();
+                    effect.CompletionSource = null;
+                    effect.Cancellation.Dispose();
+                    _activeEffectDict.Remove(effect.ID);
+                    _activeEffects.RemoveAt(i);
+                    continue;
+                }
+                if (effect.IsPaused || effect.Source.loop || effect.Source.isPlaying) continue;
                 effect.IsReleased = true;
                 effect.CompletionSource?.TrySetResult();
                 effect.CompletionSource = null;

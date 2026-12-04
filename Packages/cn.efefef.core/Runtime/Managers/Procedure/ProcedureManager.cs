@@ -43,6 +43,7 @@ namespace EasyFramework
         private uint _runtimeVersionSeed;   // 递增版本号
         private int _processingExit;        // 是否正在处理退出队列（防止重入） 0 = 空闲，1 = 正在处理
         private bool _isClearing;           // 是否正在清空流程栈（Switch 期间）
+        private SemaphoreSlim _switchLock;  // Switch 异步互斥：防止两次并发 Switch 交错产生双根流程
         private Stack<ProcedureInstance> _instanceStack;            // 流程实例栈（栈顶为当前活动流程）
         private Dictionary<Type, Func<IProcedure>> _factories;      // 类型 -> 工厂方法
         private ConcurrentQueue<ProcedureInstance> _pendingExits;   // 待退出的流程队列
@@ -65,9 +66,11 @@ namespace EasyFramework
             _instanceStack = new Stack<ProcedureInstance>();
             _factories = new Dictionary<Type, Func<IProcedure>>();
             _pendingExits = new ConcurrentQueue<ProcedureInstance>();
+            _switchLock = new SemaphoreSlim(1, 1);
 
-            PoolManager.Instance.CreateObjectPool(4096, () => new ProcedureContext(), x => x.Reset());
-            PoolManager.Instance.CreateObjectPool(4096, () => new ProcedureInstance(), x => x.Reset());
+            // 4096 远超实际并发流程数（受 maxDepth 100 限制），常驻内存浪费；128 足够覆盖极端嵌套
+            PoolManager.Instance.CreateObjectPool(128, () => new ProcedureContext(), x => x.Reset());
+            PoolManager.Instance.CreateObjectPool(128, () => new ProcedureInstance(), x => x.Reset());
         }
 
         //  驱动当前活动流程并处理待退出队列
@@ -136,6 +139,8 @@ namespace EasyFramework
             _instanceStack.Clear();
             _factories.Clear();
 
+            // _switchLock 不在此处 Dispose：Quit 是同步的，可能在途 Switch 正持有锁，
+            // Dispose 会与其 Release 竞态抛异常；SemaphoreSlim 无非托管资源，随宿主 GC 回收即可。
             _nextUid = 1;
         }
 
@@ -171,28 +176,37 @@ namespace EasyFramework
         /// <returns>异步操作，等待根流程完全结束后返回</returns>
         public async UniTask Switch<T>(object parameters = null) where T : IProcedure
         {
-            _isClearing = true;
-            // 抢占退出处理权，并清空待处理队列
-            Interlocked.Exchange(ref _processingExit, 1);
-            while (_pendingExits.TryDequeue(out _)) { } // 清空队列
+            // 串行化整个 Switch：两个并发调用若在 await 点交错，会各自清空栈并压入根流程，产生双根。
+            await _switchLock.WaitAsync();
             try
             {
-                while (_instanceStack.Count > 0)
+                _isClearing = true;
+                // 抢占退出处理权，并清空待处理队列
+                Interlocked.Exchange(ref _processingExit, 1);
+                while (_pendingExits.TryDequeue(out _)) { } // 清空队列
+                try
                 {
-                    var top = _instanceStack.Peek();
-                    await PopAndResumeInternal(top, ProcedureExitType.Cancelled);
+                    while (_instanceStack.Count > 0)
+                    {
+                        var top = _instanceStack.Peek();
+                        await PopAndResumeInternal(top, ProcedureExitType.Cancelled);
+                    }
                 }
+                finally
+                {
+                    _isClearing = false;
+                    Interlocked.Exchange(ref _processingExit, 0);
+                    CleanupZombiesAtTop();
+                }
+
+                bool started = await StartProcedureInternal(typeof(T), parameters, 0, false, null);
+                if (!started)
+                    Error($"Switch to {typeof(T).Name} failed: procedure not registered or depth/chains limit exceeded. Stack is now empty.");
             }
             finally
             {
-                _isClearing = false;
-                Interlocked.Exchange(ref _processingExit, 0);
-                CleanupZombiesAtTop();
+                _switchLock.Release();
             }
-
-            bool started = await StartProcedureInternal(typeof(T), parameters, 0, false, null);
-            if (!started)
-                Error($"Switch to {typeof(T).Name} failed: procedure not registered or depth/chains limit exceeded. Stack is now empty.");
         }
 
         /// <summary>
@@ -245,14 +259,17 @@ namespace EasyFramework
             var resultSource = new UniTaskCompletionSource<ProcedureResult>();
             bool started = await StartProcedureInternal(typeof(T), parameters, parentCtx.Uid, true, resultSource);
 
-            if (started)
-                return await resultSource.Task;
-
-            if (parentInst.State == ProcedureState.Suspended)
+            // 子流程未启动（前置校验失败）时必须先恢复父流程，否则父流程永久 Suspended。
+            // started=true 时父流程由子流程退出路径恢复，此处不得提前恢复。
+            if (!started && parentInst.State == ProcedureState.Suspended)
             {
                 parentInst.State = ProcedureState.Active;
                 EventManager.Instance.Publish(new ProcedureResumeEvent(parentInst.Uid, parentInst.ProcedureType, parentInst.Depth));
             }
+
+            // 启动成功 await 子流程结果；启动失败时 StartProcedureInternal 已 TrySetResult 写入真实错误码
+            if (started || resultSource.Task.Status.IsCompleted())
+                return await resultSource.Task;
 
             return new ProcedureResult(false, ProcedureExitType.NotRegistered);
         }
@@ -643,7 +660,8 @@ namespace EasyFramework
         {
             try
             {
-                await UniTask.Delay(TimeSpan.FromSeconds(defaultTimeoutSeconds), cancellationToken: token);
+                // 超时按真实时间计：timeScale=0（暂停）时流程仍应超时，避免永久挂起
+                await UniTask.Delay(TimeSpan.FromSeconds(defaultTimeoutSeconds), ignoreTimeScale: true, cancellationToken: token);
 
                 var inst = FindInstance(uid);
                 if (inst == null) return;

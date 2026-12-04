@@ -10,6 +10,7 @@
  */
 
 using System;
+using System.Threading;
 
 namespace EasyFramework.Events
 {
@@ -20,20 +21,26 @@ namespace EasyFramework.Events
     /// <typeparam name="T">事件类型<para>Event type</para></typeparam>
     internal sealed class EventSubscriptionToken<T> : IDisposable where T : struct
     {
+        private readonly EventManager _owner;
         private readonly Type _eventType;
         private readonly EfEventHandler<T> _handler;
         private readonly EfEventAsyncHandler<T> _asyncHandler;
         private bool _disposed;
 
-        public EventSubscriptionToken(Type eventType, EfEventHandler<T> handler)
+        // 供 Publish 快照执行时跳过已被注销的处理器（同一次发布中前面处理器注销了后面的）
+        internal bool IsDisposed => Volatile.Read(ref _disposed);
+
+        public EventSubscriptionToken(EventManager owner, Type eventType, EfEventHandler<T> handler)
         {
+            _owner = owner;
             _eventType = eventType;
             _handler = handler;
             _asyncHandler = null;
         }
 
-        public EventSubscriptionToken(Type eventType, EfEventAsyncHandler<T> asyncHandler)
+        public EventSubscriptionToken(EventManager owner, Type eventType, EfEventAsyncHandler<T> asyncHandler)
         {
+            _owner = owner;
             _eventType = eventType;
             _handler = null;
             _asyncHandler = asyncHandler;
@@ -48,10 +55,12 @@ namespace EasyFramework.Events
             if (_disposed)
                 return;
             _disposed = true;
+            if (_owner == null)
+                return;
             if (_handler != null)
-                EventManager.Instance.RemoveHandler<T>(_eventType, _handler);
+                _owner.RemoveHandler<T>(_eventType, _handler);
             else if (_asyncHandler != null)
-                EventManager.Instance.RemoveAsyncHandler<T>(_eventType, _asyncHandler);
+                _owner.RemoveAsyncHandler<T>(_eventType, _asyncHandler);
         }
 
         /// <summary>

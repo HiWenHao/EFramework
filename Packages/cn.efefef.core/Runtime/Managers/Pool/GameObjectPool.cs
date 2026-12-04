@@ -125,13 +125,20 @@ namespace EasyFramework.Pool
             
             _idleTimeout = idleTimeout > 0f ? idleTimeout : -1f;   // -1 表示禁用
 
+            if (initial <= 0)
+                D.Warning($"[Pool] initial={initial} is invalid, falling back to 4 for {prefab.name}.");
             int init = Mathf.Min(initial > 0 ? initial : 4, _maxSize);
             _stack = new Stack<PooledObject>(init);
             _tempKeepList = new List<PooledObject>();
 
-            // 为这个池创建一个独立的根节点，方便管理
+            // 为这个池创建一个独立的根节点，方便管理。
+            // parent 为 null 时根节点会留在场景根下、切场景即被销毁；直接在池内部构造（未经 PoolManager
+            // 设置共享根）时须自行常驻，避免池中空闲对象随场景卸载丢失。
             _root = new GameObject($"{prefab.name}_Pool").transform;
-            _root.SetParent(parent, false);
+            if (parent)
+                _root.SetParent(parent, false);
+            else
+                UnityEngine.Object.DontDestroyOnLoad(_root.gameObject);
 
             Prewarm(init);
         }
@@ -335,7 +342,7 @@ namespace EasyFramework.Pool
             m.CachedTransform.SetParent(_root, false);
 
             // 记录进入池的时间
-            m.IdleEnterTime = Time.time;
+            m.IdleEnterTime = Time.unscaledTime;
 
             // 如果空闲栈容量未满则存入，否则直接销毁
             if (_stack.Count < _maxSize)
@@ -589,7 +596,7 @@ namespace EasyFramework.Pool
             m.SetIsFromPool(true);
             
             // 初始进入池也记录时间
-            m.IdleEnterTime = Time.time;
+            m.IdleEnterTime = Time.unscaledTime;
 
             _aliveCount++;
             return m;

@@ -54,13 +54,15 @@ namespace EasyFramework
         // 驱动所有 GameObjectPool 的闲置超时清理
         void IUpdate.Update(float elapse, float realElapse)
         {
-            if ((_gameObjectPoolCleanupTick += elapse) < CleanupTick)
+            // 用 realElapse 累积：timeScale=0 时仍能触发清理（与 unscaledTime 时间基准一致）
+            if ((_gameObjectPoolCleanupTick += realElapse) < CleanupTick)
                 return;
 
             _gameObjectPoolCleanupTick = 0;
             foreach (var pool in _gameObjectPools.Values)
             {
-                pool.CleanupIdleObjects(Time.time);
+                // 用 unscaledTime：timeScale=0（暂停）时仍按真实时间清理闲置对象
+                pool.CleanupIdleObjects(Time.unscaledTime);
             }
         }
 

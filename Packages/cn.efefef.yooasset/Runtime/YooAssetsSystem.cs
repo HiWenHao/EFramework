@@ -30,7 +30,7 @@ namespace EasyFramework.Managers.Assets
         public bool OpenDebug { get; set; }
         public AssetsSystemType SystemType => AssetsSystemType.YooAsset;
 
-        /// <summary>资源句柄缓存（键 = 规范化包名 + 资源路径）<para>Asset handle cache (key = normalized package name + path)</para></summary>
+        /// <summary>资源句柄缓存（键 = 规范化包名 + 资源路径 + 类型）<para>Asset handle cache (key = normalized package name + path + type)</para></summary>
         private Dictionary<HandleKey, AssetHandle> _assetHandles;
 
         private readonly struct HandleKey : IEquatable<HandleKey>
@@ -39,23 +39,27 @@ namespace EasyFramework.Managers.Assets
              * 引用计数只在门面 AssetsManager 维护：同一 key 的 N 次 Load 在门面计数归零时才向本层发 1 次 Release。
              * 本层只负责"一个缓存条目一个句柄"，收到 Release 即真正释放，不再重复计数——
              * 否则门面只发 1 次 Release、本层却按每次 Load +1，计数永不归零导致句柄泄漏。
-             * 句柄键 = 规范化包名 + path，与门面 AssetsManager.MakeKey 用 NormalizePackageName 的结果完全一致。
+             * 句柄键 = 规范化包名 + path + 类型，与门面 AssetsManager.MakeKey 完全一致（含类型维度）。
              * 包名参与键：支持不同包同名 path 的不同资源；规范化保证 Load(path) 与
              * LoadFromPackage(默认包名, path) 落到同一条目（原始 Y3 问题）。
+             * 类型参与键：同一 path 的 Texture2D 与 Sprite 是两个独立 AssetHandle，不能合并。
              */
 
             private readonly string _package;
             private readonly string _path;
+            private readonly Type _type;
 
-            public HandleKey(string package, string path)
+            public HandleKey(string package, string path, Type type)
             {
                 _package = package ?? DefaultPackageKey;
                 _path = path;
+                _type = type;
             }
 
             public bool Equals(HandleKey other) =>
                 string.Equals(_package, other._package, StringComparison.Ordinal)
-                && string.Equals(_path, other._path, StringComparison.Ordinal);
+                && string.Equals(_path, other._path, StringComparison.Ordinal)
+                && _type == other._type;
 
             public override bool Equals(object obj) => obj is HandleKey other && Equals(other);
 
@@ -63,8 +67,9 @@ namespace EasyFramework.Managers.Assets
             {
                 unchecked
                 {
-                    return ((_package != null ? _package.GetHashCode() : 0) * 397)
-                           ^ (_path != null ? _path.GetHashCode() : 0);
+                    int hash = ((_package != null ? _package.GetHashCode() : 0) * 397)
+                               ^ (_path != null ? _path.GetHashCode() : 0);
+                    return (hash * 397) ^ (_type != null ? _type.GetHashCode() : 0);
                 }
             }
         }
@@ -186,10 +191,11 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         /// <param name="packageName">包名，null 表示默认包<para>Package name, null for default package</para></param>
         /// <param name="path">资源路径<para>Asset path</para></param>
-        public async UniTask Release(string packageName, string path)
+        /// <param name="assetType">资源类型，与加载时 T 一致<para>Asset type, matching the load-time T</para></param>
+        public async UniTask Release(string packageName, string path, Type assetType)
         {
             await UniTask.CompletedTask;
-            var key = new HandleKey(NormalizePackageName(packageName), path);
+            var key = new HandleKey(NormalizePackageName(packageName), path, assetType);
             if (_assetHandles == null || !_assetHandles.TryGetValue(key, out var handle)) return;
 
             handle.Release();
@@ -302,7 +308,7 @@ namespace EasyFramework.Managers.Assets
         private T LoadInternal<T>(ResourcePackage pkg, string path) where T : Object
         {
             var canonical = CanonicalPackageName(pkg);
-            var key = new HandleKey(canonical, path);
+            var key = new HandleKey(canonical, path, typeof(T));
             if (_assetHandles.TryGetValue(key, out var handle) && handle.IsValid)
                 return handle.AssetObject as T;
 
@@ -331,7 +337,7 @@ namespace EasyFramework.Managers.Assets
             CancellationToken token) where T : Object
         {
             var canonical = CanonicalPackageName(pkg);
-            var key = new HandleKey(canonical, path);
+            var key = new HandleKey(canonical, path, typeof(T));
             if (_assetHandles.TryGetValue(key, out var handle) && handle.IsValid)
                 return handle.AssetObject as T;
 

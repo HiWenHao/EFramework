@@ -16,9 +16,11 @@ namespace EasyFramework.Managers.Assets
 {
     /// <summary>
     /// 资源加载句柄 —— 持有一次加载的引用，Dispose 即释放该引用。
-    /// 幂等（多次 Dispose 无害）、并发安全（Interlocked）；资源必须经 <see cref="Asset"/> 访问。
+    /// 幂等（Interlocked 保证并发 Dispose 只触发一次释放）；句柄状态读写线程安全，但释放会在调用线程
+    /// 触发 Unity 卸载接口，须在主线程 Dispose。资源必须经 <see cref="Asset"/> 访问。
     /// <para>Asset load handle — holds one reference to a load; disposing releases that reference.
-    /// Idempotent, thread-safe; access the asset only via <see cref="Asset"/>.</para>
+    /// Idempotent (Interlocked); state access is thread-safe, but disposal synchronously invokes Unity unload
+    /// on the calling thread — dispose on the main thread. Access the asset only via <see cref="Asset"/>.</para>
     /// </summary>
     /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
     public sealed class AssetHandle<T> : IDisposable where T : UnityEngine.Object
@@ -64,15 +66,15 @@ namespace EasyFramework.Managers.Assets
         public bool IsValid => Volatile.Read(ref _disposed) == 0 && _asset != null;
 
         /// <summary>
-        /// 释放该句柄持有的引用；幂等且并发安全
-        /// <para>Release the reference held by this handle; idempotent and thread-safe</para>
+        /// 释放该句柄持有的引用；幂等，释放动作在调用线程触发 Unity 卸载接口，须在主线程调用
+        /// <para>Release the reference held by this handle; idempotent, invokes Unity unload on the calling thread — call on the main thread</para>
         /// </summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
             _asset = null;
-            _owner.ReleaseInternal(_packageName, _path, _generation);
+            _owner.ReleaseInternal(_packageName, _path, typeof(T), _generation);
         }
     }
 }

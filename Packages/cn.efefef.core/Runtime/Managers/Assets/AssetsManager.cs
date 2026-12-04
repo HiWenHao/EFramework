@@ -89,22 +89,25 @@ namespace EasyFramework.Managers.Assets
 
         #region 嵌套类型 Nested Types
 
-        // 引用计数复合键：区分不同资源包的同名路径
+        // 引用计数复合键：区分不同资源包、不同资源类型的同名路径
         private readonly struct AssetKey : IEquatable<AssetKey>
         {
             private readonly string _package;
             private readonly string _path;
+            private readonly Type _type;
 
-            public AssetKey(string package, string path)
+            public AssetKey(string package, string path, Type type)
             {
                 _package = package ?? DefaultPackageKey;
                 _path = path;
+                _type = type;
             }
 
             public bool Equals(AssetKey other)
             {
                 return string.Equals(_package, other._package, StringComparison.Ordinal)
-                       && string.Equals(_path, other._path, StringComparison.Ordinal);
+                       && string.Equals(_path, other._path, StringComparison.Ordinal)
+                       && _type == other._type;
             }
 
             public override bool Equals(object obj)
@@ -116,8 +119,9 @@ namespace EasyFramework.Managers.Assets
             {
                 unchecked
                 {
-                    return ((_package != null ? _package.GetHashCode() : 0) * 397)
-                           ^ (_path != null ? _path.GetHashCode() : 0);
+                    int hash = ((_package != null ? _package.GetHashCode() : 0) * 397)
+                               ^ (_path != null ? _path.GetHashCode() : 0);
+                    return (hash * 397) ^ (_type != null ? _type.GetHashCode() : 0);
                 }
             }
         }
@@ -410,17 +414,17 @@ namespace EasyFramework.Managers.Assets
 
         #region 内部方法 Internal Methods
 
-        // 构造引用计数键：包名经底层 NormalizePackageName 规范化后与 path 组成复合键。
+        // 构造引用计数键：包名经底层 NormalizePackageName 规范化后与 path、资源类型组成复合键。
         // 门面是唯一引用计数层，其键必须与底层缓存键用同一把尺子：
-        //   - 底层按 (规范包名, path) 缓存（Default 归一为空串=只按 path；YooAsset 归一为实际包名）
+        //   - 底层按 (规范包名, path, 类型) 缓存（Default 归一为空串；YooAsset 归一为实际包名）
         //   - 门面用同一个规范化结果计数，保证 Load(path) 与 LoadFromPackage(默认包名, path)
-        //     归一到同一键（修复 Y3 双句柄），同时不同包的同名 path 仍是不同键（支持分包同名资源）。
-        private AssetKey MakeKey(string packageName, string path)
+        //     归一到同一键（修复 Y3 双句柄），同时不同包、不同类型的同名 path 仍是不同键。
+        private AssetKey MakeKey(string packageName, string path, Type type)
         {
             var normalized = _assetsManager != null
                 ? _assetsManager.NormalizePackageName(packageName)
                 : DefaultPackageKey;
-            return new AssetKey(normalized, path);
+            return new AssetKey(normalized, path, type);
         }
 
         // 包装加载结果为句柄，成功时登记引用计数
@@ -432,7 +436,7 @@ namespace EasyFramework.Managers.Assets
                 return null;
             }
 
-            var key = MakeKey(packageName, path);
+            var key = MakeKey(packageName, path, typeof(T));
             int generation;
             lock (_refGate)
             {
@@ -450,7 +454,7 @@ namespace EasyFramework.Managers.Assets
 
         // 供句柄 Dispose 调用：引用计数减一，归零时释放底层资源
         // generation 为句柄创建时的代际；落后于当前代际说明其资源已被 ReleaseAll 统一释放，跳过。
-        internal void ReleaseInternal(string packageName, string path, int generation)
+        internal void ReleaseInternal(string packageName, string path, Type assetType, int generation)
         {
             // 退出流程可能已把实现与引用计数表摘走：句柄在此时 Dispose 属于正常竞态，静默忽略即可
             if (_quitting || _assetsManager == null)
@@ -460,7 +464,7 @@ namespace EasyFramework.Managers.Assets
             // 必须向持有资源的那个实现释放，而非新实现（否则释放错对象/NRE，引用计数已扣无法回滚）
             var manager = _assetsManager;
 
-            var key = MakeKey(packageName, path);
+            var key = MakeKey(packageName, path, assetType);
             bool shouldRelease;
             lock (_refGate)
             {
@@ -478,15 +482,15 @@ namespace EasyFramework.Managers.Assets
             }
 
             if (shouldRelease)
-                ReleaseUnderlyingAsync(manager, packageName, path).Forget();
+                ReleaseUnderlyingAsync(manager, packageName, path, assetType).Forget();
         }
 
         // 真正释放底层资源，隔离异常避免句柄 Dispose 抛出
-        private async UniTaskVoid ReleaseUnderlyingAsync(IAssetsSystem manager, string packageName, string path)
+        private async UniTaskVoid ReleaseUnderlyingAsync(IAssetsSystem manager, string packageName, string path, Type assetType)
         {
             try
             {
-                await manager.Release(packageName, path);
+                await manager.Release(packageName, path, assetType);
                 Log($"Released: {packageName ?? "default"}:{path}");
             }
             catch (Exception e)

@@ -30,6 +30,9 @@ namespace EasyFramework.Audio
         // 托管的资源句柄：clip 由上层 cache 长期持有，句柄随本 loader 生命周期统一释放
         private readonly Dictionary<string, System.IDisposable> _handles = new();
 
+        // URL 音频缓存（含在飞任务）：同一 URL 并发只下载一次，避免重复 new AudioClip 持续泄漏
+        private readonly Dictionary<string, UniTask<AudioClip>> _urlClips = new();
+
         public void Initialize(AudioContext context) => _context = context;
 
         public void Dispose()
@@ -38,6 +41,44 @@ namespace EasyFramework.Audio
             foreach (var handle in _handles.Values)
                 handle.Dispose();
             _handles.Clear();
+            foreach (var task in _urlClips.Values)
+            {
+                if (task.Status == UniTaskStatus.Succeeded)
+                {
+                    var clip = task.GetAwaiter().GetResult();
+                    if (clip != null)
+                        Object.Destroy(clip);
+                }
+            }
+            _urlClips.Clear();
+        }
+
+        public void Unload(string keyOrUrl)
+        {
+            if (string.IsNullOrEmpty(keyOrUrl))
+                return;
+
+            // 资源键与 LoadAsync 内部 path 对齐（AudioPath 前缀 + 按实现归一），否则释放不到句柄
+            string audioPath = EFC.Projects?.AppConst?.AudioPath ?? "Sources/";
+            string path = AssetsManager.Instance.CurrentSystemType == AssetsSystemType.Default
+                ? $"{audioPath}{keyOrUrl}"
+                : keyOrUrl;
+            if (_handles.TryGetValue(path, out var handle))
+            {
+                handle.Dispose();
+                _handles.Remove(path);
+            }
+
+            if (_urlClips.TryGetValue(keyOrUrl, out var task))
+            {
+                if (task.Status == UniTaskStatus.Succeeded)
+                {
+                    var clip = task.GetAwaiter().GetResult();
+                    if (clip != null)
+                        Object.Destroy(clip);
+                }
+                _urlClips.Remove(keyOrUrl);
+            }
         }
 
         public async UniTask<AudioClip> LoadAsync(string key, CancellationToken token)
@@ -62,6 +103,22 @@ namespace EasyFramework.Audio
         }
 
         public async UniTask<AudioClip> LoadFromUrlAsync(string url, CancellationToken token)
+        {
+            // 命中缓存或在飞任务：await 同一个任务，避免并发重复下载/重复 new AudioClip
+            if (_urlClips.TryGetValue(url, out var task))
+            {
+                var cached = await task;
+                if (cached != null)
+                    return cached;
+                _urlClips.Remove(url);
+            }
+
+            task = DownloadUrlAsync(url, token);
+            _urlClips[url] = task;
+            return await task;
+        }
+
+        private async UniTask<AudioClip> DownloadUrlAsync(string url, CancellationToken token)
         {
             using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))
             {

@@ -161,6 +161,9 @@ namespace EasyFramework
         // 获取或创建事件类型对应的泛型订阅容器（调用方需持有 _gate）
         private EventSubscriptions<T> GetOrCreateSubscriptions<T>(Type eventType) where T : struct
         {
+            // Quit 后 _subscriptions 为 null：Subscribe 必须拒绝而非 NRE（调用方常不检查返回值）
+            if (_subscriptions == null)
+                return null;
             if (_subscriptions.TryGetValue(eventType, out var boxed))
                 return (EventSubscriptions<T>)boxed;
 
@@ -192,13 +195,17 @@ namespace EasyFramework
             int count = snapshot.SyncCount;
             for (int i = 0; i < count; i++)
             {
+                var h = handlers[i];
+                // 快照在锁外执行：前面的处理器可能已注销本处理器，跳过避免调用已销毁对象
+                if (h.Token != null && h.Token.IsDisposed)
+                    continue;
                 try
                 {
-                    handlers[i].Action?.Invoke(eventData);
+                    h.Action?.Invoke(eventData);
                 }
                 catch (Exception e)
                 {
-                    Error($"{SyncHandlerErrorTag}{e}");
+                    HandlerError(SyncHandlerErrorTag, e);
                 }
             }
         }
@@ -212,7 +219,7 @@ namespace EasyFramework
             }
             catch (Exception e)
             {
-                Error($"{AsyncHandlerErrorTag}{e}");
+                HandlerError(AsyncHandlerErrorTag, e);
             }
         }
 
@@ -233,7 +240,7 @@ namespace EasyFramework
             }
             catch (Exception e)
             {
-                Error($"{AsyncHandlerErrorTag}{e}");
+                HandlerError(AsyncHandlerErrorTag, e);
             }
         }
 
@@ -279,6 +286,20 @@ namespace EasyFramework
             D.Error(msg);
         }
 
+        // 处理器异常必须带堆栈输出：原先 OpenDebug=false 时异常被完全吞掉，线上无法定位。
+        // D.Exception 可被配置为抛异常，必须兜底，否则一个处理器的异常会中断后续处理器派发。
+        private void HandlerError(string tag, Exception e)
+        {
+            try
+            {
+                D.Exception(new InvalidOperationException(tag + e.Message, e));
+            }
+            catch
+            {
+                // 日志失败不得改变事件派发控制流
+            }
+        }
+
         #endregion
 
         #region 公开方法 Public Methods
@@ -311,11 +332,18 @@ namespace EasyFramework
                 Action = handler,
                 Group = group
             };
-            var token = new EventSubscriptionToken<T>(eventType, h);
+            var token = new EventSubscriptionToken<T>(this, eventType, h);
             h.Token = token;
             lock (_gate)
             {
-                GetOrCreateSubscriptions<T>(eventType).SyncHandlers.Add(h);
+                var subs = GetOrCreateSubscriptions<T>(eventType);
+                if (subs == null)
+                {
+                    Error("Subscribe after Quit is ignored: " + eventType.Name);
+                    token.Invalidate();
+                    return token;
+                }
+                subs.SyncHandlers.Add(h);
             }
 
             return token;
@@ -339,11 +367,18 @@ namespace EasyFramework
                 Func = asyncHandler,
                 Group = group
             };
-            var token = new EventSubscriptionToken<T>(eventType, ah);
+            var token = new EventSubscriptionToken<T>(this, eventType, ah);
             ah.Token = token;
             lock (_gate)
             {
-                GetOrCreateSubscriptions<T>(eventType).AsyncHandlers.Add(ah);
+                var subs = GetOrCreateSubscriptions<T>(eventType);
+                if (subs == null)
+                {
+                    Error("Subscribe after Quit is ignored: " + eventType.Name);
+                    token.Invalidate();
+                    return token;
+                }
+                subs.AsyncHandlers.Add(ah);
             }
 
             return token;
@@ -372,7 +407,12 @@ namespace EasyFramework
                 var asyncList = snapshot.Async;
                 int asyncCount = snapshot.AsyncCount;
                 for (int i = 0; i < asyncCount; i++)
-                    FireAsync(asyncList[i].Func, eventData).Forget();
+                {
+                    var h = asyncList[i];
+                    if (h.Token != null && h.Token.IsDisposed)
+                        continue;
+                    FireAsync(h.Func, eventData).Forget();
+                }
             }
             finally
             {
@@ -413,7 +453,12 @@ namespace EasyFramework
                 {
                     tasks = pools.GetFromPool<UniTaskList>() ?? new UniTaskList();
                     for (int i = 0; i < asyncCount; i++)
-                        tasks.Add(HandleAsync(asyncList[i].Func, eventData, token));
+                    {
+                        var h = asyncList[i];
+                        if (h.Token != null && h.Token.IsDisposed)
+                            continue;
+                        tasks.Add(HandleAsync(h.Func, eventData, token));
+                    }
 
                     await UniTask.WhenAll(tasks);
                 }
