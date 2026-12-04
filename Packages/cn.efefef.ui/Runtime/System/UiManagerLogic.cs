@@ -98,15 +98,14 @@ namespace EasyFramework.Ui
                 rect.gameObject.AddComponent<GraphicRaycaster>();
             }
 
-            GameObject eventSystem = UnityEngine.EventSystems.EventSystem.current?.gameObject;
-            if (!eventSystem)
+            if (!UnityEngine.EventSystems.EventSystem.current)
             {
-                eventSystem = new GameObject("EventSystem");
-                eventSystem.AddComponent<UnityEngine.EventSystems.EventSystem>();
-                eventSystem.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+                GameObject ownedEventSystem = new GameObject("EventSystem");
+                ownedEventSystem.AddComponent<UnityEngine.EventSystems.EventSystem>();
+                ownedEventSystem.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+                ownedEventSystem.transform.SetParent(transform, false);
+                _ownedEventSystem = ownedEventSystem;
             }
-
-            eventSystem.transform.parent = transform;
 
             _autoDestroyDic = new Dictionary<IUiView, float>();
             _childViewDic = new Dictionary<IUiView, ChildViewCollection>();
@@ -117,6 +116,16 @@ namespace EasyFramework.Ui
 
         void IUpdate.Update(float elapse, float realElapse)
         {
+            if (_ownedEventSystem)
+            {
+                var current = UnityEngine.EventSystems.EventSystem.current;
+                if (current && current.gameObject != _ownedEventSystem)
+                {
+                    DestroyObj(_ownedEventSystem);
+                    _ownedEventSystem = null;
+                }
+            }
+
             //  用户接管模式：只做幂等挂载（覆盖渲染器晚就绪）；指定相机被销毁则清标记回退自动
             if (_cameraModeManual)
             {
@@ -167,7 +176,7 @@ namespace EasyFramework.Ui
                 for (int i = uiViews.Value.Count - 1; i >= 0; i--)
                 {
                     var uiView = uiViews.Value[i];
-                    if (uiView.View == null || uiView.View.gameObject == null)
+                    if (!uiView.View || !uiView.View.gameObject)
                     {
                         _viewStackDic[uiViews.Key].RemoveAt(i);
                         _autoDestroyDic.Remove(uiView);
@@ -178,7 +187,13 @@ namespace EasyFramework.Ui
 
                     if (uiViews.Key != UIViewType.Cache)
                     {
+                        int countBefore = uiViews.Value.Count;
                         uiView.Update(elapse, realElapse);
+                        if (uiViews.Value.Count != countBefore)
+                        {
+                            int newIndex = uiViews.Value.IndexOf(uiView);
+                            i = newIndex < 0 ? uiViews.Value.Count : newIndex;
+                        }
                         continue;
                     }
 
@@ -206,7 +221,7 @@ namespace EasyFramework.Ui
                 for (int i = children.Length - 1; i >= 0; i--)
                 {
                     var child = children[i];
-                    if (child.View == null || child.View.gameObject == null)
+                    if (!child.View || !child.View.gameObject)
                     {
                         //  已随父级外部销毁，不走 DestroyChildView：此处摘除登记并释放句柄
                         collection.Remove(child);
@@ -260,7 +275,7 @@ namespace EasyFramework.Ui
             _childParentDic = null;
 
             //  先恢复 SafeArea 容器锚点并移除适配器，再销毁相机，避免当帧 Canvas 引用已销毁相机
-            if (_safeAreaFitter != null)
+            if (_safeAreaFitter)
             {
                 _safeAreaFitter.Restore();
                 DestroyObj(_safeAreaFitter);

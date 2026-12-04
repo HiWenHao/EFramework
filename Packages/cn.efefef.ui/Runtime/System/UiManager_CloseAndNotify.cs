@@ -68,7 +68,8 @@ namespace EasyFramework.Ui
                 predecessorWasActive = predecessor.View &&
                                        predecessor.View.gameObject &&
                                        predecessor.View.gameObject.activeSelf;
-                ViewEnable(predecessor);
+                //  恢复前驱不置顶：当前视图还在播放关闭动画，前驱置顶会遮挡动画
+                ViewEnable(predecessor, bringToFront: false);
                 if (predecessor is TEnableView)
                     inject(predecessor);
                 else

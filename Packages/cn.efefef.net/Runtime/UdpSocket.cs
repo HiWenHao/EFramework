@@ -38,16 +38,10 @@ namespace EasyFramework.Systems.Net
 
         #region Properties
 
-        /// <summary>
-        /// 是否已连接
-        /// <para>Whether connected</para>
-        /// </summary>
+        // 与接口约定的差异：以 UDP 通道是否建立为准（非握手确认的连接态）
         public bool IsConnected => _client != null;
 
-        /// <summary>
-        /// 远端地址（ip:port）
-        /// <para>Remote endpoint (ip:port)</para>
-        /// </summary>
+        // 接口实现：远端地址描述，与接口约定无行为差异
         public string RemoteEndPoint { get; private set; }
 
         /// <summary>
@@ -60,13 +54,7 @@ namespace EasyFramework.Systems.Net
 
         #region Methods
 
-        /// <summary>
-        /// 连接远端（DNS 解析 + UDP 通道就绪）。
-        /// <para>Connect to the remote (DNS resolve + UDP channel ready).</para>
-        /// </summary>
-        /// <param name="host">远端地址<para>Remote host</para></param>
-        /// <param name="port">远端端口<para>Remote port</para></param>
-        /// <returns>是否成功<para>Whether succeeded</para></returns>
+        // 与接口约定的差异：仅做 DNS 解析与 UDP 通道绑定，不等待对端响应（无 Token 时也立即置 Connected）
         public bool Connect(string host, int port)
         {
             Close();
@@ -108,14 +96,7 @@ namespace EasyFramework.Systems.Net
             }
         }
 
-        /// <summary>
-        /// 发送数据
-        /// <para>Send data</para>
-        /// </summary>
-        /// <param name="data">数据缓冲<para>Data buffer</para></param>
-        /// <param name="offset">起始偏移<para>Start offset</para></param>
-        /// <param name="count">发送字节数<para>Byte count to send</para></param>
-        /// <returns>实际发送字节数；失败返回 -1<para>Bytes sent; -1 on failure</para></returns>
+        // 接口实现：非 0 偏移时需复制缓冲（已连接 UdpClient 的二参重载不支持 offset），与接口约定行为一致
         public int Send(byte[] data, int offset, int count)
         {
             if (_client == null) return -1;
@@ -136,14 +117,7 @@ namespace EasyFramework.Systems.Net
             }
         }
 
-        /// <summary>
-        /// 非阻塞接收
-        /// <para>Non-blocking receive</para>
-        /// </summary>
-        /// <param name="buffer">接收缓冲<para>Receive buffer</para></param>
-        /// <param name="offset">写入起始偏移<para>Write start offset</para></param>
-        /// <param name="capacity">接收缓冲剩余容量<para>Remaining buffer capacity</para></param>
-        /// <returns>收到的字节数；无数据返回 0；出错返回 -1<para>Bytes received; 0 when nothing available; -1 on error</para></returns>
+        // 与接口约定的差异：Receive 每包分配新数组再拷贝到调用方缓冲（2 次 GC 分配）；超容量截断并返回 -1
         public int TryReceive(byte[] buffer, int offset, int capacity)
         {
             if (_client == null) return -1;
@@ -173,10 +147,7 @@ namespace EasyFramework.Systems.Net
             }
         }
 
-        /// <summary>
-        /// 关闭通道
-        /// <para>Close the channel</para>
-        /// </summary>
+        // 接口实现：关闭 UdpClient 并清空远端地址，与接口约定无行为差异
         public void Close()
         {
             _client?.Close();

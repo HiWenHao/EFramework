@@ -61,6 +61,10 @@ namespace EasyFramework.Ui
 
         private uint _serialId; // 页面序列号
 
+        // 场景未提供 EventSystem 时由本管理器创建并持有（挂在自身层级下，随生命周期销毁）；
+        // 场景自带的实例不接管、不设 parent，随场景卸载，避免出现双输入模块
+        private GameObject _ownedEventSystem;
+
         /// <summary> 缓存销毁倒计时（秒），主视图与子面板缓存共用 </summary>
         private Dictionary<IUiView, float> _autoDestroyDic;
 

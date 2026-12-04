@@ -193,11 +193,11 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 - ★★【歧】"并发安全"注释误导。✅ 已修注释：明确 Interlocked 只保证句柄状态幂等/线程安全，释放会在调用线程触发 Unity 卸载接口，须主线程 Dispose。（彻底方案 `SwitchToMainThread` 未做，属行为变更。）
 - ★【O】无泄漏追踪。**待拍板**：编辑器终结器告警/统计窗口未做（低成本但属新增诊断设施，建议单独批次）。
 
-### 2.7 UI 系统
-- 阻断 #4、#5、#6。
-- ★★★【B】Update 里倒序遍历视图栈时，如果某个视图的 Update 一次关闭了多个视图，索引会越界。
-- ★★★【B】重新打开一个不在栈顶的 Page 时，不会把它移到栈顶，也不会调整渲染顺序（整个 Runtime 都没有调用 `SetAsLastSibling`）。
-- ★★★【B】场景里已有的 EventSystem 被挪进 UiManager（跟着进了 DontDestroyOnLoad）。后续场景自带 EventSystem 时会出现两个；UiManager 销毁时还会把它一起删掉。
+### 2.7 UI 系统 ⚠️ 修复已落地、待审核（2026-12-04，提交 23c4d312）
+- ★★★【B】Update 倒序遍历视图栈时，如果某个视图的 Update 一次关闭了多个视图，索引会越界。⚠️ 修复已落地：`UiManagerLogic.Update` 在视图 Update 前记录列表长度，长度变化时用 `IndexOf(uiView)` 重定位索引（自身被移除则回退到新栈顶）。
+- ★★★【B】重新打开一个不在栈顶的 Page 时，不会把它移到栈顶，也不会调整渲染顺序（整个 Runtime 都没有调用 `SetAsLastSibling`）。⚠️ 修复已落地：`ViewEnable` 增加 `bringToFront` 参数——重新打开时把视图移到类型栈顶并 `SetAsLastSibling`；关闭流程的前驱恢复（`CloseViewCore` / `CloseAndNotifyCore`）传 false，避免前驱置顶遮挡仍在播放的关闭动画（主控静态核验发现并回修的回归）。
+- ★★★【B】场景里已有的 EventSystem 被挪进 UiManager（跟着进了 DontDestroyOnLoad）。后续场景自带 EventSystem 时会出现两个；UiManager 销毁时还会把它一起删掉。⚠️ 修复已落地：场景自带时只认不拿、不设 parent；仅场景缺失时自建并挂 UiManager 层级；Update 中若自建实例与 `EventSystem.current` 不同则销毁自建实例，避免双输入模块。
+- **审核状态**：修复由主控执行（子代理额度已耗尽）。派独立 AI 审核代理两次均返回 429（额度用尽），直连审核调用同样被限流，**未取得审核通过结论**。按流程不标记「已修复」，待额度恢复后补审或人工复核；需 Unity 编译与编辑器实测（尤其 Page 置顶与切场景 EventSystem 切换）。
 - ★★【B】带参数的 `CloseView` 在动画开始前就调用了 `Disable(args)`；如果关闭被"重新打开"中断，关闭钩子已经执行了，视图却还开着。父视图进缓存后，子面板仍在被 Update。整个 UI 根节点都受安全区约束，全屏背景在刘海区会露黑边。
 - ★★【B】打开 UI 用的是同步 Load，WebGL 不支持。
 - ★★【歧】`AutoDestroy=true` 的实际含义是"关闭后进缓存"，命名与行为相反。

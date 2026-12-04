@@ -171,19 +171,32 @@ namespace EasyFramework.Ui
         /// </summary>
         /// <param name="uiView">要启用的 View<para>The view to enable</para></param>
         /// <param name="isChild">是否为子面板模式<para>Whether this is a child view</para></param>
+        /// <param name="bringToFront">是否置顶：重新打开活跃视窗时为 true；关闭流程中恢复前驱时传 false，避免遮挡仍在播放的关闭动画
+        /// <para>Whether to bring the view to front; false when restoring a predecessor during close to avoid covering the in-flight close animation</para></param>
         /// <returns>是否成功启用<para>Whether the view was enabled</para></returns>
-        private bool ViewEnable(IUiView uiView, bool isChild = false)
+        private bool ViewEnable(IUiView uiView, bool isChild = false, bool bringToFront = true)
         {
             if (null == uiView || null == uiView.View)
                 return false;
 
             if (!isChild)
             {
-                if (!_viewStackDic[uiView.Binding.ViewType].Contains(uiView))
-                    _viewStackDic[uiView.Binding.ViewType].Add(uiView);
+                var typeStack = _viewStackDic[uiView.Binding.ViewType];
+                int idx = typeStack.IndexOf(uiView);
+                if (idx < 0)
+                    typeStack.Add(uiView);
+                else if (bringToFront && idx != typeStack.Count - 1)
+                {
+                    //  重新打开已在栈中但非栈顶的视窗：移到栈顶，保持栈序与渲染序一致
+                    typeStack.RemoveAt(idx);
+                    typeStack.Add(uiView);
+                }
 
                 if (!uiView.View.parent.Equals(_viewParentDic[uiView.Binding.ViewType]))
                     uiView.View.transform.SetParent(_viewParentDic[uiView.Binding.ViewType], false);
+                else if (bringToFront)
+                    //  同一父节点下重新打开：置为最后兄弟节点，否则渲染顺序停留在旧位置、被后开的视窗遮挡
+                    uiView.View.SetAsLastSibling();
             }
 
             _autoDestroyDic.Remove(uiView);

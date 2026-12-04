@@ -43,22 +43,13 @@ namespace EasyFramework.Ui
             }
         }
 
-        /// <summary>
-        /// 是否来自对象池（由 PooledObject 组件同步）
-        /// <para>Whether this item originates from a pool (synced by PooledObject component)</para>
-        /// </summary>
+        // 接口实现：由 PooledObject 组件同步，与接口约定无行为差异
         public bool IsFromPool { get; set; }
 
-        /// <summary>
-        /// 从池中取出时由 PoolManager 调用
-        /// <para>Called by PoolManager when retrieved from the pool</para>
-        /// </summary>
+        // 接口实现：默认空实现，子类按需重写，与接口约定无行为差异
         public virtual void OnSpawn() { }
 
-        /// <summary>
-        /// 放回池中时由 PoolManager 调用，委托到 OnRecycle
-        /// <para>Called by PoolManager when returned to the pool, delegates to OnRecycle</para>
-        /// </summary>
+        // 与接口约定的差异：额外委托到 OnRecycle 清理项自身的绑定状态
         public virtual void OnDespawn()
         {
             OnRecycle();

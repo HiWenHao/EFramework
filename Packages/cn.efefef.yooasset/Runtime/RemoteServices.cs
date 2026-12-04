@@ -34,19 +34,13 @@ namespace EasyFramework.Managers.Assets
             _fallbackHostServer = (fallbackHostServer ?? string.Empty).TrimEnd('/');
         }
 
-        /// <summary>
-        /// 获取远端主资源地址
-        /// <para>Get the main remote resource URL</para>
-        /// </summary>
+        // 接口实现：拼接主服务器地址与文件名，与接口约定无行为差异
         string IRemoteServices.GetRemoteMainURL(string fileName)
         {
             return $"{_defaultHostServer}/{fileName}";
         }
 
-        /// <summary>
-        /// 获取远端备用资源地址
-        /// <para>Get the fallback remote resource URL</para>
-        /// </summary>
+        // 接口实现：拼接备用服务器地址与文件名，与接口约定无行为差异
         string IRemoteServices.GetRemoteFallbackURL(string fileName)
         {
             return $"{_fallbackHostServer}/{fileName}";

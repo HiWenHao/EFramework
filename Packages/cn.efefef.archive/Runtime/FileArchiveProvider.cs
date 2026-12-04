@@ -162,13 +162,7 @@ namespace EasyFramework.Archive
 
         #region IArchiveProvider Implementation
 
-        /// <summary>
-        /// 加密并写入一条存档数据<para>Encrypt and write an archive entry</para>
-        /// </summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="key">数据键名<para>Data key name</para></param>
-        /// <param name="data">已序列化的 JSON 字节<para>Serialized JSON bytes</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
+        // 与接口约定的差异：数据经加密+HMAC 写为 .arc 文件，写入在线程池执行并持有 key 分片写锁
         public async UniTask SaveRawAsync(int slotId, string key, byte[] data,
             CancellationToken cancellationToken = default)
         {
@@ -297,14 +291,7 @@ namespace EasyFramework.Archive
             }
         }
 
-        /// <summary>
-        /// 读取并校验存档；主文件损坏时（若已启用备份）沿备份链回退并自愈
-        /// <para>Loads and verifies an entry; falls back through backups on corruption when backups are enabled.</para>
-        /// </summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="key">数据键名<para>Data key name</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
-        /// <returns>解密后的原始字节，不存在则返回 null<para>Decrypted raw bytes, or null if not found</para></returns>
+        // 与接口约定的差异：读取时完整校验解密与 HMAC；主档损坏时沿备份链回退并自愈
         public async UniTask<byte[]> LoadRawAsync(int slotId, string key,
             CancellationToken cancellationToken = default)
         {
@@ -419,13 +406,7 @@ namespace EasyFramework.Archive
             return null;
         }
 
-        /// <summary>
-        /// 检查存档文件是否存在<para>Check whether the archive file exists</para>
-        /// </summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="key">数据键名<para>Data key name</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
-        /// <returns>存在返回 true<para>true if found</para></returns>
+        // 接口实现：检查 .arc 文件是否存在，与接口约定无行为差异
         public UniTask<bool> ExistsAsync(int slotId, string key,
             CancellationToken cancellationToken = default)
         {
@@ -448,11 +429,7 @@ namespace EasyFramework.Archive
             };
         }
 
-        /// <summary>删除存档文件及其所有备份<para>Delete the archive file and all its backups</para></summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="key">数据键名<para>Data key name</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
-        /// <exception cref="KeyNotFoundException">目标 key 不存在时抛出（不再静默成功）<para>Thrown when the key does not exist; no longer silent.</para></exception>
+        // 与接口约定的差异：连备份文件一并删除；key 不存在时抛 KeyNotFoundException（接口约定）
         public UniTask DeleteAsync(int slotId, string key,
             CancellationToken cancellationToken = default)
         {
@@ -508,9 +485,7 @@ namespace EasyFramework.Archive
             return UniTask.CompletedTask;
         }
 
-        /// <summary>删除整个槽位目录<para>Delete the entire slot directory</para></summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
+        // 接口实现：递归删除整个槽位目录，与接口约定无行为差异
         public UniTask DeleteSlotAsync(int slotId, CancellationToken cancellationToken = default)
         {
             string slotDir = GetSlotDirectory(slotId);
@@ -520,15 +495,7 @@ namespace EasyFramework.Archive
             return UniTask.CompletedTask;
         }
 
-        /// <summary>列出槽位中所有 .arc 文件对应的<b>原始 key</b><para>List the original keys stored in all .arc files in the slot</para></summary>
-        /// <remarks>
-        /// 非 v2 / 头部损坏 / 文件名与 key 不匹配的文件无法保证 key round-trip，会被跳过并按槽位告警一次，
-        /// 不会返回文件名之类的假 key。
-        /// <para>Non-v2/corrupt files are skipped (and warned once per slot) because their keys cannot round-trip.</para>
-        /// </remarks>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
-        /// <returns>可 round-trip 的原始 key 数组<para>Array of round-trippable original key names</para></returns>
+        // 与接口约定的差异：返回 .arc 文件头中还原的原始 key；无法 round-trip 的损坏/旧格式条目跳过并按槽位告警一次
         public UniTask<string[]> ListKeysAsync(int slotId, CancellationToken cancellationToken = default)
         {
             ScanSlotEntries(slotId, out string[] keys, out List<string> unavailable);
@@ -595,10 +562,7 @@ namespace EasyFramework.Archive
             keys = keyList.ToArray();
         }
 
-        /// <summary>计算槽位中所有存档文件的总大小<para>Calculate total size of all archive files in the slot</para></summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
-        /// <returns>总字节数<para>Total size in bytes</para></returns>
+        // 接口实现：累加槽位内 .arc 文件字节数，与接口约定无行为差异
         public UniTask<long> GetSlotSizeAsync(int slotId, CancellationToken cancellationToken = default)
         {
             string slotDir = GetSlotDirectory(slotId);
@@ -612,8 +576,7 @@ namespace EasyFramework.Archive
             return UniTask.FromResult(totalSize);
         }
 
-        /// <summary>文件存储无需额外刷新<para>File storage requires no extra flush</para></summary>
-        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
+        // 与接口约定的差异：无缓冲可刷，直接返回（写入已用 WriteThrough + Flush(true)）
         public UniTask FlushAsync(CancellationToken cancellationToken = default)
         {
             return UniTask.CompletedTask;
@@ -634,11 +597,7 @@ namespace EasyFramework.Archive
 
         #region Slot Meta
 
-        /// <summary>
-        /// 保存槽位元数据（JSON 明文）<para>Save slot metadata (plain JSON)</para>
-        /// </summary>
-        /// <param name="meta">槽位元数据<para>Slot metadata</para></param>
-        /// <param name="ct">取消令牌<para>Cancellation token</para></param>
+        // 接口实现：元数据以 JSON 明文原子写盘，与接口约定无行为差异
         public async UniTask SaveMetaAsync(ArchiveSlotMeta meta, CancellationToken ct = default)
         {
             string slotDir = GetSlotDirectory(meta.slotId);
@@ -662,10 +621,7 @@ namespace EasyFramework.Archive
             }
         }
 
-        /// <summary>
-        /// 同步保存槽位元数据。<b>退出流程专用</b>，不依赖 PlayerLoop。
-        /// <para>Synchronous save metadata. <b>For shutdown paths only</b>.</para>
-        /// </summary>
+        // 同步保存槽位元数据
         public void SaveMetaSync(ArchiveSlotMeta meta)
         {
             string slotDir = GetSlotDirectory(meta.slotId);
@@ -680,12 +636,7 @@ namespace EasyFramework.Archive
             FileToolkit.WriteAllBytesAtomic(metaPath, data, keepTempOnFailure: true);
         }
 
-        /// <summary>
-        /// 读取槽位元数据<para>Load slot metadata</para>
-        /// </summary>
-        /// <param name="slotId">槽位编号<para>Slot ID</para></param>
-        /// <param name="ct">取消令牌<para>Cancellation token</para></param>
-        /// <returns>元数据，不存在则返回 null<para>Metadata, or null if not found</para></returns>
+        // 接口实现：读取槽位元数据 JSON，不存在返回 null，与接口约定无行为差异
         public async UniTask<ArchiveSlotMeta?> LoadMetaAsync(int slotId, CancellationToken ct = default)
         {
             string metaPath = Path.Combine(GetSlotDirectory(slotId), MetaFile);
@@ -697,10 +648,7 @@ namespace EasyFramework.Archive
             return JsonUtility.FromJson<ArchiveSlotMeta>(json);
         }
 
-        /// <summary>
-        /// 列出所有有效的存档槽位（异步，文件 I/O 放在线程池）。
-        /// <para>List all valid archive slots asynchronously.</para>
-        /// </summary>
+        // 与接口约定的差异：文件 I/O 放到线程池执行，避免阻塞主线程
         public async UniTask<ArchiveSlotMeta[]> ListSlotsAsync(CancellationToken ct = default)
         {
             return await UniTask.RunOnThreadPool(ListSlotsSync, cancellationToken: ct);
@@ -1388,10 +1336,7 @@ namespace EasyFramework.Archive
 
         #endregion
 
-        /// <summary>
-        /// 文件存储与加密资源清理。先等待在飞写入完成，再释放 AES，避免退出时与 Encrypt/Decrypt 竞争。
-        /// <para>Waits for in-flight writes, then releases the AES instance.</para>
-        /// </summary>
+        // 与接口约定的差异：先等待在飞写入完成再释放 AES，避免退出时与加密/解密竞争
         public void Dispose()
         {
             WaitForPendingWrites();
