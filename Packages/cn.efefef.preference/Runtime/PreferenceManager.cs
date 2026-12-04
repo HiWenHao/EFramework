@@ -1,11 +1,11 @@
 /*
  * ================================================
- * Describe:        玩家偏好管理器：存储可替换、变更通知、生命周期自动落盘
+ * Describe:        玩家偏好管理器：存储可替换、变更通知、生命周期自动落盘（Quit / 移动端退后台 / 显式 Flush）
  * Author:          Alvin8412
  * CreationTime:    2026-11-03 13:25:00
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-03 13:25:00
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-04 10:30:00
+ * ScriptVersion:   0.2
  * ===============================================
  */
 
@@ -18,11 +18,11 @@ using UnityEngine;
 namespace EasyFramework.Preference
 {
     /// <summary>
-    /// 玩家偏好管理器：在存储契约之上提供类型化读写、键级变更通知与自动落盘
-    /// <para>Preference manager: typed read/write, per-key change notification and lifecycle auto flush on top of the storage contract</para>
+    /// 玩家偏好管理器：在存储契约之上提供类型化读写、键级变更通知与自动落盘（Quit、退后台与显式 Flush 时触发）
+    /// <para>Preference manager: typed read/write, per-key change notification and lifecycle auto flush (on Quit, app pause and explicit Flush) on top of the storage contract</para>
     /// </summary>
     [Manager(Order = 99850)]
-    public sealed class PreferenceManager : MonoSingleton<PreferenceManager>, ISingleton
+    public sealed class PreferenceManager : MonoSingleton<PreferenceManager>, ISingleton, IOnAppPause
     {
         // 退订句柄
         private sealed class Subscription : IDisposable
@@ -63,9 +63,9 @@ namespace EasyFramework.Preference
         public bool OpenDebug { get; set; } = DefaultOpenDebug;
 
         /// <summary>
-        /// 每次 Set 后立即落盘（默认关闭：仅在 Quit / 显式 Flush 时落盘，避免频繁写盘）。
+        /// 每次 Set 后立即落盘（默认关闭：仅在 Quit / 退后台 / 显式 Flush 时落盘，避免频繁写盘）。
         /// 开启后进程被强杀也只丢失最后一次写入，适合关键偏好。
-        /// <para>Flush storage after every Set (off by default; writes only on Quit / explicit Flush).</para>
+        /// <para>Flush storage after every Set (off by default; writes only on Quit / app pause / explicit Flush).</para>
         /// </summary>
         public bool AutoFlush { get; set; }
 
@@ -89,6 +89,12 @@ namespace EasyFramework.Preference
             _types = null;
             _storage = null;
             _crypto = null;
+        }
+
+        // 退后台立即落盘：移动端切后台被系统杀死不会触发 Quit，未写盘数据会随进程丢失
+        public void OnAppPause(bool paused)
+        {
+            if (paused) Flush();
         }
 
         // 获取键级通知属性，首次访问时从存储回填当前值
@@ -274,6 +280,14 @@ namespace EasyFramework.Preference
         /// <returns>偏好值<para>The preference value</para></returns>
         public T Get<T>(string key, T fallback = default)
         {
+            // Quit 后 _types 为 null：安全返回回退值而非空引用（参照 EventManager Quit 后 Subscribe 的防御风格）
+            if (_types == null)
+            {
+                Warning($"Quit 后读取 [ {key} ] 已被忽略，返回回退值",
+                    $"Get [ {key} ] after Quit is ignored, fallback returned");
+                return fallback;
+            }
+
             if (_storage == null || !_storage.ExistKey(key))
                 return fallback;
 
@@ -303,6 +317,14 @@ namespace EasyFramework.Preference
         /// <param name="value">要写入的偏好值<para>The preference value to write</para></param>
         public void Set<T>(string key, T value)
         {
+            // Quit 后 _types 为 null：忽略写入而非空引用（参照 EventManager Quit 后 Subscribe 的防御风格）
+            if (_types == null)
+            {
+                Warning($"Quit 后写入 [ {key} ] 已被忽略",
+                    $"Set [ {key} ] after Quit is ignored");
+                return;
+            }
+
             if (_storage == null)
                 return;
 
