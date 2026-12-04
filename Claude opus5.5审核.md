@@ -304,5 +304,72 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 - **1.0**：冻结公开 API，标出 Obsolete 项，发布迁移说明。
 
 你看完后告诉我哪些采纳、哪些不改，以及先从哪个模块开始。现在是 Ask 模式，我不能改代码；需要我修改时，请切换到 Agent 模式。
+
+---
+
+## 六、歧义项处置方案落稿（2026-12-04 第二轮，待拍板，未动代码）
+
+> 前提：以下均为方案稿，未做任何代码改动。第 5、6 条（HTTP POST 重试、音效 API 拆分）已按用户拍板完成修复，从待决清单划掉。
+
+**6.1 Order 区间统一（对应 2.1 歧义项）**
+现状实测（grep 全部 [Manager(Order=…)]）：负值区 GameMaster=-1000；88000 Net、89100 Http、89700 Audio；99100 Archive、99400 UI、99500 Tool、99600 Assets、99650 YooAsset、99700 I18N、99750 Procedure、99800 Event、99850 Preference、99900 Pool。与三处文档注释互相矛盾。
+- 方案 A（推荐）：三段式——`<0` 开发期专用工具（GameMaster 等，Release 不参与）；`10000~89999` 外部包/业务区间（Net/Http/Audio 三个 EF 外围包视为"外圈包"留在此段，注释写明）；`≥90000` EF 框架核心保留段（现状 99100~99900 不动）。改动量：仅统一三处注释 + 新增一份区间表文档，无代码迁移。
+- 方案 B：把 Http/Audio 迁入 90000+ 段以"包归属"划分。代价：改特性值有执行顺序回归风险，收益仅是分区语义更纯。不推荐。
+
+**6.2 AutoDestroy 命名与行为相反（对应 2.7 歧义项）**
+实际含义是"关闭后进缓存复用"，名字却暗示销毁。
+- 方案 A（推荐）：新增 `CacheOnClose`（真语义），旧 `AutoDestroy` 标 `[Obsolete("语义反转，请改用 CacheOnClose")]` 委托到新属性，1.0 冻结时删除旧名。零破坏、有编译期提示。
+- 方案 B：直接改名。0.x 阶段破坏面可控，但所有调用点要同步改，违背"增量演进"。
+- 方案 C：保持现状仅文档说明。风险持续存在，不推荐。
+
+**6.3 EventManager.Enqueue 自动 Flush（对应 2.3 歧义项）**
+- 方案 A（推荐）：保持手动 Flush，接口注释写明"不实现 IUpdate，须宿主在主循环调用 Flush；否则队列滞留"。语义最小惊讶，零每帧成本。
+- 方案 B：框架每帧自动 Flush（EFC 主循环挂接）。所有 Enqueue 用户强制承担每帧成本，且引入隐藏帧行为。
+- 方案 C（折中）：懒挂接——首次 Enqueue 后若无 Flush 记录，注册一次性"下一帧 Flush"。实现复杂度略高，若要自动语义推荐此版。
+
+**6.4 Net 处理器单播覆盖（对应 2.11 歧义项）**
+- 方案 A（推荐，最小改动）：保持单播，`RegisterHandler` 覆盖已有处理器时 `D.Warning` 指出被顶掉的旧处理器。先观察是否真有多播需求再定 1.0 形态。
+- 方案 B：改 `Dictionary<opcode, List<handler>>` 多播 + 顺序派发。破坏 Register/Unregister 现有语义与返回值约定，需同步改派发遍历与注销逻辑，改动面大。
+- 注意：无论选哪个，2.11 的 ★★【B】三项（UDP 假 Connected / Update 无 try/catch / 空载荷丢弃）是独立缺陷，不在歧义范围，待额度恢复后按代码项修复。
+
+**6.5 Launcher package.json 描述与 AOT 边界（对应 2.10 歧义项）**
+- 方案：description 改为与实现一致：「AOT 阶段专用启动器；仅允许引用 EF.Core 与 UnityEngine 程序集（Editor 校验器白名单已含 EF.Core）」，同步修 `LauncherBoundaryValidator` 提示文案。纯元数据/文案改动，无行为变更。
+
+**6.6 UI 包解除 URP 硬依赖（对应 2.1/三.8）**
+- 方案 A（短期，先解安装门槛）：`cn.efefef.ui/package.json` 的 `unity` 最低版本改为 `2022.3`（与 URP 14.0.9 要求对齐），消除"声明 2021.3 却要求 URP 14"的矛盾——该项同时是 2.1 的 ★★★ 修复项，待额度恢复执行。
+- 方案 B（长期，结构化）：拆出 `cn.efefef.ui.urp` 子包承载 URP 专属逻辑（UI 相机 Overlay 挂栈等），ui 本体回归纯 UGUI。1.0 前完成可保持公开 API 冻结后的稳定。
+- 方案 C：asmdef versionDefines + 条件编译（`#if URP_14_0`）。编译复杂度高、双路径测试成本大，不推荐。
+
+**6.7 warnOnUnknownFields 名实不符（对应 2.13 歧义项）**
+名字是"警告"实际抛异常；Tooltip 又与实际触发条件相反。
+- 方案 A（推荐）：行为向名字对齐——开启后仅 `D.Warning`（列出未知字段名），不抛异常；`LoadOrCreate` 遇 JSON 解析错误一律容错回退新建存档（存档打不开不应阻断启动），严格抛异常语义只留给显式 `Load`。同时修 Tooltip 措辞。
+- 方案 B：改名 `ThrowOnUnknownFields` 保留抛异常行为。适合把"字段演进必须显式迁移"作为强约定的项目。
+- 两案共同前置：删字段导致老存档拒读的问题，推荐由 `LoadOrCreate` 容错兜底，不依赖此项拍板结果。
+
+**6.8 SetFormatArgs 格式说明符失效（对应 2.16 歧义项）**
+根因：参数先 `ToString()` 再拼接，`{0:N2}` 说明符失去类型信息。
+- 方案 A（推荐）：保留 `object[]` 重载（参数不预转字符串，`string.Format` 时保持原始类型），仅文档注明限制；顺带补一个 `SetFormatArgs(params string[])` 现状重载的注释。
+- 方案 B：强制调用方自行格式化后传 string。零改动，但把负担推给用户。
+
+**6.9 SHA-256 校验边界说明（对应 2.10 ★★【O】，纯文档）**
+- 方案：在 Launcher/下载链路文档写明：清单与 DLL 同源 CDN 下发，SHA-256 仅证完整性（防传输损坏/镜像篡改无关的意外损坏），不证来源真实（防投包需 HTTPS + 签名或固定指纹）。一句话进文档即可。
+
+---
+
+## 七、第二轮执行记录（2026-12-04）
+
+**额度状态**：GLM 套餐子代理额度于本轮中途耗尽（派发审核代理返回 429，需购买加量包；套餐 usage 接口探测 404 不可精确查询）。按既定规则停止开启新修复项，转入注释优化模式。
+
+**本轮完成**：
+1. **2.14 Preference 两项修复**（提交 f676d324）：★★★【B】实现 `IOnAppPause`（框架实际接口名，非报告笔误的 IAppPause）——`OnAppPause(true)` 即 `Flush()`，EFC 注册链路（AddToPhases→PauseListeners→DispatchPause）已逐行核验成立；★【B】Quit 后 Get/Set 空引用——`_types == null` 守卫，Get 返回回退值 / Set 忽略并双语告警。审核方式：修复由 glm-5.3 子代理执行，独立 AI 交叉审核因额度耗尽未派发，改由主控静态核验（接口存在性/自动派发注册条件/Flush 空安全/守卫语义/命名冲突），**待 Unity 编译与真机切后台实测**。
+2. **注释优化模式落地**（提交 d70a7110，规则 a/b）：PreferenceManager.OnAppPause 实现注释收敛为中文单行；JsonFileStorage / PlayerPrefStorage / XorPreferenceCrypto 三个接口实现类的全部 `IKeyValueStorage` / `IPreferenceCrypto` 实现方法删除自身双语 XML 注释、仅在与接口约定有行为差异处保留中文单行说明（接口定义文件注释完整，未动）。
+3. **【歧】项方案落稿**：第六节 6.1~6.9，均未动代码。
+
+**剩余待办（额度恢复后按序执行）**：
+- ★★★【B】代码项：2.7 UI 系统 3 项（Update 倒序越界 / 非栈顶 Page 置顶 / EventSystem 挪移）；2.8 ImagePro Shader.Find；2.9 yoo_versions 双版本源；2.1 工程/包元数据 3 项（git 依赖锁 tag、UI 包 unity 版本对齐、core 多余依赖与 asmdef 未声明引用）；2.10 Launcher AOT 元数据重复加载；2.16 I18N 语言表单次加载 + 系统语言跟随。
+- ★★【B】代码项：2.7 两项（CloseView 时序等 3 合 1、同步 Load WebGL）；2.8 SpriteAtlas 克隆泄漏；2.9 GetPackage 静默回退等 3 合 1；2.11 Net 4 项；2.13 Archive 2 项；2.16 依赖声明；2.17 RedDot 2 项；2.18 GameMaster API 一致性；2.19 ExampleGame QuitGame 竞态。
+- ★【B】/★【O】项：各模块零星项（2.9 Destroy 二次调用、2.10 OnError 同步重试、2.16 LocalizedText Update 常驻等）。
+- 【歧】项：全部待用户拍板（见第六节，含推荐方案）。
+- 注释优化模式可继续扩大范围：报告 ★ 级注释类问题尚未处理（额度持续受限时的备选工作面）。
 ​​​
 Shift + Enter 换行
