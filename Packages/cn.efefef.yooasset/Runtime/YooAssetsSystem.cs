@@ -25,7 +25,7 @@ namespace EasyFramework.Managers.Assets
     public class YooAssetsSystem : IAssetsSystem
     {
         // 默认包键名：与门面 AssetsManager 的 DefaultPackageKey 保持一致
-        private const string DefaultPackageKey = "";
+        private const string DefaultPackageKey = "DefaultPackage";
 
         public bool OpenDebug { get; set; }
         public AssetsSystemType SystemType => AssetsSystemType.YooAsset;
@@ -260,8 +260,8 @@ namespace EasyFramework.Managers.Assets
         #region 私有函数
 
         /// <summary>
-        /// 获取默认资源包 —— 路由优先级：第一个核心包 → 第一个注册包 → DefaultPackage → 兜底创建
-        /// <para>Resolve the default resource package — priority: first essential package → first registered package → DefaultPackage → fallback create</para>
+        /// 获取默认资源包 —— 路由优先级：第一个核心包 → 第一个注册包 → 单包 _package → 已创建的唯一包 → 返回 null
+        /// <para>Resolve the default resource package — priority: first essential package → first registered package → single package → the only created package → null</para>
         /// </summary>
         private ResourcePackage GetDefaultPackage()
         {
@@ -277,17 +277,22 @@ namespace EasyFramework.Managers.Assets
                 return PatchManager.Instance.GetPackage(registered[0].PackageName);
             }
 
-            var pkg = PatchManager.Instance.GetPackage("DefaultPackage");
-            if (pkg != null) return pkg;
+            var pkg = PatchManager.Instance.GetPackage(DefaultPackageKey)
+                      ?? YooAssets.TryGetPackage(DefaultPackageKey);
+            if (pkg != null)
+                return pkg;
 
-            pkg = YooAssets.TryGetPackage("DefaultPackage");
-            if (pkg == null)
-            {
-                pkg = YooAssets.CreatePackage("DefaultPackage");
-                YooAssets.SetDefaultPackage(pkg);
-            }
+            var all = YooAssets.GetAllPackages();
+            if (all.Count == 1)
+                return all[0];
 
-            return pkg;
+            //  不再兜底新建：Launcher 配置的默认包名可能不叫 DefaultPackage，贸然
+            //  CreatePackage + SetDefaultPackage 会新建一个未初始化的包把默认包顶掉。
+            //  此处返回 null，由调用方按“包不存在”处理（Load 返回 null / Error 日志）
+            Error($"Default package not found. " +
+                  "Initialize YooAsset / PatchManager before loading resources.");
+
+            return null;
         }
 
         /// <summary>

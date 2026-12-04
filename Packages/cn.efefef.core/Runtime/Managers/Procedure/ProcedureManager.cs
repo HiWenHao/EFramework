@@ -329,6 +329,8 @@ namespace EasyFramework
 
             // 资源与状态
             bool pushed = false;
+            long uid = 0;
+            uint runtimeVersion = 0;
             ProcedureInstance inst = null;
             ProcedureContext ctx = null;
 
@@ -360,6 +362,8 @@ namespace EasyFramework
                 // 正式入栈
                 _instanceStack.Push(inst);
                 pushed = true;
+                uid = inst.Uid;
+                runtimeVersion = inst.RuntimeVersion;
 
                 // ------ 阶段2：进入异步逻辑（已入栈，异常通过退出流程处理）------
                 EventManager.Instance.Publish(new ProcedureEnterEvent(inst.Uid, parentUid, targetType, newDepth));
@@ -367,6 +371,11 @@ namespace EasyFramework
                 TimeoutAsync(inst.Uid, inst.RuntimeVersion, inst.EnterTimeoutCts.Token).Forget(Exception);
 
                 await inst.Procedure.OnEnter(ctx, inst.LifecycleCts.Token);
+
+                //  await 期间实例可能已被退出回收并复用（ExitState 置位、Uid 归零或被新流程占用），
+                //  陈旧续体不得再把复用对象置为 Active / 取消其超时
+                if (IsStaleInstance(inst, uid, runtimeVersion))
+                    return true;
 
                 if (inst.ExitState == 0 && inst.State == ProcedureState.Entering)
                 {
@@ -377,37 +386,45 @@ namespace EasyFramework
             }
             catch (OperationCanceledException e)
             {
-                if (pushed)
+                // 未入栈就取消（极端边缘情况），清理资源
+                if (!pushed)
                 {
-                    // 已入栈的取消：可能是超时或 LifecycleCts 取消，走正常退出流程
-                    var reason = inst.EnterTimeoutCts.IsCancellationRequested
-                        ? ProcedureExitType.Timeout
-                        : ProcedureExitType.Cancelled;
-                    RequestExit(inst, reason, e);
-                    if (inst.CompletionSource != null)
-                        await inst.CompletionSource.Task;
-                    return true;
+                    CleanupResources(inst, ctx);
+                    return false;
                 }
 
-                // 未入栈就取消（极端边缘情况），清理资源
-                CleanupResources(inst, ctx);
-                return false;
+                //  实例在 await 期间被回收复用：退出路径已接管，不得对复用后的对象发起退出
+                if (IsStaleInstance(inst, uid, runtimeVersion))
+                    return true;
+
+                // 已入栈的取消：可能是超时或 LifecycleCts 取消，走正常退出流程
+                var reason = inst.EnterTimeoutCts?.IsCancellationRequested == true
+                    ? ProcedureExitType.Timeout
+                    : ProcedureExitType.Cancelled;
+                RequestExit(inst, reason, e);
+                if (inst.CompletionSource != null)
+                    await inst.CompletionSource.Task;
+                return true;
             }
             catch (Exception e)
             {
                 Error(e);
-                if (pushed)
+                // 未入栈异常（factory() / 池分配等），安全清理并通知调用方启动失败
+                if (!pushed)
                 {
-                    // 已入栈后异常（包含 OnEnter 异常），触发退出流程
-                    RequestExit(inst, ProcedureExitType.Exception, e);
-                    if (inst.CompletionSource != null)
-                        await inst.CompletionSource.Task;
-                    return true; // 已入栈，退出流程会接管后续
+                    CleanupResources(inst, ctx);
+                    return false;
                 }
 
-                // 未入栈异常（factory() / 池分配等），安全清理并通知调用方启动失败
-                CleanupResources(inst, ctx);
-                return false;
+                //  实例在 await 期间被回收复用：退出路径已接管，不得对复用后的对象发起退出
+                if (IsStaleInstance(inst, uid, runtimeVersion))
+                    return true;
+
+                // 已入栈后异常（包含 OnEnter 异常），触发退出流程
+                RequestExit(inst, ProcedureExitType.Exception, e);
+                if (inst.CompletionSource != null)
+                    await inst.CompletionSource.Task;
+                return true; // 已入栈，退出流程会接管后续
             }
 
             // 等待子流程完全退出（如果调用方需要）
@@ -419,6 +436,13 @@ namespace EasyFramework
             }
 
             return true;
+        }
+
+        //  实例是否为陈旧引用：await 期间实例可能已被 Reset 回池并复用（Uid 归零或被新流程占用）。
+        //  RuntimeVersion 为二次防线，防未来重置逻辑变更后 Uid 判断失效
+        private static bool IsStaleInstance(ProcedureInstance inst, long uid, uint runtimeVersion)
+        {
+            return inst == null || inst.Uid != uid || inst.RuntimeVersion != runtimeVersion;
         }
 
         // 辅助清理方法
@@ -531,7 +555,7 @@ namespace EasyFramework
                     inst.LifecycleCts?.Cancel();
 
                     using var leaveCts = new CancellationTokenSource();
-                    leaveCts.CancelAfter(TimeSpan.FromSeconds(leaveTimeoutSeconds));
+                    leaveCts.CancelAfterSlim(TimeSpan.FromSeconds(leaveTimeoutSeconds));
                     try
                     {
                         // 使用 leaveCts.Token，让 OnLeave 能响应超时取消

@@ -35,7 +35,7 @@ namespace EasyFramework.Managers.Assets
         private const string LogTag = "[ AssetsManager ] ";
 
         // 默认包的键名（用于复合键）
-        private const string DefaultPackageKey = "";
+        private const string DefaultPackageKey = "DefaultPackage";
 
         #endregion
 

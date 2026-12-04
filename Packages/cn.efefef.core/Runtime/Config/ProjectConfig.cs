@@ -3,9 +3,9 @@
  * Describe:      This script is used to  .
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-02-14 11:43:10
- * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2023-02-14 11:43:10
- * ScriptVersion: 0.1
+ * ModifyAuthor:  Alvin8412
+ * ModifyTime:    2026-12-03 16:00:00
+ * ScriptVersion: 0.2
  * ===============================================
  */
 
@@ -22,7 +22,8 @@ namespace EasyFramework
         [SerializeField, HeaderPro("自动判断显示语言", "Automatically detect display language")]
         private bool _autoLanguage = true;
 
-        [SerializeField, HeaderPro("显示语言, AutoLanguage 为 false 时生效.", "The Display Language, effective when AutoLanguage is false.")]
+        [SerializeField,
+         HeaderPro("显示语言, AutoLanguage 为 false 时生效.", "The Display Language, effective when AutoLanguage is false.")]
         private SystemLanguage _displayLanguage;
 
         /// <summary>
@@ -30,14 +31,22 @@ namespace EasyFramework
         /// <para>Automatically detect the display language; when true, DisplayLanguage is
         /// ignored and the system language is followed.</para>
         /// </summary>
-        public bool AutoLanguage { get => _autoLanguage; set => _autoLanguage = value; }
+        public bool AutoLanguage
+        {
+            get => _autoLanguage;
+            set => _autoLanguage = value;
+        }
 
         /// <summary>
         /// 显示语言（AutoLanguage 为 false 时生效；取值与编辑器语言 code 同为 SystemLanguage 枚举名）
         /// <para>The display language; effective when AutoLanguage is false. Uses the same
         /// SystemLanguage enum name as the editor language codes.</para>
         /// </summary>
-        public SystemLanguage DisplayLanguage { get => _displayLanguage; set => _displayLanguage = value; }
+        public SystemLanguage DisplayLanguage
+        {
+            get => _displayLanguage;
+            set => _displayLanguage = value;
+        }
 
         [SerializeField, HeaderPro("是否在启动时跳过 Splash（构建版请按授权要求配置）",
             "Whether to skip the splash screen at startup (configure per license terms in builds)")]
@@ -123,5 +132,17 @@ namespace EasyFramework
         private string _audioPath = "Sources/";
 
         public string AudioPath => _audioPath;
+
+        [SerializeField, HeaderPro("UI 设计基准分辨率宽", "UI design reference width for CanvasScaler ScaleWithScreenSize")]
+        private float _uiDesignWidth = 1920f;
+
+        /// <summary> UI 设计基准分辨率宽 </summary>
+        public float UIDesignWidth => _uiDesignWidth;
+
+        [SerializeField, HeaderPro("UI 设计基准分辨率高", "UI design reference height for CanvasScaler ScaleWithScreenSize")]
+        private float _uiDesignHeight = 1080f;
+
+        /// <summary> UI 设计基准分辨率高 </summary>
+        public float UIDesignHeight => _uiDesignHeight;
     }
 }

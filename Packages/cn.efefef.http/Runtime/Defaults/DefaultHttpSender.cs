@@ -10,6 +10,8 @@
  * ================================================
  */
 
+using System;
+using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine.Networking;
@@ -27,6 +29,9 @@ namespace EasyFramework.Http
         // 共享运行时上下文，仅用于读取默认值与重试策略
         private HttpContext _context;
 
+        //  文件下载临时后缀：先写临时文件，成功后改名到目标路径，失败/取消时删除
+        private const string DownloadTempSuffix = ".efdownload";
+
         #endregion
 
         #region 方法 / Methods
@@ -36,8 +41,13 @@ namespace EasyFramework.Http
         {
             var policy = _context?.RetryPolicy;
             int max = policy?.MaxRetries ?? 0;
-            int attempt = 0;
 
+            //  非幂等方法（POST 等）默认禁止自动重试：重发可能造成重复下单 / 重复支付。
+            //  仅幂等方法（GET/HEAD/PUT/DELETE）或显式开启 AllowRetryOnNonIdempotent 的请求参与重试
+            if (!IsRetryAllowed(request))
+                max = 0;
+
+            int attempt = 0;
             while (true)
             {
                 // 取消即退出：不在取消态下发起（或重试）任何请求
@@ -67,6 +77,23 @@ namespace EasyFramework.Http
             };
         }
 
+        //  判断请求是否允许自动重试：幂等方法（GET/HEAD/PUT/DELETE）默认允许；
+        //  POST 等非幂等方法（含 FormSections 表单路径，固定为 POST）必须显式开启
+        //  HttpRequest.AllowRetryOnNonIdempotent，避免写请求被执行多次
+        private static bool IsRetryAllowed(HttpRequest request)
+        {
+            if (request.FormSections != null)
+                return request.AllowRetryOnNonIdempotent;
+
+            if (string.Equals(request.Method, UnityWebRequest.kHttpVerbGET, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(request.Method, UnityWebRequest.kHttpVerbHEAD, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(request.Method, UnityWebRequest.kHttpVerbPUT, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(request.Method, UnityWebRequest.kHttpVerbDELETE, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return request.AllowRetryOnNonIdempotent;
+        }
+
         // 单次发送：构建请求 → 应用默认值 → 发送 → 收敛为 HttpResponse
         private async UniTask<HttpResponse> SendOnceAsync(HttpRequest request, CancellationToken token)
         {
@@ -87,7 +114,19 @@ namespace EasyFramework.Http
             }
             catch (UnityWebRequestException e)
             {
-                return new HttpResponse { IsSuccess = false, Error = e.Message, StatusCode = e.ResponseCode };
+                //  保留服务端错误体与状态码：业务层可读取 4xx/5xx 响应中的错误信息并区分处理
+                var response = new HttpResponse { IsSuccess = false, Error = e.Message, StatusCode = e.ResponseCode };
+                if (!string.IsNullOrEmpty(e.Text))
+                    response.Text = e.Text;
+
+                DeleteDownloadTempFile(request);
+                return response;
+            }
+            catch (OperationCanceledException)
+            {
+                // 取消是调用方主动行为：删除半截临时文件后原样透传
+                DeleteDownloadTempFile(request);
+                throw;
             }
         }
 
@@ -97,9 +136,11 @@ namespace EasyFramework.Http
             switch (request.Result)
             {
                 case HttpRequest.ResultKind.File:
+                    //  文件下载写入临时文件而非目标路径，成功后再改名，
+                    //  保证目标路径上不会残留失败/取消产生的半截文件
                     var fileRequest = new UnityWebRequest(request.Url, UnityWebRequest.kHttpVerbGET)
                     {
-                        downloadHandler = new DownloadHandlerFile(request.SavePath)
+                        downloadHandler = new DownloadHandlerFile(request.SavePath + DownloadTempSuffix)
                     };
                     return fileRequest;
 
@@ -133,6 +174,10 @@ namespace EasyFramework.Http
         // 应用来自上下文的默认值与单次请求头覆盖
         private void ApplyDefaults(UnityWebRequest uwr, HttpRequest request)
         {
+            //  上下文缺失（未初始化 / 已退出）也必须保底超时：UnityWebRequest 默认 timeout = 0
+            //  表示无限等待。兜底值取包内默认设置，避免请求无限挂起
+            uwr.timeout = request.TimeoutOverride ?? _context?.DefaultTimeout ?? HttpDefaults.TimeoutSeconds;
+
             if (_context == null) return;
 
             uwr.SetRequestHeader("User-Agent", _context.DefaultUserAgent);
@@ -144,8 +189,6 @@ namespace EasyFramework.Http
             if (request.Headers != null)
                 foreach (var kv in request.Headers)
                     uwr.SetRequestHeader(kv.Key, kv.Value);
-
-            uwr.timeout = request.TimeoutOverride ?? _context.DefaultTimeout;
 
             if (_context.CertificateHandler == null) return;
             uwr.certificateHandler = _context.CertificateHandler;
@@ -177,6 +220,12 @@ namespace EasyFramework.Http
                     break;
 
                 case HttpRequest.ResultKind.File:
+                    if (response.IsSuccess && !FinalizeSuccessFileDownload(request))
+                    {
+                        response.IsSuccess = false;
+                        response.Error = $"Failed to finalize download: {request.SavePath}";
+                    }
+
                     response.SavePath = request.SavePath;
                     break;
 
@@ -192,6 +241,47 @@ namespace EasyFramework.Http
             }
 
             return response;
+        }
+
+        //  下载成功收尾：临时文件替换到目标路径。收尾失败（磁盘满/目标被占用等 IO 异常）
+        //  按下载失败处理：保留临时文件并转成失败响应，绝不让旧目标文件丢失
+        private static bool FinalizeSuccessFileDownload(HttpRequest request)
+        {
+            if (string.IsNullOrEmpty(request.SavePath))
+                return true;
+
+            string tempPath = request.SavePath + DownloadTempSuffix;
+            if (!File.Exists(tempPath))
+                return true;
+
+            try
+            {
+                FileToolkit.ReplaceTempFile(tempPath, request.SavePath);
+                return true;
+            }
+            catch (Exception e)
+            {
+                D.Error($"[ Http ] Failed to finalize download; target file left intact: {request.SavePath} ({e.Message})");
+                return false;
+            }
+        }
+
+        //  下载失败/取消收尾：删除半截临时文件，防止下次被当成完整文件使用
+        private static void DeleteDownloadTempFile(HttpRequest request)
+        {
+            if (request.Result != HttpRequest.ResultKind.File || string.IsNullOrEmpty(request.SavePath))
+                return;
+
+            string tempPath = request.SavePath + DownloadTempSuffix;
+            try
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch (IOException)
+            {
+                //  删除失败（文件被占用等）不影响主流程：目标路径始终不会有半截文件
+            }
         }
 
         /// <summary>

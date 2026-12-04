@@ -65,6 +65,16 @@ namespace EasyFramework.Audio
         UniTask<uint> Play2DEffect(AudioClip clip, CancellationToken token, float startTime);
 
         /// <summary>
+        /// 立即播放 2D 音效并同步返回句柄（不等待播放结束）
+        /// <para>Start a 2D effect and return its handle immediately (does not wait for completion)</para>
+        /// </summary>
+        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
+        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
+        /// <returns>音效 ID；失败为 0 <para>Effect id, or 0 on failure</para></returns>
+        uint Play2DEffectImmediate(AudioClip clip, CancellationToken token, float startTime);
+
+        /// <summary>
         /// 播放 3D 音效
         /// <para>Play a 3D effect</para>
         /// </summary>
@@ -74,6 +84,26 @@ namespace EasyFramework.Audio
         /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
         /// <returns>音效 ID；失败或取消为 0 <para>Effect id, or 0 on failure/cancellation</para></returns>
         UniTask<uint> Play3DEffect(AudioClip clip, Vector3 worldPos, CancellationToken token, float startTime);
+
+        /// <summary>
+        /// 立即播放 3D 音效并同步返回句柄（不等待播放结束）
+        /// <para>Start a 3D effect and return its handle immediately (does not wait for completion)</para>
+        /// </summary>
+        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
+        /// <param name="worldPos">世界坐标 <para>World position</para></param>
+        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
+        /// <returns>音效 ID；失败为 0 <para>Effect id, or 0 on failure</para></returns>
+        uint Play3DEffectImmediate(AudioClip clip, Vector3 worldPos, CancellationToken token, float startTime);
+
+        /// <summary>
+        /// 等待指定音效播放结束。句柄须来自 Immediate 系列；音效为已结束 / 不存在 / 循环音效时 立即返回。取消等待只会结束本次 await，不会停止音效本身。
+        /// <para>Wait until the effect with the given id finishes. The id must come from the Immediate
+        /// variants; returns immediately if finished, unknown or looping. Cancelling only abandons to await, it does not stop the effect.</para>
+        /// </summary>
+        /// <param name="id">音效 ID <para>Effect id</para></param>
+        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        UniTask WaitEffectComplete(uint id, CancellationToken token);
 
         /// <summary>
         /// 播放循环音效

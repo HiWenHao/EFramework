@@ -87,21 +87,29 @@ namespace EasyFramework
         // IgnoreAutoRegister 的本地单实例缓存（不进 EFC 注册表）
         private static class IgnoredCache
         {
+            private static readonly object Lock = new object();
             private static int _generation = -1;
-            private static Lazy<T> _lazy;
+            private static T _cached;
 
             internal static T Value
             {
                 get
                 {
-                    // 关闭域重载时按会话代数重建，避免拿到上一 Play 会话的 fake-null 实例
-                    if (_generation != EFC.Generation)
+                    lock (Lock)
                     {
-                        _lazy = new Lazy<T>(() => CreateInstance(out _));
-                        _generation = EFC.Generation;
-                    }
+                        // 关闭域重载时按会话代数重建，避免拿到上一 Play 会话的 fake-null 实例；
+                        // 切场景导致对象被销毁时，Unity 重载的 == null 判定为 true，同样按需重建
+                        if (_generation == EFC.Generation && _cached) return _cached;
+                        _cached = CreateInstance(out bool createdNew);
+                        //  IgnoreAutoRegister 不进注册表也不挂父节点：新建对象必须自行
+                        //  DontDestroyOnLoad，否则切场景后被销毁、缓存里留下假 null。
+                        if (createdNew && _cached)
+                            DontDestroyOnLoad(_cached.gameObject);
 
-                    return _lazy.Value;
+                        _generation = EFC.Generation;
+
+                        return _cached;
+                    }
                 }
             }
         }

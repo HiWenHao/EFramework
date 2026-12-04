@@ -141,6 +141,15 @@ namespace EasyFramework.Http
                                  string.Equals(Method, MethodHead, StringComparison.Ordinal));
 
         /// <summary>
+        /// 非幂等请求（POST 等）是否允许自动重试。默认 false：POST 遇 5xx / 网络错误不重发，
+        /// 避免下单、支付类接口被执行多次；确认接口幂等或携带幂等键后，业务方再显式开启。
+        /// <para>Whether non-idempotent requests (POST etc.) may be auto-retried. Default false: a POST
+        /// will NOT be resent on 5xx / network errors to avoid double-charging; enable explicitly only
+        /// when the endpoint is idempotent (or carries an idempotency key).</para>
+        /// </summary>
+        public bool AllowRetryOnNonIdempotent;
+
+        /// <summary>
         /// 缓存键：方法 + 地址 + 有序请求头（值已哈希） + 请求体哈希，稳定且唯一。
         /// 请求头值统一做哈希，避免 token / Authorization 等敏感值以明文进入缓存键。
         /// <para>Cache key: method + url + sorted headers (values hashed) + body hash, stable and unique.</para>

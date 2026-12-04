@@ -5,8 +5,8 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-30 20:21
  * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-30 20:21
- * ScriptVersion: 0.1
+ * ModifyTime:    2026-12-03 16:00:00
+ * ScriptVersion: 0.2
  * ===============================================
  */
 
@@ -20,6 +20,21 @@ namespace EasyFramework.Ui
     public partial class UiManager
     {
         #region View Life Cycle - 视窗生命周期
+
+        // 视图 prefab 句柄登记（view → handle）：Instantiate 克隆不保护 AB 内资源，
+        // 句柄随 Load 即释放会让 Unload(true) 把克隆引用的贴图/材质一并卸载（表现为丢贴图/变白），
+        // 必须持有到视图销毁时再 Dispose，引用计数才能覆盖整个视图生命周期（含缓存期）。
+        private readonly Dictionary<IUiView, AssetHandle<GameObject>> _prefabHandles = new();
+
+        // 释放并移除视图的 prefab 句柄登记；无登记时静默跳过（Quit 兕底清空后，异步销毁路径会走到这里）
+        private void ReleasePrefabHandle(IUiView uiView)
+        {
+            if (_prefabHandles.TryGetValue(uiView, out var handle))
+            {
+                _prefabHandles.Remove(uiView);
+                handle?.Dispose();
+            }
+        }
 
         /// <summary>
         /// 创建并绑定 View：加载 prefab、实例化、设父节点与布局、绑定 <see cref="IUiView"/> 并唤醒。
@@ -41,19 +56,23 @@ namespace EasyFramework.Ui
                 return null;
             }
 
+            // 句柄登记到视图，销毁时释放（不能在这里立即 Dispose：原因见 _prefabHandles 注释）
             GameObject uiObj = Instantiate(prefabHandle.Asset);
-            prefabHandle.Dispose();
             UiBinding prefabBinding = uiObj.GetComponent<UiBinding>();
             if (prefabBinding == null)
             {
                 D.Error(
                     $"[ UiManager ] UI Prefab [ {viewName} ] not have component < UiBinding >, Please add a UiBinding component.");
                 DestroyObj(uiObj);
+                prefabHandle.Dispose();
                 return null;
             }
 
             RectTransform rect = uiObj.GetComponent<RectTransform>();
-            rect.SetParent(_viewParentDic[prefabBinding.ViewType]);
+            // worldPositionStays=true 会把世界姿态烘焙进 localScale（补偿祖先 DesignScale 后
+            // 视图得到 1/S 的反缩放，与 DesignScale 抵消成 1:1 像素、面板不全屏）；false 保持
+            // 预制体原始 scale，锚点/尺寸随后统一设置
+            rect.SetParent(_viewParentDic[prefabBinding.ViewType], false);
             uiObj.name = viewName;
             rect.anchorMax = Vector2.one;
             rect.anchorMin = Vector2.zero;
@@ -63,6 +82,7 @@ namespace EasyFramework.Ui
             uiView.Bind(rect, prefabBinding);
             uiView.SerialId = ++_serialId;
             uiView.Awake();
+            _prefabHandles[uiView] = prefabHandle;
             return uiView;
         }
 
@@ -89,10 +109,19 @@ namespace EasyFramework.Ui
             viewList?.Remove(uiView);
             _autoDestroyDic.Remove(uiView);
 
-            if (null == uiView.View || null == uiView.View.gameObject) return;
+            if (null == uiView.View || null == uiView.View.gameObject)
+            {
+                // GameObject 已被外部销毁：句柄仍要释放，否则引用计数泄漏
+                ReleasePrefabHandle(uiView);
+                return;
+            }
+
             uiView.Quit();
             uiView.Dispose();
             DestroyObj(uiView.View.gameObject);
+            // 释放顺序在 Quit/Dispose 之后：Unload(true) 会立即卸载 AB 内资源，
+            // 视图退出回调必须工作在完整资源上；GameObject 由 Destroy 帧末销毁，不受影响
+            ReleasePrefabHandle(uiView);
         }
 
         /// <summary>
@@ -107,10 +136,17 @@ namespace EasyFramework.Ui
             _childParentDic.Remove(child);
             _autoDestroyDic.Remove(child);
             RemoveFromChildCache(child);
-            if (null == child.View || null == child.View.gameObject) return;
+
+            if (null == child.View || null == child.View.gameObject)
+            {
+                ReleasePrefabHandle(child);
+                return;
+            }
+
             child.Quit();
             child.Dispose();
             DestroyObj(child.View.gameObject);
+            ReleasePrefabHandle(child);
         }
 
         /// <summary>

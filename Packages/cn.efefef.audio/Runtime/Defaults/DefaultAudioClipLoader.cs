@@ -30,17 +30,8 @@ namespace EasyFramework.Audio
         // 托管的资源句柄：clip 由上层 cache 长期持有，句柄随本 loader 生命周期统一释放
         private readonly Dictionary<string, System.IDisposable> _handles = new();
 
-        /// <summary>
-        /// 绑定共享上下文
-        /// <para>Bind the shared context.</para>
-        /// </summary>
-        /// <param name="context">共享运行时上下文 <para>Shared runtime context</para></param>
         public void Initialize(AudioContext context) => _context = context;
 
-        /// <summary>
-        /// 解绑上下文，并释放所有托管的资源句柄
-        /// <para>Release the context and all held asset handles.</para>
-        /// </summary>
         public void Dispose()
         {
             _context = null;
@@ -49,13 +40,6 @@ namespace EasyFramework.Audio
             _handles.Clear();
         }
 
-        /// <summary>
-        /// 按资源名加载音频
-        /// <para>Load an audio clip by asset key</para>
-        /// </summary>
-        /// <param name="key">资源键 <para>Asset key</para></param>
-        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        /// <returns>可播放的 AudioClip；失败为 null <para>Playable AudioClip, or null on failure</para></returns>
         public async UniTask<AudioClip> LoadAsync(string key, CancellationToken token)
         {
             // AudioPath 来自 core 的 AppConstConfig（默认 "Sources/"），不是业务工程常量。
@@ -77,13 +61,6 @@ namespace EasyFramework.Audio
             return handle.Asset;
         }
 
-        /// <summary>
-        /// 按 URL 下载并解码音频
-        /// <para>Download and decode an audio clip by URL</para>
-        /// </summary>
-        /// <param name="url">网络音频直链 <para>Remote audio URL</para></param>
-        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        /// <returns>可播放的 AudioClip；失败为 null <para>Playable AudioClip, or null on failure</para></returns>
         public async UniTask<AudioClip> LoadFromUrlAsync(string url, CancellationToken token)
         {
             using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))

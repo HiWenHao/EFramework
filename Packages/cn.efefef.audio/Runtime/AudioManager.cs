@@ -129,7 +129,6 @@ namespace EasyFramework.Audio
 
         #region 框架生命周期
 
-        // 框架初始化：构建共享上下文并装配四类服务
         void ISingleton.Init()
         {
             // 重新初始化后允许再次给出「未初始化 / 已退出」的一次性告警
@@ -165,7 +164,6 @@ namespace EasyFramework.Audio
             }
         }
 
-        // 逐帧转发给实现了 IAudioTickable 的播放器
         void IUpdate.Update(float elapse, float realElapse)
         {
             // 只有实现了逐帧契约的播放器需要驱动（默认实现用于回收播放完毕的音效）
@@ -173,7 +171,6 @@ namespace EasyFramework.Audio
             tickable.Tick(elapse, realElapse);
         }
 
-        // 框架退出：保存设置、逆序释放服务并清空引用
         void ISingleton.Quit()
         {
             CurrentSettings?.Save();
@@ -654,6 +651,41 @@ namespace EasyFramework.Audio
             if (IsPlayerUnavailable()) return 0;
             return await CurrentPlayer.Play3DEffect(clip, worldPos, token, startTime);
         }
+
+        /// <summary>
+        /// 立即播放 2D 音效并同步返回句柄（不等待播放结束）。需要感知播放结束时再配合 <see cref="WaitEffectComplete"/> 使用。
+        /// <para>Start a 2D effect and return its handle immediately; combine with <see cref="WaitEffectComplete"/> to await completion.</para>
+        /// </summary>
+        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
+        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
+        /// <returns>音效 ID；失败为 0 <para>Effect id, or 0 on failure</para></returns>
+        public uint Play2DEffectImmediate(AudioClip clip, CancellationToken token = default, float startTime = 0f)
+            => IsPlayerUnavailable() || !clip ? 0u : CurrentPlayer.Play2DEffectImmediate(clip, token, startTime);
+
+        /// <summary>
+        /// 立即播放 3D 音效并同步返回句柄（不等待播放结束）。需要感知播放结束时再配合 <see cref="WaitEffectComplete"/> 使用。
+        /// <para>Start a 3D effect and return its handle immediately; combine with <see cref="WaitEffectComplete"/> to await completion.</para>
+        /// </summary>
+        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
+        /// <param name="worldPos">世界坐标 <para>World position</para></param>
+        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
+        /// <returns>音效 ID；失败为 0 <para>Effect id, or 0 on failure</para></returns>
+        public uint Play3DEffectImmediate(AudioClip clip, Vector3 worldPos, CancellationToken token = default,
+            float startTime = 0f)
+            => IsPlayerUnavailable() || !clip ? 0u : CurrentPlayer.Play3DEffectImmediate(clip, worldPos, token, startTime);
+
+        /// <summary>
+        /// 等待指定音效播放结束。音效已结束 / 不存在 / 循环音效时立即返回；
+        /// 取消等待只会结束本次 await，不会停止音效本身。
+        /// <para>Wait until the effect with the given id finishes; returns immediately if finished,
+        /// unknown or looping. Cancelling only abandons they await, it does not stop the effect.</para>
+        /// </summary>
+        /// <param name="id">音效 ID（来自 Immediate 系列） <para>Effect id (from the Immediate variants)</para></param>
+        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        public UniTask WaitEffectComplete(uint id, CancellationToken token = default)
+            => IsPlayerUnavailable() || id == 0 ? UniTask.CompletedTask : CurrentPlayer.WaitEffectComplete(id, token);
 
         /// <summary>
         /// 播放循环音效

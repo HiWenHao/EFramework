@@ -37,25 +37,12 @@ namespace EasyFramework.Audio
         // 音效对象池预制体
         private GameObject _effectPrefab;
 
-        /// <summary>
-        /// 当前活跃音效数量
-        /// <para>Count of active effects</para>
-        /// </summary>
         public int ActiveEffectCount => _activeEffects?.Count ?? 0;
 
-        /// <summary>
-        /// BGM 播放器
-        /// <para>Dedicated BGM AudioSource.</para>
-        /// </summary>
         public AudioSource BgmSource => _context?.BgmSource;
 
         #region 生命周期
 
-        /// <summary>
-        /// 创建播放器与音效对象池
-        /// <para>Create players and the effect pool</para>
-        /// </summary>
-        /// <param name="context">共享运行时上下文 <para>Shared runtime context</para></param>
         public void Initialize(AudioContext context)
         {
             _context = context;
@@ -83,10 +70,6 @@ namespace EasyFramework.Audio
             _context.VolumeChanged += OnVolumeChanged;
         }
 
-        /// <summary>
-        /// 停止播放并释放资源
-        /// <para>Stop playback and release resources</para>
-        /// </summary>
         public void Dispose()
         {
             if (_context != null)
@@ -106,7 +89,7 @@ namespace EasyFramework.Audio
             }
 
             if (_context != null && _context.BgmSource)
-                UnityEngine.Object.Destroy(_context.BgmSource.gameObject);
+                Object.Destroy(_context.BgmSource.gameObject);
 
             // 池根与 EffectPrototype 都挂在 EffectRoot 下：必须先释放池再销毁层级，
             // 否则 _effectPrefab 会变成 fake-null，上面的 if 直接跳过，池条目与池根永久泄漏
@@ -116,7 +99,7 @@ namespace EasyFramework.Audio
             _effectPrefab = null;
 
             if (_context != null && _context.EffectRoot)
-                UnityEngine.Object.Destroy(_context.EffectRoot.gameObject);
+                Object.Destroy(_context.EffectRoot.gameObject);
 
             _activeEffects = null;
             _activeEffectDict = null;
@@ -166,12 +149,6 @@ namespace EasyFramework.Audio
             }
         }
 
-        /// <summary>
-        /// 回收播放完毕的音效
-        /// <para>Recycle finished effects</para>
-        /// </summary>
-        /// <param name="elapse">缩放后的帧间隔 <para>Scaled delta time</para></param>
-        /// <param name="realElapse">真实帧间隔 <para>Unscaled delta time</para></param>
         public void Tick(float elapse, float realElapse)
         {
             if (_activeEffects == null) return;
@@ -338,13 +315,6 @@ namespace EasyFramework.Audio
 
         #region BGM
 
-        /// <summary>
-        /// 播放 BGM
-        /// <para>Play BGM</para>
-        /// </summary>
-        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
-        /// <param name="loop">是否循环 <para>Whether to loop</para></param>
-        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
         public void PlayBGM(AudioClip clip, bool loop, float startTime)
         {
             if (!clip || _context == null || !_context.BgmSource) return;
@@ -362,30 +332,18 @@ namespace EasyFramework.Audio
             source.time = Mathf.Clamp(startTime, 0f, clip.length);
         }
 
-        /// <summary>
-        /// 停止 BGM
-        /// <para>Stop BGM.</para>
-        /// </summary>
         public void StopBGM()
         {
             if (_context != null && _context.BgmSource)
                 _context.BgmSource.Stop();
         }
 
-        /// <summary>
-        /// 暂停 BGM
-        /// <para>Pause BGM.</para>
-        /// </summary>
         public void PauseBGM()
         {
             if (_context != null && _context.BgmSource)
                 _context.BgmSource.Pause();
         }
 
-        /// <summary>
-        /// 恢复 BGM
-        /// <para>Unpause BGM.</para>
-        /// </summary>
         public void UnPauseBGM()
         {
             if (_context != null && _context.BgmSource)
@@ -396,14 +354,6 @@ namespace EasyFramework.Audio
 
         #region Effect
 
-        /// <summary>
-        /// 播放 2D 音效
-        /// <para>Play a 2D effect</para>
-        /// </summary>
-        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
-        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
-        /// <returns>音效 ID；失败或取消为 0 <para>Effect id, or 0 on failure/cancellation</para></returns>
         public async UniTask<uint> Play2DEffect(AudioClip clip, CancellationToken token, float startTime)
         {
             if (!clip) return 0;
@@ -427,15 +377,6 @@ namespace EasyFramework.Audio
             return effect.ID;
         }
 
-        /// <summary>
-        /// 播放 3D 音效
-        /// <para>Play a 3D effect</para>
-        /// </summary>
-        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
-        /// <param name="worldPos">世界坐标 <para>World position</para></param>
-        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
-        /// <returns>音效 ID；失败或取消为 0 <para>Effect id, or 0 on failure/cancellation</para></returns>
         public async UniTask<uint> Play3DEffect(AudioClip clip, Vector3 worldPos, CancellationToken token,
             float startTime)
         {
@@ -460,25 +401,49 @@ namespace EasyFramework.Audio
             return effect.ID;
         }
 
-        /// <summary>
-        /// 播放循环音效
-        /// <para>Play a looping effect</para>
-        /// </summary>
-        /// <param name="clip">待播放的音频片段 <para>AudioClip to play</para></param>
-        /// <param name="is3D">是否按 3D 空间播放 <para>Whether to play in 3D space</para></param>
-        /// <param name="pos">世界坐标 <para>World position</para></param>
-        /// <param name="startTime">起始播放时间（秒） <para>Start time in seconds</para></param>
-        /// <returns>循环音效播放器；失败为 null <para>Looping AudioSource, or null on failure</para></returns>
+        public uint Play2DEffectImmediate(AudioClip clip, CancellationToken token, float startTime)
+        {
+            if (!clip) return 0;
+            var effect = PlayEffect(clip, false, Vector3.zero, token, is3D: false, startTime: startTime);
+            return effect?.ID ?? 0;
+        }
+
+        public uint Play3DEffectImmediate(AudioClip clip, Vector3 worldPos, CancellationToken token,
+            float startTime)
+        {
+            if (!clip) return 0;
+            var effect = PlayEffect(clip, false, worldPos, token, is3D: true, startTime: startTime);
+            return effect?.ID ?? 0;
+        }
+
+        public async UniTask WaitEffectComplete(uint id, CancellationToken token)
+        {
+            if (id == 0) return;
+            if (!_activeEffectDict.TryGetValue(id, out var effect))
+                return;
+
+            var completion = effect.CompletionSource;
+            if (completion == null)
+                return; // 循环音效或已释放：无完成源可等待
+
+            try
+            {
+                if (token.CanBeCanceled)
+                    await completion.Task.AttachExternalCancellation(token);
+                else
+                    await completion.Task;
+            }
+            catch (System.OperationCanceledException)
+            {
+                // 调用方取消等待，不代表停止音效本身，按契约正常返回
+            }
+        }
+
         public AudioSource PlayLoopEffect(AudioClip clip, bool is3D, Vector3 pos, float startTime)
         {
             return !clip ? null : PlayEffect(clip, true, pos, CancellationToken.None, is3D, startTime).Source;
         }
 
-        /// <summary>
-        /// 通过 ID 停止指定的音效
-        /// <para>Stop an effect by id.</para>
-        /// </summary>
-        /// <param name="id">音效 ID <para>Effect id</para></param>
         public void StopEffect(uint id)
         {
             if (!_activeEffectDict.TryGetValue(id, out var effect)) return;
@@ -494,11 +459,6 @@ namespace EasyFramework.Audio
             _activeEffectDict.Remove(id);
         }
 
-        /// <summary>
-        /// 通过 ID 暂停指定的音效
-        /// <para>Pause an effect by id.</para>
-        /// </summary>
-        /// <param name="id">音效 ID <para>Effect id</para></param>
         public void PauseEffect(uint id)
         {
             if (!_activeEffectDict.TryGetValue(id, out var effect)) return;
@@ -507,11 +467,6 @@ namespace EasyFramework.Audio
             effect.Source.Pause();
         }
 
-        /// <summary>
-        /// 通过 ID 恢复指定的音效
-        /// <para>Unpause an effect by id.</para>
-        /// </summary>
-        /// <param name="id">音效 ID <para>Effect id</para></param>
         public async UniTask UnPauseEffect(uint id)
         {
             if (!_activeEffectDict.TryGetValue(id, out var effect)) return;
@@ -522,10 +477,6 @@ namespace EasyFramework.Audio
                 effect.IsPaused = false;
         }
 
-        /// <summary>
-        /// 暂停所有当前正在播放的音效
-        /// <para>Pause all effects.</para>
-        /// </summary>
         public void PauseAllEffect()
         {
             foreach (var effect in _activeEffects)
@@ -536,10 +487,6 @@ namespace EasyFramework.Audio
             }
         }
 
-        /// <summary>
-        /// 恢复所有被暂停的音效
-        /// <para>Unpause all paused effects.</para>
-        /// </summary>
         public async UniTask UnPauseAllEffect()
         {
             var toUnpause = new List<ActiveEffect>();
@@ -561,10 +508,6 @@ namespace EasyFramework.Audio
             }
         }
 
-        /// <summary>
-        /// 停止所有音效
-        /// <para>Stop all effects</para>
-        /// </summary>
         public void StopAllEffects()
         {
             if (_activeEffects == null) return;
@@ -583,18 +526,13 @@ namespace EasyFramework.Audio
             }
         }
 
-        /// <summary>
-        /// 停止指定的循环音效
-        /// <para>Stop the given looping effect.</para>
-        /// </summary>
-        /// <param name="source">目标播放器 <para>Target AudioSource</para></param>
         public void StopLoopEffect(AudioSource source)
         {
             if (source == null || _activeEffects == null) return;
-            for (int i = 0; i < _activeEffects.Count; i++)
+            foreach (var effect in _activeEffects)
             {
-                if (_activeEffects[i].Source != source) continue;
-                StopEffect(_activeEffects[i].ID);
+                if (effect.Source != source) continue;
+                StopEffect(effect.ID);
                 break;
             }
         }
@@ -603,12 +541,6 @@ namespace EasyFramework.Audio
 
         #region 查询
 
-        /// <summary>
-        /// 指定名字的 BGM 是否正在播放
-        /// <para>Whether the named BGM is playing.</para>
-        /// </summary>
-        /// <param name="clipName">资源名 <para>Asset name</para></param>
-        /// <returns>是否处于目标状态 <para>Whether the condition holds</para></returns>
         public bool IsPlayingBGM(string clipName)
         {
             if (_context == null || !_context.BgmSource) return false;
@@ -616,12 +548,6 @@ namespace EasyFramework.Audio
             return source.isPlaying && source.clip != null && source.clip.name == clipName;
         }
 
-        /// <summary>
-        /// 指定名字的音效是否正在播放
-        /// <para>Whether any effect with the given name is playing.</para>
-        /// </summary>
-        /// <param name="clipName">资源名 <para>Asset name</para></param>
-        /// <returns>是否处于目标状态 <para>Whether the condition holds</para></returns>
         public bool IsPlayingEffect(string clipName)
         {
             if (_activeEffects == null) return false;

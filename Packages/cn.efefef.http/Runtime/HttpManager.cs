@@ -13,11 +13,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
 using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using EasyFramework.Managers;
 using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -621,11 +619,15 @@ namespace EasyFramework.Http
             return _sender.SendAsync(request, token);
         }
 
-        // 失败时抛出与旧版一致的异常，保持调用方行为
+        // 失败时抛出携带状态码与错误体的异常：业务层可按 StatusCode 区分 401/403/500 等错误，
+        // 并通过 ResponseText 读取服务端错误详情（原先的 HttpRequestException 不携带状态码）
         private static void ThrowIfFailed(HttpResponse response, string url)
         {
-            if (!response.IsSuccess)
-                throw new HttpRequestException($"HTTP Error: {response.Error} (URL: {url})");
+            if (response.IsSuccess) return;
+            throw new HttpResponseException(
+                response.StatusCode,
+                $"HTTP Error: {response.Error} (Status: {response.StatusCode}, URL: {url})",
+                response.Text);
         }
 
         #endregion
