@@ -37,16 +37,13 @@ namespace EasyFramework.Http
         /// </summary>
         public bool ExponentialBackoff { get; set; } = true;
 
-        /// <summary>
-        /// 第 attempt 次重试（从 1 开始）对应的延迟毫秒数
-        /// <para>Delay (ms) for the given retry attempt (1-based).</para>
-        /// </summary>
         // 指数退避的移位上限：1L << 30 已远超 30s 延迟上限，再大只会在 long 上溢出反转
         private const int MaxBackoffShift = 30;
 
         // 单次延迟上限（毫秒）
         private const int MaxDelayMs = 30_000;
 
+        // 接口实现：按序号计算重试延迟，与接口约定无行为差异
         public int DelayMs(int attempt)
         {
             if (!ExponentialBackoff) return BaseDelayMs;

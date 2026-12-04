@@ -74,28 +74,16 @@ namespace EasyFramework.Pool
         /// </summary>
         public GameObject Prefab => _prefab;
 
-        /// <summary>
-        /// 是否开启日志（泄漏跟踪）
-        /// <para>Whether to enable the log (leak tracking)</para>
-        /// </summary>
+        // 接口实现：是否开启调试日志，与接口约定无行为差异（泄漏跟踪仅在 POOL_DEBUG 下生效）
         public bool OpenDebug { get; set; }
         
-        /// <summary>
-        /// 空闲对象数量
-        /// <para>Number of idle objects</para>
-        /// </summary>
+        // 接口实现：空闲对象数量，与接口约定无行为差异
         public int Count => _stack.Count;
-        
-        /// <summary>
-        /// 当前激活的对象数量
-        /// <para>The current number of activated objects</para>
-        /// </summary>
+
+        // 接口实现：当前激活的对象数量，与接口约定无行为差异
         public int ActiveCount => _activeCount;
-        
-        /// <summary>
-        /// 总存活对象数量（激活 + 池中闲置）
-        /// <para>Total number of surviving objects (activated + idle in the pool)</para>
-        /// </summary>
+
+        // 接口实现：总存活对象数量（激活 + 池中闲置），与接口约定无行为差异
         public int TotalCount => _aliveCount;
 
         /// <summary>
@@ -160,12 +148,7 @@ namespace EasyFramework.Pool
                 MoveRootToSharedRoot();
         }
 
-        /// <summary>
-        /// 预先创建指定数量的对象放入池中。
-        /// <para>Pre-create a specified number of objects and place them in the pool.</para>
-        /// </summary>
-        /// <param name="count">预创建数量
-        /// <para>Pre-allocated quantity</para></param>
+        // 接口实现：预创建指定数量的对象压入空闲栈，与接口约定无行为差异（已销毁的池告警并忽略）
         public void Prewarm(int count)
         {
             if (_disposed)
@@ -206,11 +189,7 @@ namespace EasyFramework.Pool
                 Prewarm(gap);
         }
 
-        /// <summary>
-        /// 从池中获取一个对象（激活并返回）。
-        /// <para>Obtain an object from the pool (activate and return it).</para>
-        /// </summary>
-        /// <returns>游戏对象 GameObject</returns>
+        // 与接口约定的差异：池已销毁时打错误日志并返回 null（不抛异常）；空闲栈中被外部销毁的残留对象会被跳过
         public GameObject Get()
         {
             if (_disposed)
@@ -257,11 +236,7 @@ namespace EasyFramework.Pool
             Recycle(m);
         }
 
-        /// <summary>
-        /// 回收对象（无 GC 版本）。
-        /// <para>Recycling target (without GC version).</para>
-        /// </summary>
-        /// <param name="m">PooledObject 组件</param>
+        // 与接口约定的差异：null 与重复归还（IsInPool）静默忽略或告警，不抛异常；错误池的归还转发给归属池
         public void Recycle(PooledObject m)
         {
             if (m == null) 
@@ -351,10 +326,7 @@ namespace EasyFramework.Pool
                 DestroyInternal(m);
         }
 
-        /// <summary>
-        /// 输出所有泄漏的活动对象（仅当 OpenDebug = true 且定义了 POOL_DEBUG）。
-        /// <para>Output all leaked activity objects (only when OpenDebug = true and POOL_DEBUG is defined).</para>
-        /// </summary>
+        // 与接口约定的差异：仅在编译符号 POOL_DEBUG 且 OpenDebug 时实际输出泄漏清单
         public void DumpLeaks()
         {
 #if POOL_DEBUG
@@ -374,11 +346,7 @@ namespace EasyFramework.Pool
 #endif
         }
 
-        /// <summary>
-        /// 清空池：只销毁空闲对象，不影响已取出的对象，池保持可用。
-        /// <para>Clear the pool: destroys idle objects only, leaves retrieved objects untouched,
-        /// and keeps the pool usable.</para>
-        /// </summary>
+        // 与接口约定的差异：清空后池保持可用（非销毁），POOL_DEBUG 下保留 _active 供泄漏检测
         public void Clear()
         {
             if (_disposed)

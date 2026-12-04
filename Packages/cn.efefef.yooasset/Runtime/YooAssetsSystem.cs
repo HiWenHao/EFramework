@@ -97,10 +97,7 @@ namespace EasyFramework.Managers.Assets
 
         private static string CanonicalPackageName(ResourcePackage pkg) => pkg?.PackageName ?? DefaultPackageKey;
 
-        /// <summary>
-        /// 初始化管理器 —— PatchManager.Init 已先行初始化 YooAssets，此处仅创建句柄缓存
-        /// <para>Initialize the manager — PatchManager.Init already initialized YooAssets; here we only create the handle cache</para>
-        /// </summary>
+        // 与接口约定的差异：PatchManager.Init 已先行初始化 YooAssets，此处仅创建句柄缓存
         public async UniTask Initialize()
         {
             await UniTask.CompletedTask;
@@ -108,10 +105,7 @@ namespace EasyFramework.Managers.Assets
             Log("YooAssetsSystem initialized.");
         }
 
-        /// <summary>
-        /// 销毁管理器 —— 释放所有句柄并清空缓存
-        /// <para>Destroy the manager — release all handles and clear the cache</para>
-        /// </summary>
+        // 与接口约定的差异：销毁时释放所有句柄并清空缓存（不只是标记销毁）
         public async UniTask Destroy()
         {
             await ReleaseAll();
@@ -119,27 +113,14 @@ namespace EasyFramework.Managers.Assets
             Log("YooAssetsSystem destroyed.");
         }
 
-        /// <summary>
-        /// 从默认包同步加载资源
-        /// <para>Synchronously load an asset from the default package</para>
-        /// </summary>
-        /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
-        /// <param name="path">资源路径<para>Asset path</para></param>
-        /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
+        // 接口实现：从默认包同步加载资源，与接口约定无行为差异（默认包缺失时返回 null 并打错误日志）
         public T Load<T>(string path) where T : Object
         {
             var pkg = GetDefaultPackage();
             return pkg == null ? null : LoadInternal<T>(pkg, path);
         }
 
-        /// <summary>
-        /// 从默认包异步加载资源
-        /// <para>Asynchronously load an asset from the default package</para>
-        /// </summary>
-        /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
-        /// <param name="path">资源路径<para>Asset path</para></param>
-        /// <param name="token">取消令牌<para>Cancellation token</para></param>
-        /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
+        // 接口实现：从默认包异步加载资源，与接口约定无行为差异（默认包缺失时返回 null 并打错误日志）
         public async UniTask<T> LoadAsync<T>(string path, CancellationToken token = default) where T : Object
         {
             var pkg = GetDefaultPackage();
@@ -147,14 +128,7 @@ namespace EasyFramework.Managers.Assets
             return await LoadAsyncInternal<T>(pkg, path, token);
         }
 
-        /// <summary>
-        /// 从指定资源包同步加载资源
-        /// <para>Synchronously load an asset from a named resource package</para>
-        /// </summary>
-        /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
-        /// <param name="packageName">包名（需已通过 PatchManager.RegisterSubPackages 注册）<para>Package name (must be registered via PatchManager.RegisterSubPackages)</para></param>
-        /// <param name="path">资源路径<para>Asset path</para></param>
-        /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
+        // 与接口约定的差异：包名须已通过 PatchManager.RegisterSubPackages 注册，未注册时打错误日志并返回 null
         public T LoadFromPackage<T>(string packageName, string path) where T : Object
         {
             var pkg = ResolvePackage(packageName);
@@ -167,15 +141,7 @@ namespace EasyFramework.Managers.Assets
             return LoadInternal<T>(pkg, path);
         }
 
-        /// <summary>
-        /// 从指定资源包异步加载资源
-        /// <para>Asynchronously load an asset from a named resource package</para>
-        /// </summary>
-        /// <typeparam name="T">资源类型<para>Asset type</para></typeparam>
-        /// <param name="packageName">包名（需已通过 PatchManager.RegisterSubPackages 注册）<para>Package name (must be registered via PatchManager.RegisterSubPackages)</para></param>
-        /// <param name="path">资源路径<para>Asset path</para></param>
-        /// <param name="token">取消令牌<para>Cancellation token</para></param>
-        /// <returns>加载成功返回资源对象，失败返回 null<para>The loaded asset, or null on failure</para></returns>
+        // 与接口约定的差异：包名须已通过 PatchManager.RegisterSubPackages 注册，未注册时打错误日志并返回 null
         public async UniTask<T> LoadAsyncFromPackage<T>(string packageName, string path,
             CancellationToken token = default) where T : Object
         {
@@ -185,13 +151,7 @@ namespace EasyFramework.Managers.Assets
             return null;
         }
 
-        /// <summary>
-        /// 释放指定路径的资源句柄
-        /// <para>Release the asset handle at the given path</para>
-        /// </summary>
-        /// <param name="packageName">包名，null 表示默认包<para>Package name, null for default package</para></param>
-        /// <param name="path">资源路径<para>Asset path</para></param>
-        /// <param name="assetType">资源类型，与加载时 T 一致<para>Asset type, matching the load-time T</para></param>
+        // 接口实现：释放指定路径的资源句柄，与接口约定无行为差异（键含类型维度，未命中时静默返回）
         public async UniTask Release(string packageName, string path, Type assetType)
         {
             await UniTask.CompletedTask;
@@ -203,10 +163,7 @@ namespace EasyFramework.Managers.Assets
             Log($"Released: {packageName ?? "default"}:{path}");
         }
 
-        /// <summary>
-        /// 释放所有已缓存的资源句柄
-        /// <para>Release all cached asset handles</para>
-        /// </summary>
+        // 接口实现：释放所有已缓存的资源句柄，与接口约定无行为差异
         public async UniTask ReleaseAll()
         {
             await UniTask.CompletedTask;
@@ -219,10 +176,7 @@ namespace EasyFramework.Managers.Assets
             Log("All handles released.");
         }
 
-        /// <summary>
-        /// 清理默认包的未使用资源
-        /// <para>Unload unused assets from the default package</para>
-        /// </summary>
+        // 接口实现：清理默认包的未使用资源，与接口约定无行为差异（默认包缺失时仅打日志跳过）
         public async UniTask CleanupUnusedAssets()
         {
             var pkg = GetDefaultPackage();

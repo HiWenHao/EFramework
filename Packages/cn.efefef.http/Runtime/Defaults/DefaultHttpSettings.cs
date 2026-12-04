@@ -100,11 +100,7 @@ namespace EasyFramework.Http
             _context.CertificateHandler = _certificateHandler;
         }
 
-        /// <summary>
-        /// 绑定共享上下文并写入默认快照
-        /// <para>Bind the shared context and push the default snapshot</para>
-        /// </summary>
-        /// <param name="context">共享运行时上下文 <para>Shared runtime context</para></param>
+        // 与接口约定的差异：Initialize 额外把默认值快照推送到共享上下文（推送失败仅告警）
         public void Initialize(HttpContext context)
         {
             _context = context;
@@ -112,10 +108,7 @@ namespace EasyFramework.Http
             PushToContext();
         }
 
-        /// <summary>
-        /// 解绑上下文
-        /// <para>Release the context reference.</para>
-        /// </summary>
+        // 与接口约定的差异：Dispose 额外清空默认请求头表再解绑上下文
         public void Dispose()
         {
             _context = null;
@@ -123,25 +116,13 @@ namespace EasyFramework.Http
             DefaultHeaders = null;
         }
 
-        /// <summary>
-        /// 设置单个默认请求头
-        /// <para>Set a single default header</para>
-        /// </summary>
-        /// <param name="key">键 <para>Key</para></param>
-        /// <param name="value">值 <para>Value</para></param>
+        // 接口实现：写入单个默认请求头，与接口约定无行为差异
         public void SetDefaultHeader(string key, string value) => DefaultHeaders[key] = value;
 
-        /// <summary>
-        /// 移除单个默认请求头
-        /// <para>Remove a single default header</para>
-        /// </summary>
-        /// <param name="key">键 <para>Key</para></param>
+        // 接口实现：移除单个默认请求头，与接口约定无行为差异
         public void RemoveDefaultHeader(string key) => DefaultHeaders.Remove(key);
 
-        /// <summary>
-        /// 清空所有默认请求头
-        /// <para>Clear all default headers</para>
-        /// </summary>
+        // 接口实现：清空全部默认请求头，与接口约定无行为差异
         public void ClearDefaultHeaders() => DefaultHeaders.Clear();
 
         #endregion

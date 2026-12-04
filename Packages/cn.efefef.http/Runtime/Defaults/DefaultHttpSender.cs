@@ -284,26 +284,13 @@ namespace EasyFramework.Http
             }
         }
 
-        /// <summary>
-        /// 绑定共享上下文
-        /// <para>Bind the shared context.</para>
-        /// </summary>
-        /// <param name="context">共享运行时上下文 <para>Shared runtime context</para></param>
+        // 接口实现：绑定共享上下文，与接口约定无行为差异
         public void Initialize(HttpContext context) => _context = context;
 
-        /// <summary>
-        /// 解绑上下文
-        /// <para>Release the context reference.</para>
-        /// </summary>
+        // 接口实现：解绑上下文引用，与接口约定无行为差异
         public void Dispose() => _context = null;
 
-        /// <summary>
-        /// 发送请求，内部套用重试策略
-        /// <para>Send the request with the retry policy applied</para>
-        /// </summary>
-        /// <param name="request">请求描述 <para>Request description</para></param>
-        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        /// <returns>统一响应 <para>Unified response</para></returns>
+        // 与接口约定的差异：内部套用重试策略（幂等方法默认参与，POST 需显式开启 AllowRetryOnNonIdempotent）；空 URL 直接返回失败响应不抛异常
         public UniTask<HttpResponse> SendAsync(HttpRequest request, CancellationToken token)
         {
             return string.IsNullOrWhiteSpace(request?.Url)

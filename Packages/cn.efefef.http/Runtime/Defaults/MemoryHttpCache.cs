@@ -40,36 +40,21 @@ namespace EasyFramework.Http
 
         #region 方法 / Methods
 
-        /// <summary>
-        /// 绑定共享上下文
-        /// <para>Bind the shared context.</para>
-        /// </summary>
-        /// <param name="context">共享运行时上下文 <para>Shared runtime context</para></param>
+        // 接口实现：绑定共享上下文并建缓存表，与接口约定无行为差异
         public void Initialize(HttpContext context)
         {
             _context = context;
             _store = new Dictionary<string, HttpResponse>();
         }
 
-        /// <summary>
-        /// 解绑上下文并清空缓存（仅释放运行时引用，不删除任何外部持久化数据）
-        /// <para>Release context and clear the store (releases runtime references only)</para>
-        /// </summary>
+        // 接口实现：解绑上下文并清空缓存，仅释放运行时引用，与接口约定无行为差异
         public void Dispose()
         {
             _context = null;
             _store = null;
         }
 
-        /// <summary>
-        /// 取出或发送响应：命中返回缓存，未命中才调用下游发送器并缓存成功结果
-        /// <para>Get or send: return cache on hit, otherwise call the downstream sender and cache successful results</para>
-        /// </summary>
-        /// <param name="key">缓存键 <para>Cache key</para></param>
-        /// <param name="sender">下游发送器 <para>Downstream sender</para></param>
-        /// <param name="request">原始请求 <para>Original request</para></param>
-        /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        /// <returns>统一响应 <para>Unified response</para></returns>
+        // 与接口约定的差异：仅缓存成功且 Result == Text 的响应；未初始化/已释放时直通不缓存；容量超限按插入序淘汰
         public async UniTask<HttpResponse> GetOrLoadAsync(string key, IHttpSender sender,
             HttpRequest request, CancellationToken token)
         {
@@ -101,10 +86,7 @@ namespace EasyFramework.Http
             return fresh;
         }
 
-        /// <summary>
-        /// 清空缓存（显式删除）
-        /// <para>Clear the cache (explicit delete)</para>
-        /// </summary>
+        // 接口实现：清空缓存条目，与接口约定无行为差异
         public void Clear()
         {
             _store?.Clear();
