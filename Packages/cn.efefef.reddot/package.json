@@ -1,10 +1,9 @@
 {
   "name": "cn.efefef.reddot",
   "displayName": "EF.RedDot",
-  "version": "0.2.0",
-  "unity": "2021.3",
-  "unityRelease": "10f1",
-  "description": "\u4e00\u5957\u5b8c\u6574\u4e14\u6210\u719f\u7684\u7ea2\u70b9\u7cfb\u7edf",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "description": "一套完整且成熟的红点系统",
   "author": {
     "name": "Alvin",
     "url": ""
@@ -19,7 +18,7 @@
   "samples": [
     {
       "displayName": "Example Sample",
-      "description": "\u7ea2\u70b9\u4f7f\u7528\u6d4b\u8bd5\u6848\u4f8b.",
+      "description": "红点使用测试案例.",
       "path": "Samples~/RedDotExample"
     }
   ]

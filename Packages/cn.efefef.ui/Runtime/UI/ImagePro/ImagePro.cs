@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-05-23 15:19:01
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-23 16:30:00
- * ScriptVersion:   0.2
+ * ModifyTime:      2026-12-04 18:35:00
+ * ScriptVersion:   0.3
  * ===============================================
  */
 
@@ -258,11 +258,18 @@ namespace EasyFramework.Ui
             _assetHandle = null;
         }
 
-        //  清理当前 sprite：HTTP 纹理归本组件所有需显式销毁，图集资源只释放句柄
+        //  清理当前 sprite：HTTP 纹理与图集克隆都归本组件所有需显式销毁，普通资源路径只释放句柄
         private void ClearCurrentSprite(bool wasHttp)
         {
             if (wasHttp)
+            {
                 DestroyHttpSprite();
+            }
+            else if (_isAtlasSprite)
+            {
+                //  SpriteAtlas.GetSprite 每次返回新克隆，换图/卸载不销毁会持续累积 Sprite 对象
+                DestroyAtlasSprite();
+            }
             else
             {
                 sprite = null;
@@ -271,6 +278,16 @@ namespace EasyFramework.Ui
 
             _isHttpSprite = false;
             _isAtlasSprite = false;
+        }
+
+        //  销毁图集 GetSprite 产生的克隆 Sprite（纹理仍归图集持有，只销毁克隆本身）
+        private void DestroyAtlasSprite()
+        {
+            _isAtlasSprite = false;
+            if (sprite != null)
+                Destroy(sprite);
+            sprite = null;
+            ReleaseAssetHandle();
         }
 
         //  卸载当前图片，无论 address 是否为空都要释放可能存在的句柄
@@ -344,6 +361,8 @@ namespace EasyFramework.Ui
 
             if (this == null || address != key)
             {
+                //  已被新请求覆盖/组件已销毁：本次 GetSprite 产生的克隆无人认领，就地销毁防泄漏
+                Destroy(target);
                 atlasHandle.Dispose();
                 return null;
             }

@@ -66,10 +66,10 @@
     },
     {
       "name": "Datable.GenerateOne",
-      "desc": "只生成本表格的数据",
+      "desc": "只刷新本表格的数据（代码更新走顶部全量生成）",
       "array": [
-        "Generate",
-        "生成"
+        "Refresh Data",
+        "刷新数据"
       ]
     },
     {

@@ -1,9 +1,8 @@
 {
   "name": "cn.efefef.ui",
   "displayName": "EF.UI",
-  "version": "0.0.1",
-  "unity": "2021.3",
-  "unityRelease": "10f1",
+  "version": "0.1.0",
+  "unity": "2022.3",
   "description": "UI\u7ba1\u7406\u5668\u8d44\u4ea7\u5305",
   "author": {
     "name": "Alvin",

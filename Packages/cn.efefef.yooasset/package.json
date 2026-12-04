@@ -1,17 +1,16 @@
 {
   "name": "cn.efefef.yooasset",
   "displayName": "EF.YooAsset",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "unity": "2022.3",
-  "unityRelease": "10f1",
-  "description": "\u7edf\u4e00\u7ba1\u7406YooAsset\u7248\u672c\u548c\u76f8\u5173\u8d44\u6e90\u52a0\u8f7d\u5904\u7406",
+  "description": "统一管理YooAsset版本和相关资源加载处理",
   "author": {
     "name": "Alvin",
     "url": null
   },
-  "changelogUrl": "https://gitee.com/AlvinCN/EFramework",
-  "documentationUrl": "https://gitee.com/AlvinCN/EFramework",
-  "licensesUrl": "https://gitee.com/AlvinCN/EFramework?tab=MIT-1-ov-file",
+  "changelogUrl": "https://github.com/HiWenHao/EFramework",
+  "documentationUrl": "https://github.com/HiWenHao/EFramework",
+  "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
     "cn.efefef.core": "0.1.0",
     "com.tuyoogame.yooasset": "2.3.19"

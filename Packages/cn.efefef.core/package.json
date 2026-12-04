@@ -2,8 +2,7 @@
   "name": "cn.efefef.core",
   "displayName": "EF.Core",
   "version": "0.1.0",
-  "unity": "2021.3",
-  "unityRelease": "10f1",
+  "unity": "2022.3",
   "description": "EF\u6846\u67b6\u6838\u5fc3\u5e93",
   "author": {
     "name": "Alvin",
@@ -13,8 +12,7 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
-    "com.code-philosophy.hybridclr": "8.11.0",
-    "com.code-philosophy.luban": "1.0.0",
+    "com.code-philosophy.hybridclr": "8.6.0",
     "com.cysharp.unitask": "2.5.10",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   }

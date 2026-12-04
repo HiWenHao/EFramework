@@ -296,15 +296,12 @@ namespace EasyFramework.Dataable
                 return;
             }
 
-            //D.Log(LC.Tr("[ DatableConfigPanel ] 单表生成：{0} → {1}",
-            //    "[ DatableConfigPanel ] Generating single table: {0} → {1}",
-            //    relative, string.Join(", ", tableNames)));
             if (GenerateTables(tableNames))
                 D.Log(LC.Tr("[ DatableConfigPanel ] 单表生成完成：{0}",
                     "[ DatableConfigPanel ] Single-table generation completed: {0}", relative));
             else
-                D.Error(LC.Tr("[ DatableConfigPanel ] 单表生成失败：{0}，详情见上方错误信息。",
-                    "[ DatableConfigPanel ] Single-table generation failed: {0}. See errors above for details.",
+                D.Error(LC.Tr("[ DatableConfigPanel ] 单表数据刷新失败：{0}，详情见上方错误信息。",
+                    "[ DatableConfigPanel ] Single-table data refresh failed: {0}. See errors above for details.",
                     relative));
         }
 

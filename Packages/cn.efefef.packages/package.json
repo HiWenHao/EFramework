@@ -2,9 +2,8 @@
   "name": "cn.efefef.packages",
   "displayName": "EF.Packages",
   "version": "0.1.1",
-  "unity": "2021.3",
-  "unityRelease": "10f1",
-  "description": "EF\u6846\u67b6\u76f8\u5173\u7684\u5305\u8d44\u6e90",
+  "unity": "2022.3",
+  "description": "EF框架相关的包资源",
   "author": {
     "name": "Alvin",
     "url": "https://blog.csdn.net/Wenhao_China"

@@ -232,8 +232,19 @@ namespace EasyFramework.GameMaster
     /// 非开发构建下的 GM 门面占位：所有 API 均为空操作，便于业务代码无 #if 分支。
     /// <para>GM facade stub for non-development builds: all APIs are no-ops, allowing branch-free call sites.</para>
     /// </summary>
-    public static class GameMasterManager
+    public sealed class GameMasterManager
     {
+        // 仅为兼容 GameMasterManager.Instance 写法而存在的空对象；发布构建下不代表真实 Manager。
+        private static readonly GameMasterManager Dummy = new GameMasterManager();
+
+        private GameMasterManager() { }
+
+        /// <summary>
+        /// 兼容开发分支的 Instance 写法。发布构建下返回空对象，静态 API 仍为空操作。
+        /// <para>Compatibility shim for the development-build Instance. Returns a dummy object in release; static APIs remain no-ops.</para>
+        /// </summary>
+        public static GameMasterManager Instance => Dummy;
+
         /// <summary> 空操作注册。<para>No-op registration.</para> </summary>
         public static void Register(string id, string display, GmRisk risk,
             GmCommandDelegate execute, string paramHint = null, string section = "Common") { }

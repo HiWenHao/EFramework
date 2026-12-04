@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:04
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-12-03 15:30:00
- * ScriptVersion:   0.2
+ * ModifyTime:      2026-12-04 18:50:00
+ * ScriptVersion:   0.3
  * ================================================
  */
 
@@ -173,11 +173,20 @@ namespace EasyFramework.Managers.Assets
         /// <para>[Sub-package] Get the ResourcePackage instance by name</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
-        /// <returns>ResourcePackage 实例，未注册时回退到单包 _package<para>ResourcePackage instance, falls back to the single-package instance if not registered</para></returns>
+        /// <returns>ResourcePackage 实例；未注册且无单包实例时返回 null 并告警，不再静默回退错误包<para>ResourcePackage instance; null with a warning when not registered (no silent fallback to the wrong package)</para></returns>
         public ResourcePackage GetPackage(string packageName)
         {
             var info = GetSubPackage(packageName);
-            return info?.Package ?? _package;
+            if (info?.Package != null)
+                return info.Package;
+
+            //  兜底单包实例仅用于"从未注册过分包"的单包模式流程；
+            //  分包模式下查不到就是配置错误，静默回退会从错误的包里加载资源。
+            if (_package != null && (_subPackages == null || _subPackages.Count == 0))
+                return _package;
+
+            D.Warning($"[ PatchSystem ] 未注册的子包: {packageName}，GetPackage 返回 null");
+            return null;
         }
 
         /// <summary>
@@ -294,6 +303,9 @@ namespace EasyFramework.Managers.Assets
                 return false;
             }
 
+            // 注：yoo_versions 与 YooAsset 沙盒清理不同步的问题暂未处理。
+            // Manifest 更新成功后 GetPackageVersion 恒等于 RemoteVersion，无法据此发现沙盒被清空；
+            // 真正修复需检查清单/资源文件是否实际存在。
             if (info.NeedUpdate)
                 D.Log($"[PatchSystem] {cfg.PackageName} 检测到更新: {info.LocalVersion} → {info.RemoteVersion}");
             return info.NeedUpdate;
@@ -804,7 +816,9 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         private async UniTask<bool> GetRemotePackageVersionAsync()
         {
-            var operation = _package.RequestPackageVersionAsync(false);
+            // appendTimeTicks 与分包模式统一为 true：绕过 CDN 对版本文件的缓存，
+            // 避免拿到陈旧版本号把"有更新"误判成"无需更新"。
+            var operation = _package.RequestPackageVersionAsync(appendTimeTicks: true);
             await operation.ToUniTask();
             if (operation.Status == EOperationStatus.Succeed)
             {
@@ -877,13 +891,15 @@ namespace EasyFramework.Managers.Assets
         /// <para>Start downloading patch resources using the given downloader</para>
         /// </summary>
         /// <param name="downloader">下载器<para>Resource downloader operation</para></param>
-        /// <returns>下载完成结果通知<para>Whether the download succeeded</para></returns>
+        /// <returns>下载完成结果通知；无待下载文件视为成功（资源已齐备）<para>Whether the download succeeded; zero pending files counts as success (resources already complete)</para></returns>
         public async UniTask<bool> StartDownloader(ResourceDownloaderOperation downloader)
         {
             await UniTask.CompletedTask;
 
+            //  无待下载文件 = Manifest 已是最新且资源齐备，按成功返回：
+            //  原语义返回 false 会被调用方当失败处理（弹出重试），与"无需更新即成功"的流程语义冲突。
             if (downloader.TotalDownloadCount == 0)
-                return false;
+                return true;
 
             downloader.BeginDownload();
             await downloader.ToUniTask();

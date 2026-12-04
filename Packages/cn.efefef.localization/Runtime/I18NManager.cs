@@ -192,7 +192,7 @@ namespace EasyFramework.Localization
         private async UniTask<bool> TryApplyAsync(int generation, string language)
         {
             var handle = await AssetsManager.Instance.LoadAsync<TextAsset>(
-                string.Format(TableAssetPathFormat, language));
+                ResolveTableAssetPath(language));
             var table = handle != null && handle.IsValid
                 ? L10nTableParser.Parse(handle.Asset.bytes, handle.Asset.name)
                 : null;
@@ -233,6 +233,23 @@ namespace EasyFramework.Localization
 
         // 构造缺词占位文本
         private static string BuildMissing(string key) => $"{MissingPrefix}{key}]";
+
+        // 解析语言表资源路径：
+        // Default（Resources）系统按 Resources 根相对路径加载，须带 L10n/ 目录前缀
+        // （与 L10nTableStore.ResourcesFolder 的编辑器约定一致）；YooAsset 系统用
+        // 收集配置的地址（无目录层级），沿用 TableAssetPathFormat 原值。
+        // 两个系统都允许项目通过覆写 TableAssetPathFormat / TableAssetPathFormatDefault 定制。
+        private static string ResolveTableAssetPath(string language)
+        {
+            string path = string.Format(TableAssetPathFormat, language);
+            if (AssetsManager.Instance.CurrentSystemType != AssetsSystemType.Default)
+                return path;
+
+            // Default 模式补上 Resources 子目录；用户覆写值已含目录时（以 L10n/ 开头或含 /）不重复拼接
+            if (path.StartsWith(L10nTableStore.ResourcesFolder + "/", StringComparison.Ordinal) || path.Contains('/'))
+                return path;
+            return $"{L10nTableStore.ResourcesFolder}/{path}";
+        }
 
         // 广播语言切换事件
         private static void NotifyLanguageChanged(string language)

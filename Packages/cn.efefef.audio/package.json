@@ -1,9 +1,8 @@
 {
   "name": "cn.efefef.audio",
   "displayName": "EF.Audio",
-  "version": "0.0.1",
-  "unity": "2021.3",
-  "unityRelease": "10f1",
+  "version": "0.1.0",
+  "unity": "2022.3",
   "description": "带有混音器的音频播放系统",
   "author": {
     "name": "Alvin",

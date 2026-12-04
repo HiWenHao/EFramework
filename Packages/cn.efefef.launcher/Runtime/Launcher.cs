@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-19 10:50:00
- * ScriptVersion:   0.5
+ * ModifyTime:      2026-12-04 19:15:00
+ * ScriptVersion:   0.6
  * ================================================
  */
 
@@ -112,6 +112,10 @@ namespace EasyFramework.Launcher
 
         // Assembly.Load(byte[]) 每次都会创建新程序集；重试时重复加载同名 dll 会产生第二份类型身份
         private readonly HashSet<string> _loadedAssemblyNames = new HashSet<string>();
+
+        // 已成功补充过 AOT 元数据的程序集名（TextAsset.name）：
+        // HybridCLR 二次 LoadMetadataForAOTAssembly 返回非 OK，重试时跳过已加载项防止误报失败
+        private readonly HashSet<string> _aotMetadataLoadedNames = new HashSet<string>();
 
         #endregion
 
@@ -1048,6 +1052,15 @@ namespace EasyFramework.Launcher
                     continue;
                 }
 
+                // HybridCLR 对同一程序集二次 LoadMetadataForAOTAssembly 会返回非 OK：
+                // 失败发生在元数据加载之后时（如热更 DLL 校验失败），后续每次重试都会被这里卡死。
+                // 已补充过的程序集跳过，重试只补缺失的部分。
+                if (_aotMetadataLoadedNames.Contains(asset.name))
+                {
+                    loaded++;
+                    continue;
+                }
+
                 var code = RuntimeApi.LoadMetadataForAOTAssembly(asset.bytes, HomologousImageMode.SuperSet);
                 if (code != LoadImageErrorCode.OK)
                 {
@@ -1056,6 +1069,7 @@ namespace EasyFramework.Launcher
                     return false;
                 }
 
+                _aotMetadataLoadedNames.Add(asset.name);
                 loaded++;
             }
 
@@ -1277,12 +1291,27 @@ namespace EasyFramework.Launcher
             SetState(LauncherState.Failed);
             Diagnose();
 
-            BroadcastError(code, Retry);
+            // 下发安全重试委托：界面在 OnError 里同步调用时 _running 仍为 true，
+            // Retry 会直接 return 被静默吞掉；SafeRetry 被拦时记入请求，管线收口后自动执行
+            BroadcastError(code, SafeRetry);
 
             // 自动重试不能在此时直接调 Retry()：其一 _running 仍为 true 会被拦下；
             // 其二管线尚未收口。先记下请求，待 finally 复位 _running 后再统一排程。
             if (_config != null && _config.AutoRetryOnFailure)
                 _autoRetryRequested = true;
+        }
+
+        // 安全重试：管线仍在收尾时被 Retry 拦下则记入请求队列（复用自动重试通道），
+        // RunPipelineAsync 的 finally 复位 _running 后会统一排程，界面的同步重试不再被静默忽略
+        private void SafeRetry()
+        {
+            if (_running)
+            {
+                _autoRetryRequested = true;
+                return;
+            }
+
+            Retry();
         }
 
         // 错误码只下发给 ILauncherView，界面抛异常不影响启动流程。

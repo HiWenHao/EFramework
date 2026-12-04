@@ -153,13 +153,14 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 
 ## 二、按模块明细
 
-### 2.1 工程 / 包元数据
-- ★★★【B】`manifest.json` 里 hybridclr 和 luban 用的是 git 地址，没有锁 tag 或 hash，构建不可复现。
-- ★★★【B】UI 包依赖 URP 14.0.9（要求 Unity 2022.3），却声明支持 2021.3；UI 运行时直接引用了 `UnityEngine.Rendering.Universal`，内置管线的用户会被迫安装 URP。
-- ★★★【B】core 的 `package.json` 声明依赖 hybridclr 和 luban，但 core 运行时并不用它们。`EF.Core.asmdef` 还引用了一个没有声明的外部程序集（GUID `e34a5702…`，推测是 YooAsset）【验】。
-- ★★【O】各包版本号混乱（0.0.1、0.0.2、0.1.0、0.1.1、0.2.0），最低 Unity 版本有的写 2021.3、有的写 2022.3，文档链接 github 和 gitee 混用，archive 包缺 `unityRelease` 字段。1.0 前建议统一版本号和元数据。
-- ★★【O】日志类 `D` 在闭源的 `EasyFrameworkTools.dll` 里，线程安全性未知（Net、Archive 都会在线程池上打日志）。1.0 前建议开源或补充文档。
-- ★★【歧】执行顺序（Order）区间的文档互相矛盾：`ManagerAttribute` 写"80000 以上是 EF 框架"，`NetworkManager` 的注释写"10000~89000 是外部包区间，89100 以上是框架"，`GameMasterManager` 又用了 -1000。需要定一张统一的 Order 区间表。
+### 2.1 工程 / 包元数据 ⚠️ 已修复待审核（2026-12-04，暂存）
+- ★★★【B】`manifest.json` 里 hybridclr 和 luban 用的是 git 地址，没有锁 tag 或 hash，构建不可复现。⚠️ 已修：锁定 `hybridclr_unity.git#v8.6.0`（经 GitHub API 核实当前锁定的 hash 01754c8f 正是 v8.6.0 release 提交，语义不变）与 `luban_unity.git#v1.1.1`（与当前缓存版本一致）。
+- ★★★【B】UI 包依赖 URP 14.0.9（要求 Unity 2022.3），却声明支持 2021.3；UI 运行时直接引用了 `UnityEngine.Rendering.Universal`，内置管线的用户会被迫安装 URP。⚠️ 已修（元数据层面）：`unity` 最低版本改为 2022.3、删除失实的 `unityRelease: 10f1`（2021.3 patch 号）。URP 条件编译解除为长期方案（见 6.6 方案 B/C），未动代码。
+- ★★★【B】core 的 `package.json` 声明依赖 hybridclr 和 luban，但 core 运行时并不用它们。`EF.Core.asmdef` 还引用了一个没有声明的外部程序集（GUID `e34a5702…`，推测是 YooAsset）【验】。⚠️ 已修：① GUID 核实确为 YooAsset 程序集，core 运行时零引用 YooAsset 类型（asmdef 引用删除）；② hybridclr 依赖**保留**——core 的 Editor 程序集（BuildPlayerCommand/BuildAssetsCommand）实际引用 `HybridCLR.Editor` 命名空间，UPM 依赖须整包声明，报告"完全不用"不成立；③ luban 依赖删除（core 全包零引用，luban 职责由 cn.efefef.datable 声明）。
+- ★★【O】各包版本号混乱（0.0.1、0.0.2、0.1.0、0.1.1、0.2.0），最低 Unity 版本有的写 2021.3、有的写 2022.3，文档链接 github 和 gitee 混用，archive 包缺 `unityRelease` 字段。⚠️ 已修：14 包统一 `version=0.1.0`（packages 保持 0.1.1，其身份是包索引工具）、`unity=2022.3`、删除全部失实 `unityRelease: 10f1`、7 个包的 gitee 文档链接统一为 github（HiWenHao/EFramework）。跨包 `cn.efefef.core` 依赖本就全部一致为 0.1.0，未动。
+- ★★【O】日志类 `D` 在闭源的 `EasyFrameworkTools.dll` 里，线程安全性未知（Net、Archive 都会在线程池上打日志）。**未动**（开源/文档属用户决策，见歧义清单）。
+- ★★【歧】执行顺序（Order）区间的文档互相矛盾。方案见第六节 6.1，待拍板。
+- AI 审核状态：GLM 额度 429 未派发，静态核验通过（GitHub API 核实 tag 归属、全包 JSON 合法性校验、asmdef 引用链核验），待补审。改动需 Unity 重开让 UPM 重新解析（首次解析 git tag 需联网）。
 
 ### 2.2 Core：EFC 与单例 ✅ 已完善（2026-12-04）
 - ★★★【B】`QuitGames` 用 `List.Sort` 排序，这个排序不稳定，同优先级单例的销毁顺序不确定；也没有按 `[Dependency]` 依赖关系反向销毁。✅ 已修：`EFC.Public.cs` 新增 `BuildQuitOrder`，按 `[Dependency]` 做 Kahn 拓扑排序——**依赖方先于被依赖方退出**（A 依赖 B 时 A.Quit 先执行，B 仍在）；同层按 Order 升序，并用注册序号做末位比较消除 `List.Sort` 不稳定性；环由注册阶段 ResolvingSet 拦截，此处兜底防止漏退。删去不再引用的 `SingletonOrderComparison` / `CompareSingletonOrder`。
@@ -193,7 +194,7 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 - ★★【歧】"并发安全"注释误导。✅ 已修注释：明确 Interlocked 只保证句柄状态幂等/线程安全，释放会在调用线程触发 Unity 卸载接口，须主线程 Dispose。（彻底方案 `SwitchToMainThread` 未做，属行为变更。）
 - ★【O】无泄漏追踪。**待拍板**：编辑器终结器告警/统计窗口未做（低成本但属新增诊断设施，建议单独批次）。
 
-### 2.7 UI 系统 ⚠️ 修复已落地、待审核（2026-12-04，提交 23c4d312）
+### 2.7 UI 系统 ⚠️ 修复已落地、待审核（2026-12-04，提交 58a7c858）
 - ★★★【B】Update 倒序遍历视图栈时，如果某个视图的 Update 一次关闭了多个视图，索引会越界。⚠️ 修复已落地：`UiManagerLogic.Update` 在视图 Update 前记录列表长度，长度变化时用 `IndexOf(uiView)` 重定位索引（自身被移除则回退到新栈顶）。
 - ★★★【B】重新打开一个不在栈顶的 Page 时，不会把它移到栈顶，也不会调整渲染顺序（整个 Runtime 都没有调用 `SetAsLastSibling`）。⚠️ 修复已落地：`ViewEnable` 增加 `bringToFront` 参数——重新打开时把视图移到类型栈顶并 `SetAsLastSibling`；关闭流程的前驱恢复（`CloseViewCore` / `CloseAndNotifyCore`）传 false，避免前驱置顶遮挡仍在播放的关闭动画（主控静态核验发现并回修的回归）。
 - ★★★【B】场景里已有的 EventSystem 被挪进 UiManager（跟着进了 DontDestroyOnLoad）。后续场景自带 EventSystem 时会出现两个；UiManager 销毁时还会把它一起删掉。⚠️ 修复已落地：场景自带时只认不拿、不设 parent；仅场景缺失时自建并挂 UiManager 层级；Update 中若自建实例与 `EventSystem.current` 不同则销毁自建实例，避免双输入模块。
@@ -203,22 +204,27 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 - ★★【歧】`AutoDestroy=true` 的实际含义是"关闭后进缓存"，命名与行为相反。
 - ★【O】对 Unity 对象用了 `is null` 判空；`CloseAllView` 标了 async 但没有任何异步操作。
 
-### 2.8 UI 组件
-- ★★★【B】`ImagePro` 运行时用 `Shader.Find` 找圆角和灰度 shader。如果没有任何材质引用这些 shader，打包时会被剔除，真机上返回 null（圆角和置灰失效）。需要加进 Always Included Shaders，或者改成序列化引用。
-- ★★【B】`ImagePro` 每次调用 `SpriteAtlas.GetSprite` 都会生成一个新的 Sprite 克隆，换图时只置空没有 Destroy，会持续累积 Sprite 对象。
+### 2.8 UI 组件 ⚠️ 一项已落地待审核、一项核实为非缺陷（2026-12-04）
+- ★★★【B】`ImagePro` 运行时用 `Shader.Find` 找圆角和灰度 shader。**核实结论：当前布局下非缺陷**——两个 shader 位于 `Packages/cn.efefef.ui/Resources/Shaders/`，UPM 包内 Resources 目录资产无条件随包构建（Unity 硬规则），`Shader.Find` 在真机可找到全部已进包 shader，不存在剔除后失效。未改。（若未来 shader 移出 Resources 目录，需改为序列化引用或加入 Always Included Shaders。）
+- ★★【B】`ImagePro` 每次调用 `SpriteAtlas.GetSprite` 都会生成一个新的 Sprite 克隆，换图时只置空没有 Destroy，会持续累积 Sprite 对象。⚠️ 修复已落地（ImagePro.cs v0.3，暂存待提交）：`ClearCurrentSprite` 新增图集克隆分支——`DestroyAtlasSprite` 销毁克隆并释放句柄，覆盖换图/卸载/OnDestroy 全路径；`SetAtlasSpriteInternal` 加载失败或被新请求覆盖时对新产生的克隆就地 `Destroy`。静态核验通过；AI 审核因 GLM 额度 429 未派发，待补审。
 - ★【O】`Slideshow` 和 `ScrollListPro.Motion` 用的是 `Time.deltaTime`，暂停（timeScale=0）时会停住；`ButtonPro` 用的是不受缩放影响的时间。两者行为不一致，需要统一约定。
 
-### 2.9 YooAsset 包
+### 2.9 YooAsset 包 ⚠️ 部分修复待审核（2026-12-04，PatchManager.cs v0.3 暂存）
 - 阻断 #1、#3、#10。
-- ★★★【B】在 YooAsset 自身缓存之外，又在 `persistentDataPath/yoo_versions` 维护了一份版本文件，清缓存后两边会不一致。
-- ★★【B】`GetPackage(name)` 遇到未知包名时静默回退到默认包，会从错误的包里加载。`StartDownloader` 没有文件需要下载时返回 false，而调用方把这种情况当成功，语义不一致。退出时如果正好在切换资源系统，延迟的销毁可能发生在 `YooAssets.Destroy` 之后。
-- ★【B】`Destroy` 调用两次会空引用；分包模式和单包模式的 `appendTimeTicks` 参数不一致。
+- ★★★【B】在 YooAsset 自身缓存之外，又在 `persistentDataPath/yoo_versions` 维护了一份版本文件，清缓存后两边会不一致。**未修（复核否决初版方案）**：Manifest 更新成功后 `pkg.GetPackageVersion()` 恒等于 `RemoteVersion`，再与 `LocalVersion` 比较等价于前一行已有的 `LocalVersion != RemoteVersion`，无法发现“沙盒被清空但版本号相同”的场景；且提前 `SaveLocalVersion("")` 会违反“下载成功后再落盘”的既有约定。该段已删除，真正修复需改为检查沙盒内清单/资源是否实际存在。
+- ★★【B】`GetPackage(name)` 遇到未知包名时静默回退到默认包，会从错误的包里加载。⚠️ 已修：仅"从未注册过分包"的单包模式才兜底 `_package`；分包模式下未注册返回 null + Warning，调用方（YooAssetsSystem 五处已核验全部判空）按"包不存在"处理。
+- ★★【B】`StartDownloader` 没有文件需要下载时返回 false，而调用方把这种情况当成功，语义不一致。⚠️ 已修：0 文件按成功返回（资源已齐备即成功）；唯一调用方 `StartUpdatePatches` 外层本就先判 0 文件直接 return true，无行为回归。
+- ★★【B】退出时如果正好在切换资源系统，延迟的销毁可能发生在 `YooAssets.Destroy` 之后。**核实：现有 Order 设计已规避**——PatchManager(99650) 晚于 AssetsManager(99600)，EFC 按 Order 升序 Quit，`YooAssets.Destroy` 时句柄已全部释放（类头注释已写明该链路）。未改。
+- ★【B】`Destroy` 调用两次会空引用。**核实：非缺陷**——`YooAssets.Destroy` 内部 `_isInitialize` 幂等守卫（2.3.19 源码核实），且 ISingleton.Quit 仅 EFC 调用一次。
+- ★【B】分包模式和单包模式的 `appendTimeTicks` 参数不一致。⚠️ 已修：单包模式 `RequestPackageVersionAsync` 统一为 `appendTimeTicks: true`，与分包一致，绕过 CDN 版本文件缓存避免陈旧版本号。
+- AI 审核状态：GLM 额度 429 未派发，主控静态核验通过（YooAsset 2.3.19 源码级核实三处 API），待补审。需真机验证"清 YooAsset 缓存 → 启动 → 应触发重更新"场景。
 
-### 2.10 Launcher
-- ★★★【B】【验】重试时会再次执行 `LoadMetadataForAOTAssembly`，同一份元数据第二次加载可能返回非 OK 的错误码。如果失败发生在元数据加载之后，之后每次重试都会失败。
-- ★★【歧】`package.json` 的描述写"纯 AOT、禁止引用 cn.efefef.*"，但实际引用了 EF.Core（Editor 校验器里也把 EF.Core 列为白名单）。描述需要改成与实现一致。
-- ★★【O】SHA-256 清单和 DLL 从同一个 CDN 下发，只能校验完整性，不能证明来源真实，文档里需要说明。
-- ★【B】视图在 `OnError` 回调里同步调用重试时 `_running` 仍为 true，重试会被静默忽略。主地址和备用地址的回退逻辑与 EF.YooAsset 的 `RemoteServices` 不一致。
+### 2.10 Launcher ⚠️ 两项已修复待审核（2026-12-04，Launcher.cs v0.6 暂存）
+- ★★★【B】【验】重试时会再次执行 `LoadMetadataForAOTAssembly`，同一份元数据第二次加载可能返回非 OK 的错误码。如果失败发生在元数据加载之后，之后每次重试都会失败。⚠️ 已修：新增 `_aotMetadataLoadedNames` 集合记录已成功补充的程序集（TextAsset.name），`TryLoadAotMetadata` 跳过已加载项——重试只补缺失部分，不再重复 Load。真机验证仍需做（HybridCLR 二次加载错误码行为）。
+- ★★【歧】`package.json` 的描述写"纯 AOT、禁止引用 cn.efefef.*"，但实际引用了 EF.Core（Editor 校验器里也把 EF.Core 列为白名单）。描述需要改成与实现一致。方案见 6.5，待拍板（纯文案）。
+- ★★【O】SHA-256 清单和 DLL 从同一个 CDN 下发，只能校验完整性，不能证明来源真实，文档里需要说明。方案见 6.9（纯文档）。
+- ★【B】视图在 `OnError` 回调里同步调用重试时 `_running` 仍为 true，重试会被静默忽略。⚠️ 已修：`Fail` 下发给 view 的委托由 `Retry` 换成 `SafeRetry`——被 `_running` 拦下时记入 `_autoRetryRequested`（复用自动重试通道），管线 finally 复位后统一排程；管线已收口后调用则直接 Retry。主地址和备用地址的回退逻辑与 EF.YooAsset 的 `RemoteServices` 不一致。**未动**（涉及 Launcher 与 YooAsset 双侧 URL 策略统一，属行为变更，建议与 6.6 一并拍板）。
+- AI 审核状态：GLM 额度 429 未派发，静态核验通过，待补审。
 
 ### 2.11 Net
 - ★★★【歧】每个 opcode 只能有一个处理器，`RegisterHandler` 会静默覆盖旧的。多个模块监听同一条消息时会互相顶掉。要么改成多播，要么在文档里写明并在覆盖时告警。
@@ -364,9 +370,14 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 1. **2.14 Preference 两项修复**（提交 f676d324）：★★★【B】实现 `IOnAppPause`（框架实际接口名，非报告笔误的 IAppPause）——`OnAppPause(true)` 即 `Flush()`，EFC 注册链路（AddToPhases→PauseListeners→DispatchPause）已逐行核验成立；★【B】Quit 后 Get/Set 空引用——`_types == null` 守卫，Get 返回回退值 / Set 忽略并双语告警。审核方式：修复由 glm-5.3 子代理执行，独立 AI 交叉审核因额度耗尽未派发，改由主控静态核验（接口存在性/自动派发注册条件/Flush 空安全/守卫语义/命名冲突），**待 Unity 编译与真机切后台实测**。
 2. **注释优化模式落地**（提交 d70a7110，规则 a/b）：PreferenceManager.OnAppPause 实现注释收敛为中文单行；JsonFileStorage / PlayerPrefStorage / XorPreferenceCrypto 三个接口实现类的全部 `IKeyValueStorage` / `IPreferenceCrypto` 实现方法删除自身双语 XML 注释、仅在与接口约定有行为差异处保留中文单行说明（接口定义文件注释完整，未动）。
 3. **【歧】项方案落稿**：第六节 6.1~6.9，均未动代码。
+4. **2.7 UI 三项 ★★★ 修复落地**（提交 58a7c858，⚠️ 待审核）：Update 倒序索引收缩重定位；ViewEnable 新增 bringToFront 参数（前驱恢复路径传 false 避免遮挡关闭动画）；EventSystem 场景自带只认不拿、场景缺失才自建、双实例时销毁自建。详见 2.7 节。审核代理两次 429、直连审核同样限流，未取得通过结论；另有一批接口实现注释优化（CircularScrollItem / FileArchiveProvider / UdpSocket / RemoteServices）并入同一提交。
+5. **2.8 ImagePro 处理**（2026-12-04 18:35，暂存待提交）：★★★ Shader.Find 核实为非缺陷（shader 在包内 Resources 目录，无条件进包）；★★ SpriteAtlas 克隆泄漏修复落地（ClearCurrentSprite 增图集克隆销毁分支 + 覆盖路径就地销毁）。详见 2.8 节。AI 审核 429 未派发，静态核验通过，待补审。
+6. **2.9 YooAsset 处理**（2026-12-04 18:50，PatchManager.cs v0.3 暂存）：★★★ yoo_versions 双版本源——**复核否决，未修复**（Manifest 更新后 `GetPackageVersion` 恒等于 `RemoteVersion`，比较无效；提前清空本地版本还会破坏下载失败恢复，已删除该段）；★★ GetPackage 静默回退——分包模式未注册返回 null+Warning；★★ StartDownloader 0 文件语义——改按成功返回；★ appendTimeTicks 统一 true；★★ 延迟销毁竞态与 ★ Destroy 二次调用核实为非缺陷（Order 设计已规避 / YooAssets.Destroy 幂等）。详见 2.9 节。AI 审核 429 未派发，静态核验通过（YooAsset 2.3.19 源码级核实），待补审。
+7. **2.1 工程/包元数据处理**（2026-12-04 19:05，暂存）：★★★ git 依赖锁 tag（hybridclr#v8.6.0 经 API 核实与现 hash 同源、luban#v1.1.1）；★★★ UI 包 unity=2022.3 对齐 URP 14 要求（删失实 unityRelease）；★★★ core：删 EF.Core.asmdef 的 YooAsset GUID 引用与 luban 依赖，hybridclr 保留（core Editor 实际引用 HybridCLR.Editor）；★★ 14 包版本统一 0.1.0 / unity 2022.3 / 删失实 unityRelease / 7 包 gitee→github 链接统一。详见 2.1 节。AI 审核 429 未派发，静态核验通过，待补审。
+8. **2.10 Launcher 处理**（2026-12-04 19:15，Launcher.cs v0.6 暂存）：★★★ AOT 元数据重复加载——`_aotMetadataLoadedNames` 记录已补充程序集、重试跳过；★ OnError 同步重试被拦——`Fail` 下发 `SafeRetry`（被拦时入 `_autoRetryRequested` 队列，收口后自动执行）。主/备地址回退与 RemoteServices 不一致未动（行为变更待拍板）。详见 2.10 节。AI 审核 429 未派发，静态核验通过，待补审。
 
 **剩余待办（额度恢复后按序执行）**：
-- ★★★【B】代码项：2.7 UI 系统 3 项（Update 倒序越界 / 非栈顶 Page 置顶 / EventSystem 挪移）；2.8 ImagePro Shader.Find；2.9 yoo_versions 双版本源；2.1 工程/包元数据 3 项（git 依赖锁 tag、UI 包 unity 版本对齐、core 多余依赖与 asmdef 未声明引用）；2.10 Launcher AOT 元数据重复加载；2.16 I18N 语言表单次加载 + 系统语言跟随。
+- ★★★【B】代码项：2.7 三项已落地待审核（见上）；2.8 ImagePro Shader.Find；2.9 yoo_versions 双版本源（需缓存完整性校验）；2.1 工程/包元数据 3 项（git 依赖锁 tag、UI 包 unity 版本对齐、core 多余依赖与 asmdef 未声明引用）；2.10 Launcher AOT 元数据重复加载；2.16 I18N 语言表单次加载 + 系统语言跟随。
 - ★★【B】代码项：2.7 两项（CloseView 时序等 3 合 1、同步 Load WebGL）；2.8 SpriteAtlas 克隆泄漏；2.9 GetPackage 静默回退等 3 合 1；2.11 Net 4 项；2.13 Archive 2 项；2.16 依赖声明；2.17 RedDot 2 项；2.18 GameMaster API 一致性；2.19 ExampleGame QuitGame 竞态。
 - ★【B】/★【O】项：各模块零星项（2.9 Destroy 二次调用、2.10 OnError 同步重试、2.16 LocalizedText Update 常驻等）。
 - 【歧】项：全部待用户拍板（见第六节，含推荐方案）。
