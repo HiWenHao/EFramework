@@ -77,7 +77,13 @@ public sealed partial class EFC
                     return false;
                 }
 
-                if (EfcState.SingletonMap.ContainsKey(type)) return true;
+                if (EfcState.SingletonMap.TryGetValue(type, out var existing))
+                {
+                    // 同实例重复注册幂等返回；不同实例被静默丢弃会让调用方误以为注册成功，需告警
+                    if (!ReferenceEquals(existing, item))
+                        D.Warning(LogTag + "类型 " + type.Name + " 已有注册实例，重复注册已忽略：" + item.GetType().Name);
+                    return true;
+                }
 
                 // Unity 对象 fake-null 校验必须在写表之前
                 if (item is MonoBehaviour mono && mono == null)
@@ -98,31 +104,29 @@ public sealed partial class EFC
         // Prepare 成功后的锁外步骤：SetParent + Init；失败时完整回滚
         internal static void Finish(ISingleton item, bool registered, bool isManager)
         {
-            if (registered)
+            if (!registered) return;
+            try
             {
+                if (item is MonoBehaviour mono)
+                    mono.transform.SetParent(isManager ? Manager : Singleton, false);
+
+                // 先恢复驱动再 Init：软退出重入时 Init 内读取 IsRunning 应为 true，
+                // 与首次启动（Initialize 先置位）保持一致；恢复失败也不能阻断注册
                 try
                 {
-                    if (item is MonoBehaviour mono)
-                        mono.transform.SetParent(isManager ? Manager : Singleton, false);
-
-                    // 先恢复驱动再 Init：软退出重入时 Init 内读取 IsRunning 应为 true，
-                    // 与首次启动（Initialize 先置位）保持一致；恢复失败也不能阻断注册
-                    try
-                    {
-                        ResumeDriver();
-                    }
-                    catch (Exception e)
-                    {
-                        LogException(e);
-                    }
-
-                    item.Init();
+                    ResumeDriver();
                 }
                 catch (Exception e)
                 {
                     LogException(e);
-                    Rollback(item, item.GetType(), isManager);
                 }
+
+                item.Init();
+            }
+            catch (Exception e)
+            {
+                LogException(e);
+                Rollback(item, item.GetType(), isManager);
             }
         }
 
@@ -256,9 +260,7 @@ public sealed partial class EFC
         {
             lock (LockObj)
             {
-                if (EfcState.CreatingTypes.Contains(type)) return false;
-                EfcState.CreatingTypes.Add(type);
-                return true;
+                return EfcState.CreatingTypes.Add(type);
             }
         }
 
@@ -271,7 +273,7 @@ public sealed partial class EFC
         }
 
         // 依赖解析失败必须向上传播，阻止残缺实例进入注册表
-        internal static bool EnsureDependencies(Type managerType)
+        private static bool EnsureDependencies(Type managerType)
         {
             lock (LockObj)
             {
@@ -291,9 +293,9 @@ public sealed partial class EFC
             {
                 // inherit=true：派生类应继承基类声明的依赖
                 object[] attributes = managerType.GetCustomAttributes(typeof(DependencyAttribute), true);
-                for (int i = 0; i < attributes.Length; i++)
+                foreach (var obj in attributes)
                 {
-                    if (!(attributes[i] is DependencyAttribute depAttr)) continue;
+                    if (obj is not DependencyAttribute depAttr) continue;
                     Type depType = depAttr.DependencyType;
                     if (depType == null || depType == managerType || !typeof(ISingleton).IsAssignableFrom(depType))
                         continue;
@@ -360,8 +362,7 @@ public sealed partial class EFC
         // 普通 C# 单例的依赖创建路径：复用公开的注册流程
         private static bool RegisterPlain(ISingleton instance)
         {
-            bool registered;
-            if (!Prepare(instance, out registered)) return false;
+            if (!Prepare(instance, out var registered)) return false;
             Finish(instance, registered, Attribute.IsDefined(instance.GetType(), typeof(ManagerAttribute), false));
             return true;
         }

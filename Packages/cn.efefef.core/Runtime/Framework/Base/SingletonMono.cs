@@ -137,7 +137,11 @@ namespace EasyFramework
                     needActivate = !candidate.gameObject.activeInHierarchy;
                 }
                 else
-                    Destroy(candidate.gameObject);
+                {
+                    // 只销毁重复的单例组件，不能删整个 GameObject——同 GO 上可能挂着其他业务组件
+                    candidate.enabled = false;
+                    Destroy(candidate);
+                }
             }
 
             if (instance == null)
@@ -147,7 +151,7 @@ namespace EasyFramework
             }
 
             instance.name = $"--------------- [ {typeof(T).Name} ] ---------------";
-            RegisterAndInit(instance);
+            RegisterAndInit(instance, needActivate);
 
             // 注册+Init 完成后再激活：此时 EFC 注册表已有实例，OnEnable 中访问 Instance 可正常取到。
             // 若注册/Init 失败被回滚，注册表已无此实例，激活会让 OnEnable 撞上创建守卫，故跳过。
@@ -160,11 +164,16 @@ namespace EasyFramework
             return instance;
         }
 
-        private static void RegisterAndInit(T instance)
+        private static void RegisterAndInit(T instance, bool needActivate)
         {
             // IgnoreAutoRegister 不进注册表，生命周期自行管理
             if (Attribute.IsDefined(typeof(T), typeof(IgnoreAutoRegisterAttribute)))
                 return;
+
+            // 预置对象原本 activeSelf=true 但父节点未激活时，SetParent 到已激活的根节点
+            // 会同步触发 Awake/OnEnable（早于 Init）。先失活，Init 完成后由调用方恢复。
+            if (needActivate && instance.gameObject.activeSelf)
+                instance.gameObject.SetActive(false);
 
             instance.transform.SetParent(Attribute.IsDefined(typeof(T), typeof(ManagerAttribute))
                 ? EFC.Manager

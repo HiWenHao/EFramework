@@ -234,8 +234,8 @@ public sealed partial class EFC
             }
 
             List<ISingleton> all = Registry.SnapshotAll();
-            all.Sort(SingletonOrderComparison);
-            foreach (var singleton in all)
+            List<ISingleton> quitOrder = BuildQuitOrder(all);
+            foreach (var singleton in quitOrder)
             {
                 try
                 {
@@ -277,6 +277,70 @@ public sealed partial class EFC
                 _quitting = false;
             }
         }
+    }
+
+    // 构建退出顺序：依赖方先于被依赖方销毁，同层按 Order 升序；用序号做末位比较以消除 List.Sort 的不稳定性。
+    // 依赖来自 [Dependency]：A 依赖 B 时 A 的 Quit 可能访问 B，故 A 必须先退。环由注册阶段的 ResolvingSet 拦截，
+    // 此处兜底：无法拓扑的残余节点按 Order/序号补入，保证不丢失任何单例。
+    private static List<ISingleton> BuildQuitOrder(List<ISingleton> all)
+    {
+        int count = all.Count;
+        int[] orders = new int[count];
+        var indexByType = new Dictionary<Type, int>(count);
+        for (int i = 0; i < count; i++)
+        {
+            orders[i] = GetOrder(all[i].GetType());
+            indexByType[all[i].GetType()] = i;
+        }
+
+        // 依赖边：dependOn[i] 为 all[i] 依赖的节点下标；degree[j] 为"有多少节点依赖 j"
+        var dependOn = new List<int>[count];
+        int[] degree = new int[count];
+        for (int i = 0; i < count; i++) dependOn[i] = new List<int>();
+
+        for (int i = 0; i < count; i++)
+        {
+            object[] attrs = all[i].GetType().GetCustomAttributes(typeof(DependencyAttribute), true);
+            foreach (var obj in attrs)
+            {
+                if (obj is not DependencyAttribute dep || dep.DependencyType == null) continue;
+                if (!indexByType.TryGetValue(dep.DependencyType, out int depIndex) || depIndex == i) continue;
+                dependOn[i].Add(depIndex);
+                degree[depIndex]++;
+            }
+        }
+
+        // Kahn 拓扑：每轮取 degree==0 中 Order 最小者；同 Order 用序号保证稳定
+        var emitted = new bool[count];
+        var result = new List<ISingleton>(count);
+        for (int step = 0; step < count; step++)
+        {
+            int best = -1;
+            for (int i = 0; i < count; i++)
+            {
+                if (emitted[i] || degree[i] != 0) continue;
+                if (best < 0 || orders[i] < orders[best] || (orders[i] == orders[best] && i < best))
+                    best = i;
+            }
+
+            // 环兜底：无 degree==0 节点时取剩余中 Order/序号最小者，避免死循环或漏退
+            if (best < 0)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (emitted[i]) continue;
+                    if (best < 0 || orders[i] < orders[best] || (orders[i] == orders[best] && i < best))
+                        best = i;
+                }
+            }
+
+            emitted[best] = true;
+            result.Add(all[best]);
+            for (int d = 0; d < dependOn[best].Count; d++)
+                degree[dependOn[best][d]]--;
+        }
+
+        return result;
     }
 
     #endregion

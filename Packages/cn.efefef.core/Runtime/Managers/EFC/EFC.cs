@@ -36,9 +36,6 @@ public sealed partial class EFC : MonoBehaviour
     private const string ManagersRootName = "GM.Managers";
     private const string SingletonRootName = "GM.Singleton";
 
-    // 单例排序比较器缓存：避免退出时每次 Sort 分配闭包
-    private static readonly Comparison<ISingleton> SingletonOrderComparison = CompareSingletonOrder;
-
     #endregion
 
     #region Fields
@@ -110,7 +107,16 @@ public sealed partial class EFC : MonoBehaviour
             return;
         }
 
-        _mainThreadId = Environment.CurrentManagedThreadId;
+        // 主线程标识只在首次记录，且拒绝非主线程重启：否则工作线程调 Initialize 会记错
+        // 主线程 id，导致后续所有 Unity 对象操作的主线程校验失效。
+        int currentThreadId = Environment.CurrentManagedThreadId;
+        if (_mainThreadId == 0)
+            _mainThreadId = currentThreadId;
+        else if (_mainThreadId != currentThreadId)
+        {
+            D.Error(LogTag + "Initialize 必须在主线程调用（工作线程重启会记错主线程标识）。");
+            return;
+        }
 
         // 域重载关闭或上一轮异常退出会残留状态：先清空再重建
         if (_stateInitialized)
@@ -395,9 +401,6 @@ public sealed partial class EFC : MonoBehaviour
     #endregion
 
     #region Internal Helpers
-
-    private static int CompareSingletonOrder(ISingleton a, ISingleton b) =>
-        GetOrder(a.GetType()).CompareTo(GetOrder(b.GetType()));
 
     // GetOrder 在单次锁内完成查找、反射与写回
     private static int GetOrder(Type type)
