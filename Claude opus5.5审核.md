@@ -240,9 +240,10 @@ ExampleGame 里的 `DontDestroyOnLoad(Camera.main)` 正是在绕开这个问题�
 - ★★【O】WebGL 上 `RunOnThreadPool` 和 `SemaphoreSlim.Wait` 的行为需要验证【验】。加密密钥完全由配置里的盐派生，而盐随包发布，本质上是混淆，文档需要说明。
 - ★【B】Quit 时抛出的 IOException 会被 EFC 捕获，实际效果只是一条日志，与"显式上报"的注释不符。
 
-### 2.14 Preference
-- ★★★【B】只在 Quit 或显式 Flush 时落盘，没有实现 `IAppPause`。移动端切到后台后被系统杀掉不会触发 Quit，使用 `JsonFileStorage` 时数据会丢。文件头写的"生命周期自动落盘"与实际行为不符。
-- ★【B】Quit 之后再调用 Get、Set 会空引用（`_types` 已被置为 null）。
+### 2.14 Preference ✅ 已修复（2026-12-04）
+- ★★★【B】只在 Quit 或显式 Flush 时落盘，没有实现 `IAppPause`。移动端切到后台后被系统杀掉不会触发 Quit，使用 `JsonFileStorage` 时数据会丢。文件头写的"生命周期自动落盘"与实际行为不符。✅ 已修：实现框架实际接口 `IOnAppPause`（非 IAppPause，位于 core Interface 目录），`OnAppPause(true)` 时 `Flush()` 落盘；EFC 注册链路自动派发（AddToPhases → PauseListeners → DispatchPause，已亲自核验 EFC.cs:450/212 与 Registry.cs:96）；文件头/类/AutoFlush 注释同步更新为「Quit / 退后台 / 显式 Flush」。
+- ★【B】Quit 之后再调用 Get、Set 会空引用（`_types` 已被置为 null）。✅ 已修：Get/Set 增加 `_types == null` 守卫——Get 返回回退值、Set 忽略写入，双语 Warning（参照 EventManager Quit 后防御风格）；判据用 `_types` 而非 `_storage`，与 `SetStorage(null)` 合法禁用态不冲突。
+- 审核方式说明：修复由 glm-5.3 子代理执行；独立 AI 交叉审核因 GLM 套餐额度耗尽（429）未能派发，改由主控逐链路静态核验（接口存在性/自动派发注册条件/Flush 空安全/守卫语义/命名冲突均确认）。**待 Unity 编译与真机切后台实测。**
 
 ### 2.15 Audio ✅ 已完善（2026-12-04）
 - 阻断 #12。✅ 前期已修且用户已拍板 API 形态。

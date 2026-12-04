@@ -52,24 +52,14 @@ namespace EasyFramework.Preference
                 : System.Text.Encoding.UTF8.GetBytes(key);
         }
 
-        /// <summary>
-        /// 加密：UTF8 字节逐位异或后经 Base64 编码，再包装为 JSON 字符串值输出
-        /// <para>Encrypts via per-byte XOR on UTF8 bytes then Base64</para>
-        /// </summary>
-        /// <param name="plain">明文字符串<para>The plain string</para></param>
-        /// <returns>密文字符串<para>The cipher string</para></returns>
+        // 与接口约定的差异：输出为 JSON 字符串值包装的 Base64 密文（适配 JSON 文件存储内嵌），空串无变化
         public string Encrypt(string plain)
         {
             if (plain == null) return null; // GetBytes(null) 会抛 ArgumentNullException
             return JsonConvert.SerializeObject(ToBase64(Xor(System.Text.Encoding.UTF8.GetBytes(plain))));
         }
 
-        /// <summary>
-        /// 解密：先还原 JSON 字符串值，再 Base64 解码后逐位异或
-        /// <para>Decrypts via Base64 decode then per-byte XOR back to UTF8</para>
-        /// </summary>
-        /// <param name="cipher">密文字符串<para>The cipher string</para></param>
-        /// <returns>明文字符串<para>The plain string</para></returns>
+        // 与接口约定的差异：输入须为本实现 Encrypt 输出的 JSON 字符串值包装密文，null 直通返回
         public string Decrypt(string cipher)
         {
             if (cipher == null) return null; // FromBase64String(null) 会抛 ArgumentNullException

@@ -116,41 +116,21 @@ namespace EasyFramework.Preference
             _filePath = Path.Combine(Application.persistentDataPath, RootFolder, fileName);
         }
 
-        /// <summary>
-        /// 判断指定键是否存在
-        /// <para>Returns whether the given key exists</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
-        /// <returns>键是否存在<para>Whether the key exists</para></returns>
+        // 接口实现：键存在性查询内存缓存，与接口约定无行为差异
         public bool ExistKey(string key) => EnsureCache().ContainsKey(key);
 
-        /// <summary>
-        /// 读取指定键的字符串值
-        /// <para>Reads the string value of the given key</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
-        /// <param name="fallback">键不存在时的回退值<para>The fallback when the key is missing</para></param>
-        /// <returns>存储的字符串值<para>The stored string value</para></returns>
+        // 接口实现：读取内存缓存值，键缺失返回回退值，与接口约定无行为差异
         public string GetString(string key, string fallback = null) =>
             EnsureCache().GetValueOrDefault(key, fallback);
 
-        /// <summary>
-        /// 写入指定键的字符串值并标记脏，值须为合法 JSON 值文本
-        /// <para>Writes the string value of the given key and marks dirty; the value must be a valid JSON value text</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
-        /// <param name="value">要写入的 JSON 值文本<para>The JSON value text to write</para></param>
+        // 与接口约定的差异：值须为合法 JSON 值文本（由 PreferenceManager 保证），写入只标记脏不立即落盘
         public void SetString(string key, string value)
         {
             EnsureCache()[key] = value;
             _dirty = true;
         }
 
-        /// <summary>
-        /// 删除指定键并标记脏
-        /// <para>Deletes the given key and marks dirty</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
+        // 与接口约定的差异：仅键确实存在时标记脏，避免无变更也触发落盘
         public void DeleteKey(string key)
         {
             if (!EnsureCache().Remove(key))
@@ -158,10 +138,7 @@ namespace EasyFramework.Preference
             _dirty = true;
         }
 
-        /// <summary>
-        /// 有脏变更时将缓存整体序列化写盘，值以原生 JSON 节点内嵌
-        /// <para>Serializes and writes the whole cache when dirty, values embedded as native JSON nodes</para>
-        /// </summary>
+        // 与接口约定的差异：仅脏变更时整体序列化原子写盘，值以原生 JSON 节点内嵌而非转义字符串
         public void Flush()
         {
             if (!_dirty)

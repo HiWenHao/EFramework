@@ -21,42 +21,19 @@ namespace EasyFramework.Preference
     {
         #region 方法 / Methods
 
-        /// <summary>
-        /// 判断指定键是否存在
-        /// <para>Returns whether the given key exists</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
-        /// <returns>键是否存在<para>Whether the key exists</para></returns>
+        // 接口实现：直接委托 PlayerPrefs，与接口约定无行为差异
         public bool ExistKey(string key) => PlayerPrefs.HasKey(key);
 
-        /// <summary>
-        /// 读取指定键的字符串值
-        /// <para>Reads the string value of the given key</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
-        /// <param name="fallback">键不存在时的回退值<para>The fallback when the key is missing</para></param>
-        /// <returns>存储的字符串值<para>The stored string value</para></returns>
+        // 接口实现：直接委托 PlayerPrefs，与接口约定无行为差异
         public string GetString(string key, string fallback = null) => PlayerPrefs.GetString(key, fallback);
 
-        /// <summary>
-        /// 写入指定键的字符串值
-        /// <para>Writes the string value of the given key</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
-        /// <param name="value">要写入的字符串值<para>The string value to write</para></param>
+        // 接口实现：直接委托 PlayerPrefs，与接口约定无行为差异
         public void SetString(string key, string value) => PlayerPrefs.SetString(key, value);
 
-        /// <summary>
-        /// 删除指定键
-        /// <para>Deletes the given key</para>
-        /// </summary>
-        /// <param name="key">偏好键名<para>The preference key</para></param>
+        // 接口实现：直接委托 PlayerPrefs，与接口约定无行为差异
         public void DeleteKey(string key) => PlayerPrefs.DeleteKey(key);
 
-        /// <summary>
-        /// 调用 PlayerPrefs.Save 立即落盘
-        /// <para>Calls PlayerPrefs.Save to flush immediately</para>
-        /// </summary>
+        // 与接口约定的差异：立即调用 PlayerPrefs.Save 强制落盘（非懒持久化）
         public void Flush() => PlayerPrefs.Save();
 
         #endregion
