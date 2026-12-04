@@ -30,7 +30,7 @@ namespace EFExample
         // 延时 10 秒后打开另一个视图
         private static async UniTaskVoid OpenOtherAfterDelayAsync()
         {
-            await UniTask.Delay(10000);
+            await UniTaskToolkit.WaitMillis(1000);
             await UiManager.Instance.OpenView<TestBottomViewTwo>();
         }
 

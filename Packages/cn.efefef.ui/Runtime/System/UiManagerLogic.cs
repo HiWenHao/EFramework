@@ -34,9 +34,9 @@ namespace EasyFramework.Ui
 
             UniversalAdditionalCameraData ucd = UICamera.GetUniversalAdditionalCameraData();
             ucd.renderType = CameraRenderType.Overlay;
-            //  挂载时机不再只有初始化一次：主相机可能尚未存在（无 MainCamera 标签的启动场景），
-            //  也可能在切场景后被替换，见 Update 中的变化检测
-            TryAttachUICameraToMain();
+            //  未处于用户接管模式时自动挂 MainCamera；指定路径由 SetRenderCamera 负责
+            if (!_cameraModeManual)
+                AttachUICameraTo(Camera.main);
 
             GameObject root = new GameObject("UIRoot");
             Canvas rootCanvas = root.AddComponent<Canvas>();
@@ -117,10 +117,38 @@ namespace EasyFramework.Ui
 
         void IUpdate.Update(float elapse, float realElapse)
         {
-            //  主相机变化自愈：初始化时无主相机，或切场景/运行时替换主相机后重新挂载。
-            //  Unity 对 Camera.main 有缓存，逐帧比较开销可忽略
-            if (Camera.main != _attachedMainCamera)
-                TryAttachUICameraToMain();
+            //  用户接管模式：只做幂等挂载（覆盖渲染器晚就绪）；指定相机被销毁则清标记回退自动
+            if (_cameraModeManual)
+            {
+                if (_renderCamera)
+                    AttachUICameraTo(_renderCamera);
+                else
+                {
+                    _cameraModeManual = false;
+                    _renderCamera = null;
+                }
+            }
+            if (!_cameraModeManual)
+            {
+                Camera main = Camera.main;
+                if (!main)
+                {
+                    if (!_mainCameraMissingReported)
+                    {
+                        D.Error("[ UI ] Render camera is null and Camera.main is not found. Call SetRenderCamera to assign one.");
+                        _mainCameraMissingReported = true;
+                    }
+                }
+                else
+                {
+                    _mainCameraMissingReported = false;
+                    if (main != _renderCamera)
+                    {
+                        DetachUICamera();
+                        AttachUICameraTo(main);
+                    }
+                }
+            }
 
             // 正交视野锚点自愈：分辨率/窗口变化时把视野校正回 "世界 = 物理像素" 映射（screenH/2）。
             // 与期望值比较、不一致才赋值，避免每帧写入；视野不依赖 scaleFactor（见 Init 锚点注释）
@@ -252,7 +280,9 @@ namespace EasyFramework.Ui
                 UICamera = null;
             }
 
-            _attachedMainCamera = null;
+            _renderCamera = null;
+            _cameraModeManual = false;
+            _mainCameraMissingReported = false;
         }
 
         private static string GetAssetPath(string viewName)
@@ -263,34 +293,55 @@ namespace EasyFramework.Ui
         }
 
         // ============================== UI 相机挂载 ==============================
-        //  Overlay 相机只有被挂进主相机的相机栈才会渲染；主相机可能在初始化时尚未存在，
-        //  或在切场景后被替换，因此挂载必须在运行期可重复执行（见 Update 中的变化检测）。
+        //  Overlay 相机只有被挂进相机的相机栈才会渲染。默认跟随 Camera.main；用户可通过
+        //  SetRenderCamera 指定渲染相机，指定后不再自动跟随，清空后回退到 Camera.main。
 
-        //  当前已挂载 UI 相机的主相机缓存；与 Camera.main 不一致时触发重新挂载
-        private Camera _attachedMainCamera;
+        //  当前渲染目标相机（自动找到的 MainCamera 或用户指定的）
+        private Camera _renderCamera;
+
+        //  是否处于用户接管模式：true 时停止自动寻找 MainCamera
+        private bool _cameraModeManual;
+
+        //  MainCamera 缺失只报一次，恢复后重置，避免每帧刷屏
+        private bool _mainCameraMissingReported;
 
         /// <summary>
-        /// 将 UI Overlay 相机挂载到当前主相机的相机栈；未挂载时添加，已挂载或条件不满足时跳过。
-        /// <para>Attach the UI overlay camera to the current main camera stack; skip if already attached or conditions are not met.</para>
+        /// 设置 UI 相机的渲染目标：从旧相机栈剥离后挂到新相机。
+        /// 设置后框架停止自动跟随 MainCamera；传入 null 恢复自动跟随。
+        /// <para>Sets the render camera for the UI overlay camera: detaches from the previous camera stack and attaches to the new one. Once set, the framework stops following MainCamera; pass null to resume auto-follow.</para>
         /// </summary>
-        private void TryAttachUICameraToMain()
+        /// <param name="target">渲染目标相机，null 表示恢复自动跟随<para>Target render camera; null resumes auto-follow</para></param>
+        public void SetRenderCamera(Camera target)
         {
-            if (!UICamera)
+            DetachUICamera();
+
+            _renderCamera = target;
+            _cameraModeManual = target != null;
+            if (_cameraModeManual)
+                AttachUICameraTo(target);
+        }
+
+        // 从当前渲染相机栈剥离；渲染器未就绪导致未挂载时也安全
+        private void DetachUICamera()
+        {
+            if (!UICamera || !_renderCamera)
+                return;
+            UniversalAdditionalCameraData data = _renderCamera.GetUniversalAdditionalCameraData();
+            data.cameraStack.Remove(UICamera);
+        }
+
+        // 挂载到指定相机（渲染器未就绪时跳过，Update 每帧幂等重试）
+        private void AttachUICameraTo(Camera target)
+        {
+            if (!UICamera || !target)
                 return;
 
-            Camera main = Camera.main;
-            if (!main)
+            UniversalAdditionalCameraData targetData = target.GetUniversalAdditionalCameraData();
+            if (null == targetData.scriptableRenderer)
                 return;
 
-            UniversalAdditionalCameraData mainData = main.GetUniversalAdditionalCameraData();
-            //  渲染器未就绪（场景加载早期 URP 尚未初始化）时跳过，等下一次变化检测重试
-            if (null == mainData.scriptableRenderer)
-                return;
-
-            if (!mainData.cameraStack.Contains(UICamera))
-                mainData.cameraStack.Add(UICamera);
-
-            _attachedMainCamera = main;
+            if (!targetData.cameraStack.Contains(UICamera))
+                targetData.cameraStack.Add(UICamera);
         }
 
         // ============================== 设计分辨率适配 ==============================
