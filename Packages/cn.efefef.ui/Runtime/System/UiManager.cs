@@ -3,8 +3,8 @@
  * Describe:      承载UI系统的数据收集 .
  * Author:        Alvin8412
  * CreationTime:  2026-04-03 22:11:13
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-04-03 22:11:13
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 22:40:33
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -64,6 +64,14 @@ namespace EasyFramework.Ui
         // 场景未提供 EventSystem 时由本管理器创建并持有（挂在自身层级下，随生命周期销毁）；
         // 场景自带的实例不接管、不设 parent，随场景卸载，避免出现双输入模块
         private GameObject _ownedEventSystem;
+
+        // EventSystem 滞留检测扫描间隔（秒），FindObjectsOfType 兜底用，避免每帧全场景扫描
+        // / EventSystem stray-scan interval (seconds) for the FindObjectsOfType fallback
+        private const float EventSystemScanInterval = 0.5f;
+
+        // 上次 EventSystem 扫描时间（unscaledTime 域），0 表示未扫描
+        // / Last EventSystem scan time (unscaledTime domain), 0 = never scanned
+        private float _eventSystemScanTime;
 
         /// <summary> 缓存销毁倒计时（秒），主视图与子面板缓存共用 </summary>
         private Dictionary<IUiView, float> _autoDestroyDic;

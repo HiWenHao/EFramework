@@ -4,7 +4,7 @@
  * Author:           Alvin8412
  * CreationTime:     2026-04-03 22:11:25
  * ModifyAuthor:     Alvin5100
- * ModifyTime:       2026-12-05 22:24:18
+ * ModifyTime:       2026-12-05 22:40:33
  * ScriptVersion:    0.5
  * ===============================================
  */
@@ -100,7 +100,7 @@ namespace EasyFramework.Ui
 
             // EventSystem 供给：current 为空（无活动实例，含未 OnEnable 场景）才自建并挂自身层级，
             // 随 UiManager 生命周期销毁；场景自带实例只认不拿、不设 parent，随场景卸载。
-            // 外来实例出现后的让位与重建由 IUpdate.Update 逐帧维护（current 判定，见该处注释）
+            // 外来实例出现后的让位（含列表尾部滞留的兜底扫描）与重建由 IUpdate.Update 逐帧维护
             if (UnityEngine.EventSystems.EventSystem.current == null)
             {
                 GameObject ownedEventSystem = new GameObject("EventSystem");
@@ -119,21 +119,35 @@ namespace EasyFramework.Ui
 
         // 逐帧维护 EventSystem 供给：场景出现外来 EventSystem 时让位销毁自建实例；
         // 场景实例随场景卸载消失后（current 为空）重建自建实例，避免 UI 输入永久死亡。
-        // 存在性判定用 current（uGUI 2022.3 的 allEventSystems 为 internal 不可访问）：
-        // current 即 m_EventSystems 列表头部实例，是 uGUI 输入管线唯一认的生效者，
-        // 「current != 自建」等价于「外来实例已占位生效」，判定结果与旧全表扫描一致
+        // 让位判定分两级（uGUI 2022.3 的 allEventSystems 为 internal，无法直接读活动表）：
+        // 快路径：current 指向外来实例（列表头部被占）→ 立即让位；
+        // 慢路径：外来实例可能只入列表尾部未占 current（uGUI OnEnable 只 Add 不抢 current），
+        // 用 0.5 秒节流的 FindObjectsOfType 扫描兜底（与旧 allEventSystems 全表语义对齐，非每帧调用）
         void IUpdate.Update(float elapse, float realElapse)
         {
             if (_ownedEventSystem)
             {
-                // current 已被外来 EventSystem 占位（列表头部）：让位（销毁自建，输入交由外来实例接管）
-                // 注：若外来实例只是存在于列表尾部而未占位 current，自建仍是生效者，无需让位
                 var current = UnityEngine.EventSystems.EventSystem.current;
                 if (current != null && current.gameObject != _ownedEventSystem)
                 {
-                    // current 已指向外来实例，直接销毁自建即可（销毁仅把自身移出列表，不影响 current）
+                    // current 已被外来 EventSystem 占位：让位（销毁自建，输入交由外来实例接管）
+                    // 销毁仅把自建移出列表，current 不受影响；自建为列表头部时不会走到此分支
                     DestroyObj(_ownedEventSystem);
                     _ownedEventSystem = null;
+                }
+                else if (Time.unscaledTime - _eventSystemScanTime >= EventSystemScanInterval)
+                {
+                    // 节流扫描：current 仍指向自建（或为空）时，确认没有其他活动实例滞留列表尾部
+                    _eventSystemScanTime = Time.unscaledTime;
+                    var others = FindObjectsOfType<UnityEngine.EventSystems.EventSystem>();
+                    if (others.Length > 1)
+                    {
+                        // 除自建外还有活动实例：让位（与旧全表扫描语义一致）。
+                        // 不手动移交 current：自建销毁触发 OnDisable 移出列表后，若自建在头部，
+                        // uGUI 会自动让列表下一项晋升为 current；若外来已在头部，current 本就不变
+                        DestroyObj(_ownedEventSystem);
+                        _ownedEventSystem = null;
+                    }
                 }
             }
             else if (UnityEngine.EventSystems.EventSystem.current == null)
