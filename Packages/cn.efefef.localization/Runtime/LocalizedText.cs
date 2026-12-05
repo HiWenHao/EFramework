@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-10 19:15:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-16 18:25:00
+ * ModifyTime:      2026-12-05 18:44:10
  * ScriptVersion:   0.6
  * ================================================
  */
@@ -27,21 +27,24 @@ namespace EasyFramework.Localization
         #region Fields
 
         // 本地化 key（string 而非 enum：UPM 分发后目录只读无法生成枚举，且改 key 不触发重编译）
+        // Localization key (string not enum: UPM-distributed folders are read-only so no enum can be generated, and key edits avoid recompiles)
         [SerializeField]
         [HeaderPro("本地化文案键。可在编辑器中通过下拉或搜索窗选择。",
             "Localization text key. Selectable in the editor via dropdown or search window.")]
         private string key = NoKey;
 
         // 格式化参数（Dynamic 文案用，与 key 值中的 {0} {1}… 按序对应；序列化保存，静态参数可直接在 Inspector 配置）
+        // Format args for Dynamic texts (matched to {0} {1}... in the key's value in order; serialized so static args can be set in Inspector)
         [SerializeField]
         [HeaderPro("格式化参数（动态文案用）。key 值含 {0} 占位符时按序替换。",
             "Format args for dynamic texts. Replaces {0}/{1}... in order.")]
         private List<string> formatArgs = new List<string>();
 
-        // 语言切换事件的订阅令牌
+        // 语言切换事件的订阅令牌 / Subscription token of the language changed event
         private IDisposable _languageChangedToken;
 
         // 「语言表未就绪」告警是否已打出（按需加载下装载完成前启用的一批组件都会走到该分支，同类告警只打一次防刷屏）
+        // Whether the "table not ready" warning has been emitted once (one-shot guard against log spam)
         private static bool _unreadyWarned;
 
         /// <summary>
@@ -96,10 +99,13 @@ namespace EasyFramework.Localization
             Refresh();
         }
 
+        // 订阅重试计时器（秒）/ Subscribe retry timer in seconds
         private float _subscribeRetryTimer;
 
         // 场景先于 EventManager 初始化时 OnEnable 的订阅会失败；原实现没有重试，
         // 这些组件此后永不随语言切换刷新。低频重试直到订阅成功。
+        // Retry loop: when a scene initializes before EventManager, OnEnable subscription fails;
+        // without retry these components would never refresh on language change
         private void Update()
         {
             if (_languageChangedToken != null || !Application.isPlaying) return;
@@ -111,6 +117,7 @@ namespace EasyFramework.Localization
         }
 
         // 尝试订阅语言切换事件（EventManager 尚未就绪时返回 false，退化为等下一次手动 Refresh）
+        // Tries subscribing to the language changed event; false when EventManager is not ready yet
         private bool TrySubscribeLanguageChanged()
         {
             try

@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-14 16:40:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-04 10:30:00
+ * ModifyTime:      2026-12-05 18:44:10
  * ScriptVersion:   0.7
  * ================================================
  */
@@ -85,32 +85,39 @@ namespace EasyFramework.Localization
     {
         #region Fields
 
-        // 兜底语言代码：目标语言加载失败时回落这里
+        // 兜底语言代码：目标语言加载失败时回落这里 / Fallback language code used when loading the target language fails
         private const string FallbackLanguage = LanguageCode.En;
 
-        // 偏好存储中保存玩家语言选择的键
+        // 偏好存储中保存玩家语言选择的键 / Preference key storing the player's language choice
         private const string PrefsLanguageKey = "Localization_Language";
 
         // 当前语言代码，未初始化时为空串（装载成功时由 TryApplyAsync 提交，失败保持空串）
+        // Current language code; empty before initialization (committed by TryApplyAsync on success, kept empty on failure)
         private string _currentLanguage = string.Empty;
 
         // 是否已发起过 Init 的默认装载（与 _currentLanguage 解耦：装载失败时后者仍为空，
         // 但不应重复发起默认装载；Quit 时重置以允许下次 Init 重新装载）
+        // Whether the Init default load has started (decoupled from _currentLanguage: on failure the latter
+        // stays empty but the default load must not re-trigger; reset on Quit so the next Init reloads)
         private bool _initStarted;
 
         // 当前语言的译文表（仅当前语言驻留内存；切换时整体替换，旧表交给 GC）
+        // Translation table of the current language (only one language resident; swapped on switch, old one goes to GC)
         private Dictionary<string, string> _table;
 
-        // 当前语言表对应的资源句柄（切换/退出时释放）
+        // 当前语言表对应的资源句柄（切换/退出时释放）/ Asset handle of the current table (released on switch/quit)
         private IDisposable _tableHandle;
 
         // 装载请求代数（每次发起装载递增；异步完成后比对，不一致说明结果已过期）
+        // Load request generation (incremented per request; mismatch after await means the result is stale)
         private int _loadGeneration;
 
         // 系统切换检测的"未观测"哨兵值（AssetsSystemType 无负值成员，-1 安全可用作未观测标记）
+        // Unobserved sentinel for system-switch detection (AssetsSystemType has no negative members, so -1 is safe)
         private const AssetsSystemType UnsetSystemType = (AssetsSystemType)(-1);
 
         // 最近观测到的资源系统类型（Update 轮询 AssetsManager.CurrentSystemType，变化即重载语言表）
+        // Last observed asset system type (Update polls AssetsManager.CurrentSystemType; a change reloads the table)
         private AssetsSystemType _observedSystemType = UnsetSystemType;
 
         /// <summary>
@@ -131,6 +138,7 @@ namespace EasyFramework.Localization
         #region Properties
 
         // 是否把玩家选择持久化（内部开关，始终为 true；按场景强制语言请直接调用 SwitchLanguage）
+        // Whether to persist the player's choice (internal switch, always true; use SwitchLanguage directly for per-scene forced languages)
         private bool AutoPersist { get; set; } = true;
 
         /// <summary>
@@ -223,6 +231,7 @@ namespace EasyFramework.Localization
         }
 
         // 确定初始语言：玩家偏好优先；为空（首次启动）跟随系统语言（是否真的可用由装载阶段校验并回落）
+        // Resolves the initial language: saved preference first, then system language for first launch
         private string ResolveInitialLanguage()
         {
             if (!AutoPersist) return FallbackLanguage;
@@ -235,6 +244,8 @@ namespace EasyFramework.Localization
 
         // 系统语言 → 语言代码：中文系（简/繁）→ zh，其余一律 → en。
         // 语义即"中文系→zh、其他→en"，不做全枚举穷举；映射结果失败时由装载管线自动回落 en
+        // System language → language code: Chinese (simplified/traditional) → zh, everything else → en.
+        // Deliberately not exhaustive; load failures fall back to en automatically
         private static string ResolveSystemLanguage()
         {
             var system = Application.systemLanguage;
@@ -246,6 +257,7 @@ namespace EasyFramework.Localization
         }
 
         // 保存玩家选择的语言（立刻落盘：进程被系统杀掉时这次设置不丢）
+        // Persists the chosen language immediately (survives the process being killed)
         private static void SavePersistedLanguage(string language)
         {
             if (string.IsNullOrEmpty(language)) return;
@@ -253,7 +265,7 @@ namespace EasyFramework.Localization
             PreferenceManager.Instance.Flush();
         }
 
-        // 构造缺词占位文本
+        // 构造缺词占位文本 / Builds the missing-key placeholder text
         private static string BuildMissing(string key) => $"{MissingPrefix}{key}]";
 
         // 解析语言表资源路径：
@@ -261,6 +273,8 @@ namespace EasyFramework.Localization
         // （与 L10nTableStore.ResourcesFolder 的编辑器约定一致）；YooAsset 系统用
         // 收集配置的地址（无目录层级），沿用 TableAssetPathFormat 原值。
         // 两个系统都允许项目通过覆写 TableAssetPathFormat / TableAssetPathFormatDefault 定制。
+        // Resolves the table asset path: the Default (Resources) system needs the L10n/ folder prefix,
+        // while YooAsset uses collection addresses without directory hierarchy.
         private static string ResolveTableAssetPath(string language)
         {
             string path = string.Format(TableAssetPathFormat, language);
@@ -273,7 +287,7 @@ namespace EasyFramework.Localization
             return $"{L10nTableStore.ResourcesFolder}/{path}";
         }
 
-        // 广播语言切换事件
+        // 广播语言切换事件 / Broadcasts the language changed event
         private static void NotifyLanguageChanged(string language)
         {
             if (EventManager.Instance != null)
@@ -310,7 +324,7 @@ namespace EasyFramework.Localization
         }
 
         // ISingleton.Init：确定初始语言（玩家偏好优先，首次启动跟随系统语言）后静默异步装载，
-        // 失败零噪音；静默语义细节见 LoadLanguageAsync 的 XML 注释与 ISingleton 接口约定
+        // 失败零噪音；静默语义细节见 TryLoadSilently 的注释与 ISingleton 接口约定
         public void Init()
         {
             if (_initStarted || !string.IsNullOrEmpty(_currentLanguage)) return;

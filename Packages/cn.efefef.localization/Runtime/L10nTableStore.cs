@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-15 18:10:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-16 18:25:00
+ * ModifyTime:      2026-12-05 18:44:10
  * ScriptVersion:   0.2
  * ================================================
  */
@@ -25,17 +25,17 @@ namespace EasyFramework.Localization
     {
         #region Fields
 
-        // 已加载的语言表缓存：语言代码 → key → 译文
+        // 已加载的语言表缓存：语言代码 → key → 译文 / Loaded table cache: language code → key → translation
         private static readonly Dictionary<string, Dictionary<string, string>> Tables =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
-        // 是否已完成语言发现（只扫一次，失效后经 Invalidate 重扫）
+        // 是否已完成语言发现（只扫一次，失效后经 Invalidate 重扫）/ Whether language discovery has run once; re-scanned after Invalidate
         private static bool _discovered;
 
-        // 发现的全部语言代码（兜底语言 en 优先，其余字典序）
+        // 发现的全部语言代码（兜底语言 en 优先，其余字典序）/ All discovered language codes (fallback en first, then lexicographic)
         private static List<string> _languages;
 
-        // 是否发现了至少一张语言表
+        // 是否发现了至少一张语言表 / Whether at least one language table was found
         private static bool _hasTables;
 
         /// <summary>
@@ -88,7 +88,7 @@ namespace EasyFramework.Localization
 
         #region Methods
 
-        // 确保已完成一次语言发现（不符合文件名前缀约定的资源会被自然过滤掉）
+        // 确保已完成一次语言发现（不符合文件名前缀约定的资源会被自然过滤掉）/ Ensures language discovery runs once (non-matching assets are filtered out naturally)
         private static void EnsureDiscovered()
         {
             if (_discovered) return;
@@ -114,7 +114,7 @@ namespace EasyFramework.Localization
             _hasTables = _languages.Count > 0;
         }
 
-        // 语言排序：兜底语言（en）最前，其余按字典序
+        // 语言排序：兜底语言（en）最前，其余按字典序 / Language ordering: fallback (en) first, then lexicographic
         private static int CompareLanguages(string a, string b)
         {
             if (string.Equals(a, b, StringComparison.Ordinal)) return 0;
@@ -124,6 +124,7 @@ namespace EasyFramework.Localization
         }
 
         // 取指定语言表，未加载时从 Resources 懒加载（保证返回非 null：坏文件落为空表并缓存，避免反复读盘刷错误）
+        // Fetches the table of a language, lazily loading from Resources; never returns null (bad files cache as empty tables)
         private static Dictionary<string, string> GetOrLoadTable(string language)
         {
             if (Tables.TryGetValue(language, out var cached)) return cached;

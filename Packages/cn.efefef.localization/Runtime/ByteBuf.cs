@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-30 14:30:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-31 21:55:00
+ * ModifyTime:      2026-12-05 18:44:10
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -27,10 +27,10 @@ namespace EasyFramework.Localization
     {
         #region Fields
 
-        // 底层字节数组（表文件原始内容）
+        // 底层字节数组（表文件原始内容）/ Raw bytes of the table file
         private readonly byte[] _bytes;
 
-        // 当前读取位置
+        // 当前读取位置 / Current read position
         private int _readerIndex;
 
         #endregion

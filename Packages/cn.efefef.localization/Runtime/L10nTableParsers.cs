@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-30 14:30:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-30 14:30:00
+ * ModifyTime:      2026-12-05 18:44:10
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -47,6 +47,7 @@ namespace EasyFramework.Localization
         #region Fields
 
         // 解析器链（顺序即优先级）：json 在前（文本嗅探成本低），Luban bytes 在后
+        // Parser chain (order = priority): json first (cheap text sniffing), Luban bytes second
         private static readonly List<IL10nTableParser> Parsers = new()
         {
             new L10nJsonTableParser(),
@@ -145,13 +146,14 @@ namespace EasyFramework.Localization
         #endregion
 
         // JSON 单行结构（与导出产物字段名一一对应，不可改）
+        // JSON row structure (field names match the export output one-to-one, must not change)
         [Serializable]
         private sealed class L10nJsonRow
         {
-            // 本地化 key
+            // 本地化 key / Localization key
             public string key = string.Empty;
 
-            // 译文
+            // 译文 / Translation text
             public string value = string.Empty;
         }
     }
@@ -166,6 +168,7 @@ namespace EasyFramework.Localization
         #region Fields
 
         // 记录数健全性上限：超过视为非本格式（语言表不可能有百万行）
+        // Sanity cap on record count: beyond this the data is not this format (tables never have a million rows)
         private const int MaxRecords = 1_000_000;
 
         #endregion
