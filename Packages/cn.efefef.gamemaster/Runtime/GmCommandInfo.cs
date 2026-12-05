@@ -3,7 +3,8 @@
  * Describe:      GM 命令元数据与风险枚举。
  * Author:        Alvin8412
  * CreationTime:  2026-11-24
- * ModifyTime:    2026-11-24
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 18:38:01
  * Version:       0.2
  * ===============================================
  */
@@ -57,6 +58,7 @@ namespace EasyFramework.GameMaster
 
         /// <summary>
         /// 参数提示文本（单输入框的占位提示，同时作为单值输入的默认键）
+        /// <para>Argument hint text (placeholder of the single input box; also the default key of single-value input)</para>
         /// </summary>
         public string ParamHint { get; }
 

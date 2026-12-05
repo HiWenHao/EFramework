@@ -3,7 +3,8 @@
  * Describe:      GM 总控门面：命令注册/执行/取消、Init 前暂存、生命周期编排。
  * Author:        Alvin8412
  * CreationTime:  2026-11-24
- * ModifyTime:    2026-11-24
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 18:38:01
  * Version:       0.4
  * ===============================================
  */
@@ -25,23 +26,26 @@ namespace EasyFramework.GameMaster
     {
         #region 常量
 
-        // 日志前缀
+        // 日志前缀 / Log prefix
         private const string LogTag = "[ GM ] ";
 
-        // 空参数文本
+        // 空参数文本 / Empty argument text
         private const string EmptyArgs = "";
+
+        // 框架未就绪时的失败原因码 / Failure reason code when the framework is not ready
+        private const string ReasonNotInitialized = "NotInitialized";
 
         #endregion
 
         #region 静态状态
 
-        // 当前会话；Init 新建，Quit 断开。旧会话由在途命令局部引用持有，不互相污染
+        // 当前会话；Init 新建，Quit 断开。旧会话由在途命令局部引用持有，不互相污染 / Current session: created on Init, detached on Quit; old sessions are held by in-flight command locals, no cross-pollution
         private static GmSession _current;
 
-        // Init 前注册暂存队列（回放时读到当时的 _current，不绑定旧会话）
+        // Init 前注册暂存队列（回放时读到当时的 _current，不绑定旧会话）/ Pre-Init pending registration queue (replay reads _current at that moment, not bound to an old session)
         private static readonly List<Action> PendingRegistrations = new List<Action>();
 
-        // 是否已完成初始化
+        // 是否已完成初始化 / Whether initialization has completed
         private static bool _initialized;
 
         #endregion
@@ -94,9 +98,9 @@ namespace EasyFramework.GameMaster
         /// <param name="risk">风险等级。<see cref="GmRisk"/><para>Risk level.</para></param>
         /// <param name="execute">执行委托。<para>Execution delegate.</para></param>
         /// <param name="paramHint">参数提示文本（可选）。<para>Argument hint text (optional).</para></param>
-        /// <param name="section">面板分区名，默认 Common。<para>Panel section name; defaults to Common.</para></param>
+        /// <param name="section">面板分区名，默认 <see cref="GmCommandInfo.DefaultSection"/>。<para>Panel section name; defaults to <see cref="GmCommandInfo.DefaultSection"/>.</para></param>
         public static void Register(string id, string display, GmRisk risk,
-            GmCommandDelegate execute, string paramHint = null, string section = "Common")
+            GmCommandDelegate execute, string paramHint = null, string section = GmCommandInfo.DefaultSection)
         {
             EnsureInitialized();
 
@@ -131,7 +135,7 @@ namespace EasyFramework.GameMaster
         public static async UniTask<GmResult> Run(string id, string args = null)
         {
             if (!TryGetReady(out GmSession session))
-                return new GmResult(id, false, "NotInitialized");
+                return new GmResult(id, false, ReasonNotInitialized);
 
             // 首个 await 前捕获会话，后续只走实例成员
             return await session.Run(id, args ?? EmptyArgs);
@@ -146,7 +150,7 @@ namespace EasyFramework.GameMaster
         {
             if (!TryGetReady(out GmSession session))
             {
-                var failed = new List<GmResult> { new GmResult(string.Empty, false, "NotInitialized") };
+                var failed = new List<GmResult> { new GmResult(string.Empty, false, ReasonNotInitialized) };
                 return failed;
             }
 
@@ -202,7 +206,7 @@ namespace EasyFramework.GameMaster
 
         #region 私有
 
-        // 按需初始化：EFC 不自动实例化 [Manager]，只有访问 Instance 才会走注册→Init 链
+        // 按需初始化：EFC 不自动实例化 [Manager]，只有访问 Instance 才会走注册→Init 链 / Lazy init: EFC does not auto-instantiate [Manager]; accessing Instance triggers the register→Init chain
         private static void EnsureInitialized()
         {
             // 框架未运行时不能碰 Instance：getter 会打错误日志并返回 null
@@ -214,7 +218,7 @@ namespace EasyFramework.GameMaster
                 _ = Instance;
         }
 
-        // 就绪判定并取出当前会话；未就绪时记录一次日志
+        // 就绪判定并取出当前会话；未就绪时记录一次日志 / Readiness check that fetches the current session; logs once when not ready
         private static bool TryGetReady(out GmSession session)
         {
             EnsureInitialized();
@@ -234,7 +238,8 @@ namespace EasyFramework.GameMaster
     /// </summary>
     public sealed class GameMasterManager
     {
-        // 仅为兼容 GameMasterManager.Instance 写法而存在的空对象；发布构建下不代表真实 Manager。
+        // 兼容开发分支的 Instance 写法。发布构建下返回空对象，静态 API 仍为空操作。
+        // Compatibility shim for the development-build Instance; returns a dummy in release.
         private static readonly GameMasterManager Dummy = new GameMasterManager();
 
         private GameMasterManager() { }
@@ -247,7 +252,7 @@ namespace EasyFramework.GameMaster
 
         /// <summary> 空操作注册。<para>No-op registration.</para> </summary>
         public static void Register(string id, string display, GmRisk risk,
-            GmCommandDelegate execute, string paramHint = null, string section = "Common") { }
+            GmCommandDelegate execute, string paramHint = null, string section = GmCommandInfo.DefaultSection) { }
 
         /// <summary> 空操作移除。<para>No-op removal.</para> </summary>
         public static bool Remove(string id) => false;

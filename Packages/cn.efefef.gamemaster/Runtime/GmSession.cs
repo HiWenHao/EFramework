@@ -3,7 +3,8 @@
  * Describe:      GM 会话：单会话内的注册表、串行执行、取消与审计。
  * Author:        Alvin8412
  * CreationTime:  2026-11-24
- * ModifyTime:    2026-11-24
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 18:38:01
  * Version:       0.1
  * ===============================================
  */
@@ -26,23 +27,26 @@ namespace EasyFramework.GameMaster
     {
         #region 常量
 
-        // 日志前缀
+        // 日志前缀 / Log prefix
         private const string LogTag = "[ GM ] ";
 
-        // 稳定 ID 正则：以字母/下划线开头，仅字母数字下划线点
+        // 稳定 ID 正则：以字母/下划线开头，仅字母数字下划线点 / Stable ID regex: starts with a letter or underscore, then only letters, digits, underscores and dots
         private static readonly System.Text.RegularExpressions.Regex IdPattern = new("^[A-Za-z_][A-Za-z0-9_.]*$");
 
-        // 空参数文本
+        // 空参数文本 / Empty argument text
         private const string EmptyArgs = "";
 
         #endregion
 
         #region 类型
 
-        // 命令条目：元数据 + 委托
+        // 命令条目：元数据 + 委托 / Command entry: metadata + delegate
         private sealed class Entry
         {
+            // 命令元数据 / Command metadata
             internal GmCommandInfo Info;
+
+            // 执行委托 / Execution delegate
             internal GmCommandDelegate Execute;
         }
 
@@ -50,23 +54,23 @@ namespace EasyFramework.GameMaster
 
         #region 字段
 
-        // 注册表：稳定 ID -> 命令条目（保序由 List 负责）
+        // 注册表：稳定 ID -> 命令条目（保序由 List 负责）/ Registry: stable ID -> entry (ordering kept by the List)
         private readonly List<Entry> _entries = new List<Entry>();
 
-        // ID -> 索引，用于幂等覆盖与查找
+        // ID -> 索引，用于幂等覆盖与查找 / ID -> index, for idempotent overwrite and lookup
         private readonly Dictionary<string, int> _index = new Dictionary<string, int>();
 
-        // 执行历史（ID + 结果）
+        // 执行历史（ID + 结果）/ Execution history (ID + result)
         private readonly List<GmResult> _history = new List<GmResult>();
 
-        // 会话取消令牌源（Quit 后为 null，作为代际守卫）
+        // 会话取消令牌源（Quit 后为 null，作为代际守卫）/ Session cancellation token source (null after Quit, acts as a generation guard)
         private CancellationTokenSource _sessionCts = new CancellationTokenSource();
 
-        // CancelAll 退役的 CTS：在途命令可能仍持有其 Token，不能立即 Dispose，
-        // 统一留到会话 Dispose 时释放。
+        // CancelAll 退役的 CTS：在途命令可能仍持有其 Token，不能立即 Dispose，统一留到会话 Dispose 时释放。
+        // CTSes retired by CancelAll: in-flight commands may still hold their Tokens, so they cannot be disposed immediately; all released together at session Dispose.
         private readonly List<CancellationTokenSource> _retiredCts = new List<CancellationTokenSource>();
 
-        // 是否正在执行（重入保护；只影响本会话）
+        // 是否正在执行（重入保护；只影响本会话）/ Whether an execution is in flight (re-entry guard; scoped to this session only)
         private bool _running;
 
         #endregion
@@ -270,7 +274,7 @@ namespace EasyFramework.GameMaster
 
         #region 私有方法
 
-        // 执行单条命令：统一 attach 取消令牌，命令作者无需关心
+        // 执行单条命令：统一 attach 取消令牌，命令作者无需关心 / Executes one command: attaches the cancellation token uniformly so command authors need not care
         private async UniTask<GmResult> RunOne(Entry entry, string args)
         {
             string id = entry.Info.Id;
@@ -322,21 +326,21 @@ namespace EasyFramework.GameMaster
             }
         }
 
-        // 会话已释放后不再写入历史（守卫读本会话 CTS，杜绝写入新会话）
+        // 会话已释放后不再写入历史（守卫读本会话 CTS，杜绝写入新会话）/ No history writes after the session is disposed (guard reads this session's CTS, preventing writes into a new session)
         private void AddHistory(GmResult result)
         {
             if (_sessionCts == null) return;
             _history.Add(result);
         }
 
-        // 按 ID 查找条目
+        // 按 ID 查找条目 / Finds an entry by ID
         private Entry Find(string id)
         {
             if (!_index.TryGetValue(id, out int at)) return null;
             return at >= 0 && at < _entries.Count ? _entries[at] : null;
         }
 
-        // 移除后重建索引
+        // 移除后重建索引 / Rebuilds the index after a removal
         private void RebuildIndex()
         {
             _index.Clear();
