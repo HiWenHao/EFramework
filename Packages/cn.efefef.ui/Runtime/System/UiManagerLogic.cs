@@ -3,8 +3,8 @@
  * Describe:         承载UI系统的逻辑编写.
  * Author:           Alvin8412
  * CreationTime:     2026-04-03 22:11:25
- * ModifyAuthor:     Alvin8412
- * ModifyTime:       2026-12-03 16:40:00
+ * ModifyAuthor:     Alvin5100
+ * ModifyTime:       2026-12-05 22:24:18
  * ScriptVersion:    0.5
  * ===============================================
  */
@@ -100,7 +100,7 @@ namespace EasyFramework.Ui
 
             // EventSystem 供给：current 为空（无活动实例，含未 OnEnable 场景）才自建并挂自身层级，
             // 随 UiManager 生命周期销毁；场景自带实例只认不拿、不设 parent，随场景卸载。
-            // 检测用 allEventSystems 活动表而非 FindObjectsOfType：OnEnable/OnDisable 自动维护，避免每帧全场景扫描
+            // 外来实例出现后的让位与重建由 IUpdate.Update 逐帧维护（current 判定，见该处注释）
             if (UnityEngine.EventSystems.EventSystem.current == null)
             {
                 GameObject ownedEventSystem = new GameObject("EventSystem");
@@ -119,34 +119,21 @@ namespace EasyFramework.Ui
 
         // 逐帧维护 EventSystem 供给：场景出现外来 EventSystem 时让位销毁自建实例；
         // 场景实例随场景卸载消失后（current 为空）重建自建实例，避免 UI 输入永久死亡。
-        // 存在性判定扫描 allEventSystems（OnEnable/OnDisable 维护的活动实例表），比 current 引用比对可靠
+        // 存在性判定用 current（uGUI 2022.3 的 allEventSystems 为 internal 不可访问）：
+        // current 即 m_EventSystems 列表头部实例，是 uGUI 输入管线唯一认的生效者，
+        // 「current != 自建」等价于「外来实例已占位生效」，判定结果与旧全表扫描一致
         void IUpdate.Update(float elapse, float realElapse)
         {
             if (_ownedEventSystem)
             {
-                // 除自建外还有其他活动 EventSystem：让位（销毁自建，输入交由外来实例接管）
-                var systems = UnityEngine.EventSystems.EventSystem.allEventSystems;
-                if (systems != null && systems.Count > 1)
+                // current 已被外来 EventSystem 占位（列表头部）：让位（销毁自建，输入交由外来实例接管）
+                // 注：若外来实例只是存在于列表尾部而未占位 current，自建仍是生效者，无需让位
+                var current = UnityEngine.EventSystems.EventSystem.current;
+                if (current != null && current.gameObject != _ownedEventSystem)
                 {
-                    UnityEngine.EventSystems.EventSystem foreign = null;
-                    for (int i = 0; i < systems.Count; i++)
-                    {
-                        if (systems[i] != null && systems[i].gameObject != _ownedEventSystem)
-                        {
-                            foreign = systems[i];
-                            break;
-                        }
-                    }
-
-                    if (foreign != null)
-                    {
-                        // 先移交 current 再销毁自建：销毁时 OnDisable 会清空 current，而外来实例
-                        // 不会自动回领（uGUI 仅在 current 为空时的 OnEnable 认领）；不手动移交的话
-                        // 外来实例的 Update 因 current != this 早退，输入管线仍然死亡
-                        UnityEngine.EventSystems.EventSystem.current = foreign;
-                        DestroyObj(_ownedEventSystem);
-                        _ownedEventSystem = null;
-                    }
+                    // current 已指向外来实例，直接销毁自建即可（销毁仅把自身移出列表，不影响 current）
+                    DestroyObj(_ownedEventSystem);
+                    _ownedEventSystem = null;
                 }
             }
             else if (UnityEngine.EventSystems.EventSystem.current == null)

@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:11:19
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 13:24:25
+ * ModifyTime:    2026-12-05 22:24:18
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -85,6 +85,7 @@ namespace EasyFramework.RedDot
         // 子节点列表 / Child node list
         private readonly List<RedDotNode> _children;
         // 子系统上下文（可注入，默认回退门面单例）/ Subsystem context (injectable, falls back to the facade singleton)
+        private readonly IRedDotContext _context;
 
         /// <summary>
         /// 红点树节点
