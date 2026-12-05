@@ -1,9 +1,9 @@
 /*
  * ================================================
  * Describe:        偏好加密器契约：变换写入存储的字符串，默认框架不加密
- * Author:          Alvin5100
+ * Author:          Alvin8412
  * CreationTime:    2026-11-03 15:05:00
- * ModifyAuthor:    Alvin5100
+ * ModifyAuthor:    Alvin8412
  * ModifyTime:      2026-11-03 15:05:00
  * ScriptVersion:   0.1
  * ===============================================
