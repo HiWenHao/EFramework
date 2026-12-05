@@ -1,0 +1,60 @@
+{
+    "version": 2,
+    "assemblies": [
+        {
+            "name": "EF.Archive",
+            "location": "Assets/AssetsHotfix/FullCode/EF.Archive.dll",
+            "sha256": "1ac6c6d6b5a15dc2441fc0e7cf1e6a821775b254580bb3b0dd4f53c0de17a00e"
+        },
+        {
+            "name": "EF.Preference",
+            "location": "Assets/AssetsHotfix/FullCode/EF.Preference.dll",
+            "sha256": "3c336a08e0701486b9263d49e26015e8ec8ff01cbd27484b2569685d6c100fe3"
+        },
+        {
+            "name": "EF.Audio",
+            "location": "Assets/AssetsHotfix/FullCode/EF.Audio.dll",
+            "sha256": "c951818b7fcaf24d9cdb779bdf81f6c2693dfad915f0ce56ac94ceeba2b74be5"
+        },
+        {
+            "name": "EF.Http",
+            "location": "Assets/AssetsHotfix/FullCode/EF.Http.dll",
+            "sha256": "4f712604287ced7ebe98365492a117fde22f346ee08708cba9297e297366ca98"
+        },
+        {
+            "name": "EF.Localization",
+            "location": "Assets/AssetsHotfix/FullCode/EF.Localization.dll",
+            "sha256": "5614c7166f24a1b362ca839e05f975612572a145dd75a30be8bb374b6e3a9243"
+        },
+        {
+            "name": "EF.Net",
+            "location": "Assets/AssetsHotfix/FullCode/EF.Net.dll",
+            "sha256": "da6a6d4ffe5768fc455e36301f97306eec7e7ca30aaee4a4f248b423cce3a6ed"
+        },
+        {
+            "name": "EF.RedDot",
+            "location": "Assets/AssetsHotfix/FullCode/EF.RedDot.dll",
+            "sha256": "a3666da30f647b8f5f980db3152e7a0d9680f460b558ef71b108e6f8d3ea24e6"
+        },
+        {
+            "name": "EF.UI",
+            "location": "Assets/AssetsHotfix/FullCode/EF.UI.dll",
+            "sha256": "f95fa85ee0140e0d5f5492c9c4b79c5eaa7b3ed87707355175af4eed44352977"
+        },
+        {
+            "name": "EF.YooAsset",
+            "location": "Assets/AssetsHotfix/FullCode/EF.YooAsset.dll",
+            "sha256": "d1b1d94bdf84292f5752fd7fe0efc60a17e882d92876afb9f3b3146e8eb6f902"
+        },
+        {
+            "name": "ExampleGameHotfix",
+            "location": "Assets/AssetsHotfix/FullCode/ExampleGameHotfix.dll",
+            "sha256": "f60057b03496aaea23a93c8b7247c6d2b8e412cee49ab907a46efded83e3e1b0"
+        },
+        {
+            "name": "EF.GameMaster",
+            "location": "EF.GameMaster.dll",
+            "sha256": "984e6c3d8c7b99d979879c358dbf5f7610cb19536b58de59866ca4455d10c292"
+        }
+    ]
+}

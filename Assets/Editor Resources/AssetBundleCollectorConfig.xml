@@ -3,10 +3,10 @@
   <Common ShowPackageView="False" ShowEditorAlias="True" UniqueBundleName="False" />
   <Package PackageName="DefaultPackage" PackageDesc="Test" AutoAddressable="True" SupportExtensionless="True" LocationToLower="False" IncludeAssetGUID="False" IgnoreRuleName="NormalIgnoreRule">
     <Group GroupActiveRule="EnableGroup" GroupName="Code" GroupDesc="" AssetTags="">
-      <Collector CollectPath="Assets/AssetsHotfix" CollectGUID="937b0593a409953408bd4efba83fba28" CollectType="MainAssetCollector" AddressRule="AddressByFileName" PackRule="PackDirectory" FilterRule="CollectAll" UserData="" AssetTags="" />
+      <Collector CollectPath="Assets/AssetsHotfix/FullCode" CollectGUID="e3aec4aabb9e6474f9d9e238365400e1" CollectType="MainAssetCollector" AddressRule="AddressByFileName" PackRule="PackDirectory" FilterRule="CollectAll" UserData="" AssetTags="" />
     </Group>
     <Group GroupActiveRule="EnableGroup" GroupName="UI" GroupDesc="" AssetTags="">
-      <Collector CollectPath="Assets/ExampleGame/Resources/Prefabs/UI" CollectGUID="09b33bafaca989445a79b96c761a410b" CollectType="MainAssetCollector" AddressRule="AddressByFileName" PackRule="PackSeparately" FilterRule="CollectAll" UserData="" AssetTags="" />
+      <Collector CollectPath="Assets/ExampleGame/Arts/Prefabs/UI" CollectGUID="09b33bafaca989445a79b96c761a410b" CollectType="MainAssetCollector" AddressRule="AddressByFileName" PackRule="PackSeparately" FilterRule="CollectAll" UserData="" AssetTags="" />
     </Group>
   </Package>
 </root>

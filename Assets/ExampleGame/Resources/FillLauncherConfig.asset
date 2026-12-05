@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7dca90a5ae2fc64e8b54a6eb9565560, type: 3}
   m_Name: FillLauncherConfig
   m_EditorClassIdentifier: 
-  PlayMode: 0
+  PlayMode: 1
   PackageName: DefaultPackage
   TimeoutSeconds: 60
   DownloadingMaxNumber: 10
@@ -21,49 +21,55 @@ MonoBehaviour:
   RetryDelaySeconds: 0
   AutoRetryOnFailure: 0
   AotMetadataDlls:
-  - {fileID: 4900000, guid: 0a96f4d82ce516a4680d47885dd0e07c, type: 3}
-  - {fileID: 4900000, guid: 5fc7d4a7cf13fac45a448f93f2e7b85a, type: 3}
-  - {fileID: 4900000, guid: 692151e72052ffc4492aa745d281e644, type: 3}
+  - {fileID: 4900000, guid: 3f0f4de50cd608f4c9a15859ee58b2a0, type: 3}
+  - {fileID: 4900000, guid: 8c822226baf6cb5489e762fd913cd18c, type: 3}
+  - {fileID: 4900000, guid: 61eddbcf7cba8484bb9ef691f74efb19, type: 3}
   HotfixDlls:
   - Name: EF.Archive
     Location: Assets/AssetsHotfix/FullCode/EF.Archive.dll
-    FallbackAsset: {fileID: 4900000, guid: 2479ebbd67686b64c9238a4ab7f90250, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: fa5503d6a1cd97347a1dfb8e5528e4fd, type: 3}
     Enabled: 1
   - Name: EF.Preference
     Location: Assets/AssetsHotfix/FullCode/EF.Preference.dll
-    FallbackAsset: {fileID: 4900000, guid: 5f605f385331b434593ca0a747803e66, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 6ee89b618f7ced349a3b02a894afb706, type: 3}
     Enabled: 1
   - Name: EF.Audio
     Location: Assets/AssetsHotfix/FullCode/EF.Audio.dll
-    FallbackAsset: {fileID: 4900000, guid: 5701c078fcf0ad44795c19c18bd50058, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 699658d96a521ab41a040872529b5fc7, type: 3}
     Enabled: 1
   - Name: EF.Http
     Location: Assets/AssetsHotfix/FullCode/EF.Http.dll
-    FallbackAsset: {fileID: 4900000, guid: c0ce7187b9d4dcc48a9e69d1734ce1ad, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 933c23e44c5176b4bb989597336c184c, type: 3}
     Enabled: 1
   - Name: EF.Localization
     Location: Assets/AssetsHotfix/FullCode/EF.Localization.dll
-    FallbackAsset: {fileID: 4900000, guid: 9deac01e9e676e84eb79266a4a54797c, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 3a8912684b5da0e4d88d6a3a62966755, type: 3}
     Enabled: 1
   - Name: EF.Net
     Location: Assets/AssetsHotfix/FullCode/EF.Net.dll
-    FallbackAsset: {fileID: 4900000, guid: 9e8bec310e94db141813dbd1c2b402f1, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 6b3172d9d13a1bc45bf10bf35bbeb677, type: 3}
     Enabled: 1
   - Name: EF.RedDot
     Location: Assets/AssetsHotfix/FullCode/EF.RedDot.dll
-    FallbackAsset: {fileID: 4900000, guid: 1b9c932c4faff024c81df519e13392ae, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 711c16398176e9e4da38cac8d98bdd5d, type: 3}
     Enabled: 1
   - Name: EF.UI
     Location: Assets/AssetsHotfix/FullCode/EF.UI.dll
-    FallbackAsset: {fileID: 4900000, guid: 5ab2192c9efef6346aa1f738e66a7588, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 9d834125cd9fc944eb0cfd472baa357d, type: 3}
     Enabled: 1
   - Name: EF.YooAsset
     Location: Assets/AssetsHotfix/FullCode/EF.YooAsset.dll
-    FallbackAsset: {fileID: 4900000, guid: 2b2ab70764968d6478f5b1d467f63f45, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 460d2692d6dcb57489a9f49f0f4bb62c, type: 3}
     Enabled: 1
   - Name: ExampleGameHotfix
     Location: Assets/AssetsHotfix/FullCode/ExampleGameHotfix.dll
-    FallbackAsset: {fileID: 4900000, guid: baa6bd971258480408b8dc8337819e5a, type: 3}
+    FallbackAsset: {fileID: 4900000, guid: 9f51483dcd0d1c140baeb3aa28b59a5f, type: 3}
     Enabled: 1
+  - Name: EF.GameMaster
+    Location: EF.GameMaster.dll
+    FallbackAsset: {fileID: 4900000, guid: cbbaa9c1bcf79294e9e60027f05afdd4, type: 3}
+    Enabled: 1
+  HotfixManifestLocation: FillLauncherConfig.HotfixDllManifest
+  HotfixManifestFallback: {fileID: 4900000, guid: 7f07270434f88ee4cab3b771aabf98c9, type: 3}
   EntryType: EFExample.HotfixTest
   EntryMethod: Init
