@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-29 16:20:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-30 17:34:00
+ * ModifyTime:    2026-12-06 01:18:54
  * ScriptVersion: 0.2
  * ================================================
  */
@@ -24,15 +24,25 @@ namespace EasyFramework.Managers.Assets
     /// </summary>
     public class YooAssetsSystem : IAssetsSystem
     {
-        // 默认包键名：与门面 AssetsManager 的 DefaultPackageKey 保持一致
+        // 默认包键名：与门面 AssetsManager 的 DefaultPackageKey 保持一致 / Default package key, aligned with AssetsManager.DefaultPackageKey
         private const string DefaultPackageKey = "DefaultPackage";
 
+        /// <summary>
+        /// 是否开启调试日志
+        /// <para>Whether to enable debug logs</para>
+        /// </summary>
         public bool OpenDebug { get; set; }
+
+        /// <summary>
+        /// 当前资源系统类型（恒为 YooAsset）
+        /// <para>Current asset system type (always YooAsset)</para>
+        /// </summary>
         public AssetsSystemType SystemType => AssetsSystemType.YooAsset;
 
-        /// <summary>资源句柄缓存（键 = 规范化包名 + 资源路径 + 类型）<para>Asset handle cache (key = normalized package name + path + type)</para></summary>
+        // 资源句柄缓存（键 = 规范化包名 + 资源路径 + 类型）/ Asset handle cache (key = normalized package name + path + type)
         private Dictionary<HandleKey, AssetHandle> _assetHandles;
 
+        // 句柄缓存键：包名 + 路径 + 类型 / Handle cache key: package + path + type
         private readonly struct HandleKey : IEquatable<HandleKey>
         {
             /*
@@ -45,8 +55,11 @@ namespace EasyFramework.Managers.Assets
              * 类型参与键：同一 path 的 Texture2D 与 Sprite 是两个独立 AssetHandle，不能合并。
              */
 
+            // 规范化包名 / Normalized package name
             private readonly string _package;
+            // 资源路径 / Asset path
             private readonly string _path;
+            // 资源类型 / Asset type
             private readonly Type _type;
 
             public HandleKey(string package, string path, Type type)
@@ -74,10 +87,15 @@ namespace EasyFramework.Managers.Assets
             }
         }
 
-        // 规范化包名：解析为实际 ResourcePackage.PackageName，与底层缓存键完全一致。
-        // 门面引用计数键也调用本方法，两层共用同一解析逻辑。
-        // 与加载走同一路由（GetDefaultPackage / GetPackage），保证 Load(path) 与
-        // LoadFromPackage(默认包名, path) 归一到同一键（Y3 原始问题）。
+        /// <summary>
+        /// 规范化包名：解析为实际 ResourcePackage.PackageName，与底层缓存键完全一致。
+        /// 门面引用计数键也调用本方法，两层共用同一解析逻辑；与加载走同一路由，
+        /// 保证 Load(path) 与 LoadFromPackage(默认包名, path) 归一到同一键。
+        /// <para>Normalize a package name to the actual ResourcePackage.PackageName so it matches the
+        /// underlying cache key. Shared by the facade's reference-count keys and the load route.</para>
+        /// </summary>
+        /// <param name="packageName">待规范化的包名，空值表示默认包<para>Package name to normalize; empty means the default package</para></param>
+        /// <returns>规范化后的包名<para>The normalized package name</para></returns>
         public string NormalizePackageName(string packageName)
         {
             var pkg = ResolvePackage(packageName);
@@ -88,6 +106,8 @@ namespace EasyFramework.Managers.Assets
 
         // 统一的包名解析路由：null/空走默认包，其余走 PatchManager 命名包查询。
         // 门面规范化、加载、释放三处共用，保证键完全一致。
+        // Unified resolution: null/empty uses the default package, others query PatchManager.
+        // Shared by normalization, load and release so the keys stay identical.
         private ResourcePackage ResolvePackage(string packageName)
         {
             return string.IsNullOrEmpty(packageName) ? 
@@ -95,6 +115,7 @@ namespace EasyFramework.Managers.Assets
                 PatchManager.Instance?.GetPackage(packageName);
         }
 
+        // 取规范包名，空包回退默认包名 / Canonical package name; falls back to the default when the package is null
         private static string CanonicalPackageName(ResourcePackage pkg) => pkg?.PackageName ?? DefaultPackageKey;
 
         // 与接口约定的差异：PatchManager.Init 已先行初始化 YooAssets，此处仅创建句柄缓存
@@ -167,6 +188,7 @@ namespace EasyFramework.Managers.Assets
         public async UniTask ReleaseAll()
         {
             await UniTask.CompletedTask;
+            if (_assetHandles == null) return;
             foreach (var kvp in _assetHandles)
             {
                 kvp.Value.Release();
@@ -192,7 +214,7 @@ namespace EasyFramework.Managers.Assets
         /// <param name="packageName">包名<para>Package name</para></param>
         public async UniTask CleanupUnusedAssetsFromPackage(string packageName)
         {
-            var pkg = PatchManager.Instance.GetPackage(packageName);
+            var pkg = PatchManager.Instance?.GetPackage(packageName);
             if (pkg != null)
                 await pkg.UnloadUnusedAssetsAsync().ToUniTask();
             Log($"Unused assets cleaned up from package: {packageName}");
@@ -204,7 +226,7 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         public async UniTask CleanupAllPackages()
         {
-            var registeredConfigs = PatchManager.Instance.GetRegisteredConfigs();
+            var registeredConfigs = PatchManager.Instance?.GetRegisteredConfigs();
             if (registeredConfigs == null) return;
 
             foreach (var cfg in registeredConfigs)
@@ -219,10 +241,8 @@ namespace EasyFramework.Managers.Assets
 
         #region 私有函数
 
-        /// <summary>
-        /// 获取默认资源包 —— 路由优先级：第一个核心包 → 第一个注册包 → 单包 _package → 已创建的唯一包 → 返回 null
-        /// <para>Resolve the default resource package — priority: first essential package → first registered package → single package → the only created package → null</para>
-        /// </summary>
+        // 获取默认资源包 —— 路由优先级：第一个核心包 → 第一个注册包 → 单包 _package → 已创建的唯一包 → 返回 null
+        // Resolve the default package — priority: first essential → first registered → single package → the only created → null
         private ResourcePackage GetDefaultPackage()
         {
             var registered = PatchManager.Instance.GetRegisteredConfigs();
@@ -255,10 +275,7 @@ namespace EasyFramework.Managers.Assets
             return null;
         }
 
-        /// <summary>
-        /// 从指定 ResourcePackage 同步加载资源（命中缓存则直接返回）
-        /// <para>Synchronously load an asset from a specific ResourcePackage (returns cached handle if available)</para>
-        /// </summary>
+        // 从指定包同步加载资源（命中缓存则直接返回）/ Synchronously load from a package (returns cached handle if available)
         private T LoadInternal<T>(ResourcePackage pkg, string path) where T : Object
         {
             var canonical = CanonicalPackageName(pkg);
@@ -283,10 +300,7 @@ namespace EasyFramework.Managers.Assets
             return newHandle.AssetObject as T;
         }
 
-        /// <summary>
-        /// 从指定 ResourcePackage 异步加载资源（命中缓存则直接返回）
-        /// <para>Asynchronously load an asset from a specific ResourcePackage (returns cached handle if available)</para>
-        /// </summary>
+        // 从指定包异步加载资源（命中缓存则直接返回）/ Asynchronously load from a package (returns cached handle if available)
         private async UniTask<T> LoadAsyncInternal<T>(ResourcePackage pkg, string path,
             CancellationToken token) where T : Object
         {
@@ -329,11 +343,13 @@ namespace EasyFramework.Managers.Assets
             return newHandle.AssetObject as T;
         }
 
+        // 打印调试日志，仅 OpenDebug 开启时输出 / Debug log, emitted only when OpenDebug is on
         private void Log(string msg)
         {
             if (OpenDebug) D.Log($"[ YooAssetsSystem ] {msg}");
         }
 
+        // 打印错误日志（不受 OpenDebug 影响）/ Error log (always emitted)
         private static void Error(string msg) => D.Error($"[ YooAssetsSystem ] {msg}");
 
         #endregion

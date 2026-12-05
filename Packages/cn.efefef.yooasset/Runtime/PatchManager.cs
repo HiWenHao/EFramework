@@ -3,8 +3,8 @@
  * Describe:        用来处理补丁热更
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:04
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-12-04 18:50:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-06 01:18:54
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -29,6 +29,17 @@ namespace EasyFramework.Managers.Assets
     [Manager(Order = 99650)]
     public class PatchManager : MonoSingleton<PatchManager>, ISingleton
     {
+        // 默认包名：与门面 AssetsManager / YooAssetsSystem 的默认包键名一致 / Default package name, aligned with the facade's default key
+        private const string DefaultPackageName = "DefaultPackage";
+        // 默认下载并发数 / Default max concurrent downloads
+        private const int DefaultDownloadMaxCount = 10;
+        // 默认失败重试次数 / Default download retry count
+        private const int DefaultFailedTryAgain = 3;
+        // 本地版本文件目录名（位于 persistentDataPath 下）/ Local version directory name under persistentDataPath
+        private const string VersionDirName = "yoo_versions";
+        // 日志前缀，统一为 [ PatchSystem ] / Log prefix, consistently [ PatchSystem ]
+        private const string LogTag = "[ PatchSystem ]";
+
         /// <summary>
         /// 是否开启调试日志
         /// <para>Whether to enable debug logs</para>
@@ -53,7 +64,7 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         public bool EnableAddressable => _package != null
             ? _package.GetPackageDetails().EnableAddressable
-            : GetPackageEnableAddressable("DefaultPackage");
+            : GetPackageEnableAddressable(DefaultPackageName);
 
         /// <summary>
         /// 当前运行模式
@@ -73,13 +84,19 @@ namespace EasyFramework.Managers.Assets
         /// </summary>
         public bool IsNeedUpdate => IsChecked && _isNeedUpdate;
 
-        private bool _isNeedUpdate;         // 是否需要更新
-        private string _packageVersion;     // 远程资源版本号
-        private ResourcePackage _package;   // 单包模式下的 ResourcePackage 实例
+        // 是否需要更新 / Whether an update is needed
+        private bool _isNeedUpdate;
+        // 远程资源版本号 / Remote resource version
+        private string _packageVersion;
+        // 单包模式下的 ResourcePackage 实例 / ResourcePackage instance in single-package mode
+        private ResourcePackage _package;
 
-        private List<SubPackageConfig> _registeredConfigs;          // 已注册的子包配置列表
-        private Dictionary<string, SubPackageInfo> _subPackages;    // 已注册的子包信息字典（key = 包名）
-        private string VersionDir => Path.Combine(Application.persistentDataPath, "yoo_versions"); // 本地版本文件存储目录
+        // 已注册的子包配置列表 / Registered sub-package config list
+        private List<SubPackageConfig> _registeredConfigs;
+        // 已注册的子包信息字典（key = 包名）/ Registered sub-package info dictionary (key = package name)
+        private Dictionary<string, SubPackageInfo> _subPackages;
+        // 本地版本文件存储目录 / Local version file storage directory
+        private string VersionDir => Path.Combine(Application.persistentDataPath, VersionDirName);
 
         void ISingleton.Init()
         {
@@ -120,6 +137,11 @@ namespace EasyFramework.Managers.Assets
         public void RegisterSubPackages(List<SubPackageConfig> configs)
         {
             _registeredConfigs = configs;
+            if (configs == null || configs.Count == 0)
+            {
+                Error("子包配置列表为空，RegisterSubPackages 需要至少一个配置");
+                return;
+            }
             _subPackages.Clear();
 
             foreach (var cfg in configs)
@@ -162,6 +184,7 @@ namespace EasyFramework.Managers.Assets
         /// <para>[Sub-package] Check whether the specified package has addressable mode enabled</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
+        /// <returns>该包是否启用寻址模式<para>Whether addressable mode is enabled for the package</para></returns>
         public bool GetPackageEnableAddressable(string packageName)
         {
             var info = GetSubPackage(packageName);
@@ -185,7 +208,7 @@ namespace EasyFramework.Managers.Assets
             if (_package != null && (_subPackages == null || _subPackages.Count == 0))
                 return _package;
 
-            D.Warning($"[ PatchSystem ] 未注册的子包: {packageName}，GetPackage 返回 null");
+            D.Warning($"{LogTag} 未注册的子包: {packageName}，GetPackage 返回 null");
             return null;
         }
 
@@ -234,10 +257,8 @@ namespace EasyFramework.Managers.Assets
             return anyNeedUpdate;
         }
 
-        /// <summary>
-        /// [分包] 检查单个子包的更新<br/>
-        /// 依次执行：初始化 → 请求远端版本 → 版本对比 → 更新 Manifest（版本相同也会执行清单更新）
-        /// </summary>
+        // [分包] 检查单个子包的更新，依次执行：初始化 → 请求远端版本 → 版本对比 → 更新 Manifest（版本相同也会执行清单更新）
+        // [Sub-package] Check a single sub-package: init → request remote version → compare → update manifest (even when versions match)
         private async UniTask<bool> CheckSubPackageUpdate(SubPackageConfig cfg)
         {
             var info = _subPackages[cfg.PackageName];
@@ -307,13 +328,12 @@ namespace EasyFramework.Managers.Assets
             // Manifest 更新成功后 GetPackageVersion 恒等于 RemoteVersion，无法据此发现沙盒被清空；
             // 真正修复需检查清单/资源文件是否实际存在。
             if (info.NeedUpdate)
-                D.Log($"[PatchSystem] {cfg.PackageName} 检测到更新: {info.LocalVersion} → {info.RemoteVersion}");
+                D.Log($"{LogTag} {cfg.PackageName} 检测到更新: {info.LocalVersion} → {info.RemoteVersion}");
             return info.NeedUpdate;
         }
 
-        /// <summary>
-        /// [分包] 根据运行模式 + 子包配置，创建初始化参数并初始化包
-        /// </summary>
+        // [分包] 根据运行模式 + 子包配置，创建初始化参数并初始化包
+        // [Sub-package] Build init parameters from play mode + config and initialize the package
         private async UniTask InitializeSubPackage(ResourcePackage pkg, SubPackageConfig cfg)
         {
             InitializeParameters initParams = null;
@@ -394,11 +414,14 @@ namespace EasyFramework.Managers.Assets
 
         // 地址真源：ProjectConfig.ResourcesArea。配置资产缺失或没填时返回空串，由调用方给明确报错，
         // 而不是在这里抛 NullReference（EF.YooAsset 必须能脱离 EF.Launcher 独立使用）
+        // Source of truth: ProjectConfig.ResourcesArea. Returns empty when missing/unfilled so the caller
+        // reports a clear error instead of throwing NullReference (EF.YooAsset works standalone).
         private static string ProjectRemoteMainUrl =>
             EFC.Projects != null && EFC.Projects.ResourcesArea != null
                 ? EFC.Projects.ResourcesArea.InnerUrl
                 : string.Empty;
 
+        // 备用地址真源，同 ProjectRemoteMainUrl / Fallback address source, same as ProjectRemoteMainUrl
         private static string ProjectRemoteFallbackUrl =>
             EFC.Projects != null && EFC.Projects.ResourcesArea != null
                 ? EFC.Projects.ResourcesArea.StandbyUrl
@@ -461,10 +484,8 @@ namespace EasyFramework.Managers.Assets
             return true;
         }
 
-        /// <summary>
-        /// 把 tag 集合规范化为稳定的去重键（排序后拼接，避免顺序不同产生不同键）。
-        /// <para>Build a stable dedup key from a tag set (sorted so order does not matter).</para>
-        /// </summary>
+        // 把 tag 集合规范化为稳定的去重键（排序后拼接，避免顺序不同产生不同键）
+        // Build a stable dedup key from a tag set (sorted so order does not matter)
         private static string BuildTagKey(string[] tags)
         {
             if (tags == null || tags.Length == 0) return string.Empty;
@@ -535,9 +556,8 @@ namespace EasyFramework.Managers.Assets
             return success;
         }
 
-        /// <summary>
-        /// [分包] 创建下载器并开始下载单个子包
-        /// </summary>
+        // [分包] 创建下载器并开始下载单个子包
+        // [Sub-package] Create a downloader and start downloading a single sub-package
         private async UniTask<bool> DownloadSubPackage(
             SubPackageInfo info,
             DownloaderOperation.DownloadFileBegin onStart,
@@ -549,8 +569,8 @@ namespace EasyFramework.Managers.Assets
             var pkg = info.Package;
             // 按标签过滤创建下载器，无标签则下载全部
             var downloader = tags != null
-                ? pkg.CreateResourceDownloader(tags, 10, 3)
-                : pkg.CreateResourceDownloader(10, 3);
+                ? pkg.CreateResourceDownloader(tags, DefaultDownloadMaxCount, DefaultFailedTryAgain)
+                : pkg.CreateResourceDownloader(DefaultDownloadMaxCount, DefaultFailedTryAgain);
 
             if (downloader.TotalDownloadCount == 0)
             {
@@ -590,7 +610,7 @@ namespace EasyFramework.Managers.Assets
             }
             catch (Exception e)
             {
-                D.Warning($"[PatchSystem] 读取版本文件失败: {path}, {e.Message}");
+                D.Warning($"{LogTag} 读取版本文件失败: {path}, {e.Message}");
             }
 
             return string.Empty;
@@ -612,7 +632,7 @@ namespace EasyFramework.Managers.Assets
             }
             catch (Exception e)
             {
-                D.Warning($"[PatchSystem] 保存版本文件失败: {GetVersionPath(packageName)}, {e.Message}");
+                D.Warning($"{LogTag} 保存版本文件失败: {GetVersionPath(packageName)}, {e.Message}");
             }
         }
 
@@ -629,6 +649,7 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 获取版本文件路径（persistentDataPath/yoo_versions/{packageName}_version.txt）
+        // Get the version file path (persistentDataPath/yoo_versions/{packageName}_version.txt)
         private string GetVersionPath(string packageName) => Path.Combine(VersionDir, $"{packageName}_version.txt");
 
         #endregion
@@ -639,12 +660,12 @@ namespace EasyFramework.Managers.Assets
         /// 检查是否需要更新补丁
         /// <para>Check if a patch update is required</para>
         /// </summary>
-        /// <param name="mode">Refresh scheme.<para>更新模式</para></param>
-        /// <param name="packageName">The name of the package to update<para>要更新的包名</para></param>
+        /// <param name="mode">更新模式<para>Play mode</para></param>
+        /// <param name="packageName">要更新的包名<para>Name of the package to update</para></param>
         /// <returns>是否需要更新；检查失败也返回 false，需结合 <see cref="IsChecked"/> 区分（false=失败，true 且本值为 false=无需更新）
         /// <para>Whether an update is needed; failures also return false — combine with <see cref="IsChecked"/> (false = failed, true with this value false = no update needed)</para>
         /// </returns>
-        public async UniTask<bool> CheckForUpdatePatches(EPlayMode mode, string packageName = "DefaultPackage")
+        public async UniTask<bool> CheckForUpdatePatches(EPlayMode mode, string packageName = DefaultPackageName)
         {
             CurrentPlayMode = mode;
             PackageName = packageName;
@@ -690,7 +711,7 @@ namespace EasyFramework.Managers.Assets
         /// <param name="onDownloadProgressUpdate">下载进度更新<para>Downloading Progress Update</para></param>
         /// <param name="onDownloadOver">下载结束<para>Download completed</para></param>
         /// <param name="onDownloadError">下载错误<para>Download Error</para></param>
-        /// <returns></returns>
+        /// <returns>补丁更新是否成功<para>Whether the patch update succeeded</para></returns>
         public async UniTask<bool> StartUpdatePatches(
             DownloaderOperation.DownloadFileBegin onStartDownloadFile = null,
             DownloaderOperation.DownloadUpdate onDownloadProgressUpdate = null,
@@ -731,9 +752,8 @@ namespace EasyFramework.Managers.Assets
 
         #region Setting config Initialize.初始化更新设置
 
-        /// <summary>
-        /// 单包模式：根据 EPlayMode 创建初始化参数并执行包初始化
-        /// </summary>
+        // 单包模式：根据 EPlayMode 创建初始化参数并执行包初始化
+        // Single-package mode: build init parameters from EPlayMode and initialize the package
         private async UniTask CreateInitializeParameters(ResourcePackage targetPackage = null)
         {
             // 优先使用传入的 package，否则回退到单包 _package
@@ -743,7 +763,7 @@ namespace EasyFramework.Managers.Assets
             // 联机模式必须有地址；真源是 ProjectConfig.ResourcesArea（不依赖是否装了 EF.Launcher）
             if (CurrentPlayMode == EPlayMode.HostPlayMode && string.IsNullOrEmpty(ProjectRemoteMainUrl))
             {
-                Error("[ Patch ] HostPlayMode 需要资源地址：请在 ProjectConfig.ResourcesArea 里填内网地址。");
+                Error("HostPlayMode 需要资源地址：请在 ProjectConfig.ResourcesArea 里填内网地址。");
                 return;
             }
 
@@ -804,16 +824,15 @@ namespace EasyFramework.Managers.Assets
             await initializationOperation.ToUniTask();
 
             if (initializationOperation.Status == EOperationStatus.Succeed) return;
-            Error($"[YooAssetsManager] 资源包初始化失败: {initializationOperation.Error}");
+            Error($"资源包初始化失败: {initializationOperation.Error}");
         }
 
         #endregion
 
         #region Update the StaticViersion file.更新静态版本文件
 
-        /// <summary>
-        /// 单包模式：请求远程版本号并与本地缓存对比
-        /// </summary>
+        // 单包模式：请求远程版本号并与本地缓存对比
+        // Single-package mode: request the remote version and compare with the local cache
         private async UniTask<bool> GetRemotePackageVersionAsync()
         {
             // appendTimeTicks 与分包模式统一为 true：绕过 CDN 对版本文件的缓存，
@@ -838,9 +857,8 @@ namespace EasyFramework.Managers.Assets
 
         #region Update the GetManifest file.更新配置文件清单
 
-        /// <summary>
-        /// 单包模式：下载并更新 Manifest，成功后保存版本到本地
-        /// </summary>
+        // 单包模式：下载并更新 Manifest，成功后保存版本到本地
+        // Single-package mode: download and update the manifest, persist the version on success
         private async UniTask<bool> UpdatePackageManifestAsync()
         {
             var operation = _package.UpdatePackageManifestAsync(_packageVersion);
@@ -871,7 +889,7 @@ namespace EasyFramework.Managers.Assets
         /// <param name="failedTryAgain">失败后的再次下载尝试次数<para>Retry count on failure</para></param>
         /// <returns>下载器<para>Resource downloader operation</para></returns>
         public async UniTask<ResourceDownloaderOperation> CreateDownloader(string[] tags = null,
-            int downloadMaxCount = 10, int failedTryAgain = 3)
+            int downloadMaxCount = DefaultDownloadMaxCount, int failedTryAgain = DefaultFailedTryAgain)
         {
             await UniTask.CompletedTask;
 
@@ -909,7 +927,7 @@ namespace EasyFramework.Managers.Assets
 
         #endregion
 
-        // 输出错误日志，统一前缀 [ PatchSystem ]
-        private static void Error(string msg) => D.Error($"[ PatchSystem ] {msg}");
+        // 输出错误日志，统一前缀 / Emit error logs with a unified prefix
+        private static void Error(string msg) => D.Error($"{LogTag} {msg}");
     }
 }

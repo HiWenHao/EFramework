@@ -3,8 +3,8 @@
  * Describe:        This script is used to .
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:22
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-29 15:03:22
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-06 01:18:54
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -19,8 +19,10 @@ namespace EasyFramework.Managers.Assets
     /// </summary>
     internal class RemoteServices : IRemoteServices
     {
-        private readonly string _defaultHostServer; // 默认主机服务器地址
-        private readonly string _fallbackHostServer; // 备用服务器地址
+        // 默认主机服务器地址 / Default host server address
+        private readonly string _defaultHostServer;
+        // 备用服务器地址 / Fallback host server address
+        private readonly string _fallbackHostServer;
 
         /// <summary>
         /// 构造远端资源服务
