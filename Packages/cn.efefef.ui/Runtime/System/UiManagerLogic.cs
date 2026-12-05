@@ -117,21 +117,19 @@ namespace EasyFramework.Ui
             _childParentDic = new Dictionary<IUiView, IUiView>();
         }
 
-        // 逐帧维护 EventSystem 供给：场景出现外来 EventSystem 时让位销毁自建实例；
-        // 场景实例随场景卸载消失后（current 为空）重建自建实例，避免 UI 输入永久死亡。
-        // 让位判定分两级（uGUI 2022.3 的 allEventSystems 为 internal，无法直接读活动表）：
-        // 快路径：current 指向外来实例（列表头部被占）→ 立即让位；
-        // 慢路径：外来实例可能只入列表尾部未占 current（uGUI OnEnable 只 Add 不抢 current），
-        // 用 0.5 秒节流的 FindObjectsOfType 扫描兜底（与旧 allEventSystems 全表语义对齐，非每帧调用）
         void IUpdate.Update(float elapse, float realElapse)
         {
-            if (_ownedEventSystem)
+            if (_ownedEventSystem && _ownedEventSystem.activeInHierarchy)
             {
                 var current = UnityEngine.EventSystems.EventSystem.current;
-                if (current != null && current.gameObject != _ownedEventSystem)
+                if (!current)
                 {
-                    // current 已被外来 EventSystem 占位：让位（销毁自建，输入交由外来实例接管）
-                    // 销毁仅把自建移出列表，current 不受影响；自建为列表头部时不会走到此分支
+                    DestroyObj(_ownedEventSystem);
+                    _ownedEventSystem = null;
+                    RebuildOwnedEventSystem();
+                }
+                else if (current.gameObject != _ownedEventSystem)
+                {
                     DestroyObj(_ownedEventSystem);
                     _ownedEventSystem = null;
                 }
@@ -142,22 +140,21 @@ namespace EasyFramework.Ui
                     var others = FindObjectsOfType<UnityEngine.EventSystems.EventSystem>();
                     if (others.Length > 1)
                     {
-                        // 除自建外还有活动实例：让位（与旧全表扫描语义一致）。
-                        // 不手动移交 current：自建销毁触发 OnDisable 移出列表后，若自建在头部，
-                        // uGUI 会自动让列表下一项晋升为 current；若外来已在头部，current 本就不变
                         DestroyObj(_ownedEventSystem);
                         _ownedEventSystem = null;
                     }
                 }
             }
-            else if (UnityEngine.EventSystems.EventSystem.current == null)
+            else
             {
-                // 自建实例不存在且无任何活动 EventSystem：重建，保证 UI 输入可用
-                var rebuilt = new GameObject("EventSystem");
-                rebuilt.AddComponent<UnityEngine.EventSystems.EventSystem>();
-                rebuilt.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
-                rebuilt.transform.SetParent(transform, false);
-                _ownedEventSystem = rebuilt;
+                // 自建已失活/被销毁：清理残留引用，再由 current 判定是否需要重建
+                if (_ownedEventSystem)
+                {
+                    DestroyObj(_ownedEventSystem);
+                    _ownedEventSystem = null;
+                }
+                if (!UnityEngine.EventSystems.EventSystem.current)
+                    RebuildOwnedEventSystem();
             }
 
             //  用户接管模式：只做幂等挂载（覆盖渲染器晚就绪）；指定相机被销毁则清标记回退自动
@@ -274,6 +271,16 @@ namespace EasyFramework.Ui
             // 子面板缓存的销毁倒计时（子面板不进 Cache 栈，需单独推进）
             // 用 realElapse 与 UI 动画的 unscaledDeltaTime 对齐，暂停（timeScale=0）时仍按真实时间到期
             UpdateChildCacheAutoDestroy(realElapse);
+        }
+
+        // 重建框架自建 EventSystem：输入模块与层级同 Init，供让位后场景实例消失或自建失活时补位
+        private void RebuildOwnedEventSystem()
+        {
+            var rebuilt = new GameObject("EventSystem");
+            rebuilt.AddComponent<UnityEngine.EventSystems.EventSystem>();
+            rebuilt.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
+            rebuilt.transform.SetParent(transform, false);
+            _ownedEventSystem = rebuilt;
         }
 
         void ISingleton.Quit()

@@ -66,11 +66,11 @@ namespace EasyFramework.Ui
         private GameObject _ownedEventSystem;
 
         // EventSystem 滞留检测扫描间隔（秒），FindObjectsOfType 兜底用，避免每帧全场景扫描
-        // / EventSystem stray-scan interval (seconds) for the FindObjectsOfType fallback
-        private const float EventSystemScanInterval = 0.5f;
+        // EventSystem stray-scan interval (seconds) for the FindObjectsOfType fallback
+        private const float EventSystemScanInterval = 1f;
 
         // 上次 EventSystem 扫描时间（unscaledTime 域），0 表示未扫描
-        // / Last EventSystem scan time (unscaledTime domain), 0 = never scanned
+        // Last EventSystem scan time (unscaledTime domain), 0 = never scanned
         private float _eventSystemScanTime;
 
         /// <summary> 缓存销毁倒计时（秒），主视图与子面板缓存共用 </summary>

@@ -27,6 +27,7 @@ MonoBehaviour:
   - {fileID: 5897886265953266890, guid: b95e25f724df103448b1a28ae6dc19e7, type: 3}
   - {fileID: 5897886265953266890, guid: 9e2083eb85898e14fb6b01d689ad482e, type: 3}
   - {fileID: 5897886265953266890, guid: 41ab4279c1ae09b4ca0241431788d06d, type: 3}
+  - {fileID: 5897886265953266890, guid: ebc418bc01c8422ab6cb2e52a75d554e, type: 3}
   hotUpdateAssemblies: []
   preserveHotUpdateAssemblies: []
   hotUpdateDllCompileOutputRootDir: HybridCLRData/HotUpdateDlls
