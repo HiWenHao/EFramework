@@ -1,10 +1,10 @@
 /*
  * ================================================
  * Describe:        玩家偏好管理器：存储可替换、变更通知、生命周期自动落盘（Quit / 移动端退后台 / 显式 Flush）
- * Author:          Alvin8412
+ * Author:          Alvin5100
  * CreationTime:    2026-11-03 13:25:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-12-04 10:30:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-05 13:36:33
  * ScriptVersion:   0.2
  * ===============================================
  */
@@ -24,7 +24,7 @@ namespace EasyFramework.Preference
     [Manager(Order = 99850)]
     public sealed class PreferenceManager : MonoSingleton<PreferenceManager>, ISingleton, IOnAppPause
     {
-        // 退订句柄
+        // 退订句柄：包装退订动作，交还调用方管理生命周期
         private sealed class Subscription : IDisposable
         {
             // 退订动作
@@ -37,19 +37,19 @@ namespace EasyFramework.Preference
 
         #region 字段 / Fields
 
-        // 调试日志默认开关（原由全局 EFC.EnableDebug 提供，现下放到各包）
+        // 调试日志默认开关（原由全局 EFC.EnableDebug 提供，现下放到各包）/ Default debug-log toggle (formerly global EFC.EnableDebug, now per-package)
         private const bool DefaultOpenDebug = true;
 
-        // 存储实现，默认 PlayerPrefs，可在启动早期替换
+        // 存储实现，默认 PlayerPrefs，可在启动早期替换 / Storage implementation, defaults to PlayerPrefs, replaceable early at startup
         private IKeyValueStorage _storage;
 
-        // 偏好加密器，null 表示不加密
+        // 偏好加密器，null 表示不加密 / Preference crypto, null means no encryption
         private IPreferenceCrypto _crypto;
 
-        // 键级变更通知缓存，懒创建
+        // 键级变更通知缓存，懒创建 / Per-key change-notification cache, lazily created
         private Dictionary<string, BindableProperty<string>> _properties;
 
-        // 键类型注册表，用于写入与读取时的类型守卫
+        // 键类型注册表，用于写入与读取时的类型守卫 / Key type registry for type guarding on read/write
         private Dictionary<string, Type> _types;
 
         #endregion
@@ -97,7 +97,7 @@ namespace EasyFramework.Preference
             if (paused) Flush();
         }
 
-        // 获取键级通知属性，首次访问时从存储回填当前值
+        // 获取键级通知属性，首次访问时从存储回填当前值 / Get the per-key notification property, backfilled from storage on first access
         private BindableProperty<string> GetProperty(string key, string initial)
         {
             if (_properties.TryGetValue(key, out var property))
@@ -111,7 +111,7 @@ namespace EasyFramework.Preference
             return property;
         }
 
-        // 反序列化，空串或失败时返回回退值
+        // 反序列化，空串或失败时返回回退值 / Deserialize; returns the fallback on empty or failure
         private T Deserialize<T>(string raw, T fallback)
         {
             if (string.IsNullOrEmpty(raw))
@@ -129,6 +129,7 @@ namespace EasyFramework.Preference
         }
 
         // 探测存储值的类型：数字→long/double、布尔→bool、字符串→string、复合节点统一为 object
+        // Probe the stored type: number -> long/double, bool -> bool, string -> string, composite -> object
         private static Type ProbeType(string raw)
         {
             try
@@ -150,7 +151,7 @@ namespace EasyFramework.Preference
             }
         }
 
-        // 类型友好名：.NET 类型名转 C# 关键字别名（Single→float、Int32→int 等）
+        // 类型友好名：.NET 类型名转 C# 关键字别名（Single→float、Int32→int 等）/ Friendly type name: .NET names to C# keywords (Single->float, Int32->int)
         private static string FriendlyName(Type type) =>
             type == typeof(int) ? "int" :
             type == typeof(long) ? "long" :
@@ -159,7 +160,7 @@ namespace EasyFramework.Preference
             type == typeof(bool) ? "bool" :
             type == typeof(string) ? "string" : type.Name;
 
-        // 数值族：JSON 数字无法区分 int/long/float/double，互相视为兼容
+        // 数值族：JSON 数字无法区分 int/long/float/double，互相视为兼容 / Numeric family: JSON numbers cannot distinguish int/long/float/double, treated as compatible
         private static bool IsNumeric(Type type) =>
             type == typeof(int) || type == typeof(long)
                                 || type == typeof(float) || type == typeof(double);
@@ -176,10 +177,10 @@ namespace EasyFramework.Preference
             return stored == requested;
         }
 
-        // 加密，未设置加密器时原样返回
+        // 加密，未设置加密器时原样返回 / Encrypt; returns the input unchanged when no crypto is set
         private string Encrypt(string plain) => _crypto != null ? _crypto.Encrypt(plain) : plain;
 
-        // 解密，未设置加密器时原样返回，解密失败时返回 null 走回退值
+        // 解密，未设置加密器时原样返回，解密失败时返回 null 走回退值 / Decrypt; passthrough without crypto, null on failure to trigger the fallback
         private string Decrypt(string cipher)
         {
             if (_crypto == null || string.IsNullOrEmpty(cipher))
@@ -196,19 +197,19 @@ namespace EasyFramework.Preference
             }
         }
 
-        // 打印调试警告：仅 OpenDebug 开启时输出，按系统语言选择中英文
+        // 打印调试警告：仅 OpenDebug 开启时输出，按系统语言选择中英文 / Debug warning: only when OpenDebug is on, language follows the system
         private void Warning(string zh, string en)
         {
             if (OpenDebug) D.Warning("[ PreferenceManager ] " + (IsZh() ? zh : en));
         }
 
-        // 打印调试错误：仅 OpenDebug 开启时输出，按系统语言选择中英文
+        // 打印调试错误：仅 OpenDebug 开启时输出，按系统语言选择中英文 / Debug error: only when OpenDebug is on, language follows the system
         private void Error(string zh, string en)
         {
             if (OpenDebug) D.Error("[ PreferenceManager ] " + (IsZh() ? zh : en));
         }
 
-        // 判断当前生效语言是否为中文（AutoLanguage 开启时跟随系统语言）
+        // 判断当前生效语言是否为中文（AutoLanguage 开启时跟随系统语言）/ Whether the effective language is Chinese (system language when AutoLanguage is on)
         private static bool IsZh()
         {
             var language = EFC.Projects != null && !EFC.Projects.AutoLanguage
@@ -248,7 +249,7 @@ namespace EasyFramework.Preference
             _types.Clear();
         }
 
-        // 替换存储/加密器前的保护性落盘：异常只告警，不中断配置流程
+        // 替换存储/加密器前的保护性落盘：异常只告警，不中断配置流程 / Protective flush before swapping storage/crypto: errors only warn, never break the flow
         private void FlushOldStorage()
         {
             if (_storage == null) return;

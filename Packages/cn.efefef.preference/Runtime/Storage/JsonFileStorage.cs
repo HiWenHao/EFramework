@@ -1,10 +1,10 @@
 /*
  * ================================================
  * Describe:        基于 JSON 文件的键值存储实现（脏标记落盘，值以原生 JSON 节点内嵌）
- * Author:          Alvin8412
+ * Author:          Alvin5100
  * CreationTime:    2026-11-03 13:20:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-03 17:32:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-05 13:36:33
  * ScriptVersion:   0.3
  * ===============================================
  */
@@ -23,41 +23,44 @@ namespace EasyFramework.Preference
     /// </summary>
     public sealed class JsonFileStorage : IKeyValueStorage
     {
-        // 单条键值记录，Value 以 object 承载原生 JSON 节点，序列化时按运行时类型原样嵌入
+        // 单条键值记录，Value 以 object 承载原生 JSON 节点，序列化时按运行时类型原样嵌入 / One key-value record; Value holds a native JSON node embedded as-is on serialize
         private class ItemData
         {
+            // 键名 / The key
             public string Key;
+            // 值节点（原生 JSON） / The value node (native JSON)
             public object Value;
         }
 
-        // 序列化根对象
+        // 序列化根对象 / Serialization root object
         private class FileData
         {
+            // 全部键值记录 / All key-value records
             public List<ItemData> PreferenceItems = new();
         }
 
         #region 字段 / Fields
 
-        // 偏好文件根目录，与 archive 包的 Archives 根约定一致
+        // 偏好文件根目录，与 archive 包的 Archives 根约定一致 / Preference root folder, aligned with the archive package's Archives convention
         private const string RootFolder = "Preference";
 
-        // 存储文件完整路径
+        // 存储文件完整路径 / Full path of the storage file
         private readonly string _filePath;
 
-        // 键值内存缓存，懒加载
+        // 键值内存缓存，懒加载 / In-memory key-value cache, lazily loaded
         private Dictionary<string, string> _cache;
 
-        // 是否有未落盘的变更
+        // 是否有未落盘的变更 / Whether there are unflushed changes
         private bool _dirty;
 
-        // 读取失败/回退空缓存标记：Flush 覆盖前先备份损坏文件，避免静默抹掉尚可恢复的数据
+        // 读取失败/回退空缓存标记：Flush 覆盖前先备份损坏文件，避免静默抹掉尚可恢复的数据 / Load-failure flag: back up the corrupt file before Flush overwrites it
         private bool _loadFailed;
 
         #endregion
 
         #region 方法 / Methods
 
-        // 将 JSON 值文本转为原生节点；非 JSON 文本（如绕过管理器写入的密文）降级为字符串节点
+        // 将 JSON 值文本转为原生节点；非 JSON 文本（如绕过管理器写入的密文）降级为字符串节点 / Parse a JSON value text into a native node; non-JSON text degrades to a string node
         private static object ToNode(string text)
         {
             try
@@ -70,7 +73,7 @@ namespace EasyFramework.Preference
             }
         }
 
-        // 懒加载磁盘文件到内存缓存，值节点还原为 JSON 值文本
+        // 懒加载磁盘文件到内存缓存，值节点还原为 JSON 值文本 / Lazily load the file into the cache, value nodes restored as JSON texts
         private Dictionary<string, string> EnsureCache()
         {
             if (_cache != null)

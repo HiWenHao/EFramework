@@ -1,9 +1,9 @@
 /*
  * ================================================
  * Describe:        键值存储契约：以字符串为通道的同步读写
- * Author:          Alvin8412
+ * Author:          Alvin5100
  * CreationTime:    2026-11-03 13:20:00
- * ModifyAuthor:    Alvin8412
+ * ModifyAuthor:    Alvin5100
  * ModifyTime:      2026-11-03 13:20:00
  * ScriptVersion:   0.1
  * ===============================================

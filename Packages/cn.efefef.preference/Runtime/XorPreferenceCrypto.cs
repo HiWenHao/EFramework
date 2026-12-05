@@ -1,10 +1,10 @@
 /*
  * ================================================
  * Describe:        简单加密器：多字节 XOR 混淆 + Base64 编码，防止明文直接可见
- * Author:          Alvin8412
+ * Author:          Alvin5100
  * CreationTime:    2026-11-03 16:35:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-03 17:30:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-05 13:36:33
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -22,14 +22,14 @@ namespace EasyFramework.Preference
     {
         #region 字段 / Fields
 
-        // 异或密钥字节序列，循环使用
+        // 异或密钥字节序列，循环使用 / XOR key bytes, used cyclically
         private readonly byte[] _keys;
 
         #endregion
 
         #region 方法 / Methods
 
-        // 异或密钥字节序列
+        // 原地异或：按密钥序列循环逐字节翻转，返回同一数组 / In-place XOR: cycles the key bytes over the array, returns it
         private byte[] Xor(byte[] bytes)
         {
             for (int i = 0; i < bytes.Length; i++)
@@ -37,7 +37,7 @@ namespace EasyFramework.Preference
             return bytes;
         }
 
-        // 字节转 Base64 字符串
+        // 字节转 Base64 字符串 / Bytes to a Base64 string
         private static string ToBase64(byte[] bytes) => Convert.ToBase64String(bytes);
 
         /// <summary>
