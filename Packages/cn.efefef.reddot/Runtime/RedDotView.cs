@@ -3,8 +3,8 @@
  * Describe:      This script is used to attach to UI element to bind and render red dot node.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:14:18
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -21,22 +21,32 @@ namespace EasyFramework.RedDot
     /// </summary>
     public class RedDotView : MonoBehaviour
     {
+        // 绑定的红点节点键 / Key of the bound red dot node
         [HeaderPro("红点节点 key", "Red dot node key")]
         [SerializeField] private string key;
 
+        // 序列化配置的渲染器列表 / Serialized renderer list
         [HeaderPro("渲染器列表", "Renderer list (all renderers are called on value change)")]
         [SerializeField] private List<RedDotRendererBase> renderers;
 
-        private RedDotNode _node; // 绑定的红点节点
-        private readonly List<RedDotRendererBase> _activeRenderers = new(); // 运行时生效的渲染器列表
-        private RedDotRendererBase[] _rendererSnapshot; // 刷新遍历用的快照（增删时失效，稳态复用）
-        private IRedDotContext _context; // 可注入的上下文（默认回退门面单例，便于测试）
-        private string _pendingKey;      // Start 之前 SetKey 记录的目标 key
-        private bool _initialized;       // Initialize 是否已执行（区分"未启动"与"已启动但无节点"）
-        private bool _destroyed;         // 是否已销毁：Initialize/SetKey/Refresh 在异步挂起点后据此放弃订阅与渲染
-        private bool _subscribed;        // 是否已订阅节点事件：防止 Initialize 异步窗口与 AddRenderer 双重订阅
+        // 绑定的红点节点 / Bound red dot node
+        private RedDotNode _node;
+        // 运行时生效的渲染器列表 / Runtime-effective renderer list
+        private readonly List<RedDotRendererBase> _activeRenderers = new();
+        // 刷新遍历用的快照（增删时失效，稳态复用）/ Snapshot for refresh iteration (invalidated on add/remove, reused at steady state)
+        private RedDotRendererBase[] _rendererSnapshot;
+        // 可注入的上下文（默认回退门面单例，便于测试）/ Injectable context (falls back to the facade singleton, for tests)
+        private IRedDotContext _context;
+        // Start 之前 SetKey 记录的目标 key / Target key recorded by SetKey before Start
+        private string _pendingKey;
+        // Initialize 是否已执行（区分"未启动"与"已启动但无节点"）/ Whether Initialize has run (distinguishes not-started from started-without-node)
+        private bool _initialized;
+        // 是否已销毁：异步挂起点后据此放弃订阅与渲染 / Destroyed flag: abandons subscription and rendering after async suspension points
+        private bool _destroyed;
+        // 是否已订阅节点事件：防止 Initialize 异步窗口与 AddRenderer 双重订阅 / Subscribed flag: prevents double subscription across Initialize's async window and AddRenderer
+        private bool _subscribed;
 
-        // 延迟解析上下文
+        // 延迟解析上下文 / Lazy context resolution
         private IRedDotContext Context => _context ?? RedDotSystem.Instance;
 
         /// <summary>
@@ -64,7 +74,7 @@ namespace EasyFramework.RedDot
             UnbindNode();
         }
 
-        // 解绑当前节点（幂等）
+        // 解绑当前节点（幂等）/ Unbind the current node (idempotent)
         private void UnbindNode()
         {
             if (_node != null && _subscribed)
@@ -75,6 +85,8 @@ namespace EasyFramework.RedDot
 
         // 统一订阅入口：确保同一节点只订阅一次。
         // Initialize 的 await 窗口与 AddRenderer 可能并发调用，必须靠 _subscribed 去重。
+        // Unified subscription entry: guarantees a node is subscribed only once.
+        // Initialize's await window and AddRenderer may race; _subscribed deduplicates.
         private bool BindNode(string targetKey)
         {
             if (_destroyed || string.IsNullOrEmpty(targetKey)) return false;
@@ -95,7 +107,7 @@ namespace EasyFramework.RedDot
             return true;
         }
 
-        // 异步初始化
+        // 异步初始化 / Asynchronous initialization
         private async UniTaskVoid Initialize()
         {
             _initialized = true;
@@ -119,13 +131,14 @@ namespace EasyFramework.RedDot
                 await RefreshAsync(_node);
         }
 
-        // 刷新事件回调
+        // 刷新事件回调 / Refresh event callback
         private void Refresh(RedDotNode node)
         {
             RefreshAsync(node).Forget();
         }
 
         // 异步刷新所有渲染器（每个渲染器内部根据 node.Number 自行决定显隐）
+        // Asynchronously refresh all renderers (each decides visibility from node.Number)
         private async UniTask RefreshAsync(RedDotNode node)
         {
             var activeRenderers = _rendererSnapshot ??= _activeRenderers.ToArray();
@@ -173,8 +186,7 @@ namespace EasyFramework.RedDot
         /// 手动添加渲染器
         /// <para>Manually add a renderer</para>
         /// </summary>
-        /// <param name="render">要添加的渲染器<para>Renderer to add</para>
-        /// </param>
+        /// <param name="render">要添加的渲染器<para>Renderer to add</para></param>
         public void AddRenderer(RedDotRendererBase render)
         {
             if (render == null || _activeRenderers.Contains(render)) return;
@@ -184,6 +196,9 @@ namespace EasyFramework.RedDot
             // 若此前 SetKey 因无渲染器而跳过绑定，这里补上：
             // 订阅事件并刷新，避免渲染器加入后节点变更永远不触发。
             // 用 BindNode 的 _subscribed 标记去重，覆盖 Initialize 的 await 竞态窗口。
+            // If SetKey skipped binding due to no renderers, bind here:
+            // subscribe and refresh so node changes are never missed again.
+            // BindNode's _subscribed flag deduplicates across Initialize's await race window.
             if (!_destroyed && _initialized && !_subscribed && !string.IsNullOrEmpty(key))
             {
                 if (BindNode(key))

@@ -3,8 +3,8 @@
  * Describe:      This script is used to supports batch modifications and unified refresh.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:12:19
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -17,8 +17,10 @@ namespace EasyFramework.RedDot
     /// </summary>
     public class RedDotBatchSystem
     {
-        private int _batchDepth; // 批处理嵌套深度
-        private readonly IRedDotContext _context; // 子系统上下文（可注入）
+        // 批处理嵌套深度 / Batch nesting depth
+        private int _batchDepth;
+        // 子系统上下文（可注入）/ Subsystem context (injectable)
+        private readonly IRedDotContext _context;
 
         /// <summary>
         /// 构造批处理系统
@@ -30,7 +32,7 @@ namespace EasyFramework.RedDot
             _context = context;
         }
 
-        // 延迟解析上下文
+        // 延迟解析上下文 / Lazy context resolution
         private IRedDotContext Context => _context ?? RedDotSystem.Instance;
 
         /// <summary>

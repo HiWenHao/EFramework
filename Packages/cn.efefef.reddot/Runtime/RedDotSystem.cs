@@ -3,8 +3,8 @@
  * Describe:      This script is used to manage red dot nodes, including registration, unregistration, dirty flushing, and batching.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 11:35:35
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ================================================
  */
@@ -22,6 +22,7 @@ namespace EasyFramework.RedDot
     /// </summary>
     public class RedDotSystem : MonoSingleton<RedDotSystem>, ISingleton, IRedDotContext, ILateUpdate
     {
+        // 暂停开关：true 时本系统不再驱动脏刷新 / Pause toggle: true stops driving dirty flush
         public bool IsPaused { get; set; }
 
         /// <summary>
@@ -60,8 +61,10 @@ namespace EasyFramework.RedDot
         /// </summary>
         public IReadOnlyCollection<RedDotNode> Nodes => _nodes?.Values;
 
-        private bool _subsystemsSet; //  判断是否已经注册子系统
-        private readonly Dictionary<string, Sprite> _spriteCache = new(); // 简单缓存
+        // 是否已注册子系统 / Whether subsystems have been registered
+        private bool _subsystemsSet;
+        // 默认加载的精灵缓存（key 为资源路径）/ Sprite cache for default loading (keyed by resource path)
+        private readonly Dictionary<string, Sprite> _spriteCache = new();
 
         void ISingleton.Init()
         {
@@ -105,7 +108,7 @@ namespace EasyFramework.RedDot
             _spriteCache.Clear();
         }
 
-        // 确保子系统准备就绪
+        // 确保子系统就绪，未初始化时告警并返回 false / Ensure subsystems are ready; warn and return false when uninitialized
         private bool EnsureSubsystemsReady()
         {
             if (_subsystemsSet) return true;
@@ -113,7 +116,7 @@ namespace EasyFramework.RedDot
             return false;
         }
 
-        // 默认Resources加载
+        // 默认 Resources 异步加载精灵 / Default async sprite loading via Resources
         private async UniTask<Sprite> DefaultLoadSpriteAsync(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
@@ -142,7 +145,7 @@ namespace EasyFramework.RedDot
         {
             if (_subsystemsSet)
             {
-                D.Error("[RedDotManager] Subsystems have already been set. Re-setting may cause state loss. Skipped.");
+                D.Error("[ RedDotSystem ] Subsystems have already been set. Re-setting may cause state loss. Skipped.");
                 return;
             }
 

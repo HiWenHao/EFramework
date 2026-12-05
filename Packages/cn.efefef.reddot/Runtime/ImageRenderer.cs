@@ -3,8 +3,8 @@
  * Describe:      This script is used to renderer for Image type.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:13:47
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -22,10 +22,12 @@ namespace EasyFramework.RedDot
     [RequireComponent(typeof(Image))]
     public class ImageRenderer : RedDotRendererBase
     {
+        // 显示图片的组件 / Component for displaying images
         [HeaderPro("显示图片的组件", "Component for displaying images")]
         [SerializeField] private Image image;
 
-        private int _renderVersion = 0; // 渲染版本号（防止异步错位）
+        // 渲染版本号（防止异步错位）/ Render version counter (guards against async races)
+        private int _renderVersion = 0;
 
 #if UNITY_EDITOR
         private void Reset()

@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-13 15:13:30
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-13 15:13:30
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -22,6 +22,10 @@ namespace EasyFramework.RedDot
     [RequireComponent(typeof(Text))]
     public class NumberRenderer : RedDotRendererBase
     {
+        // 数字显示上限，超过显示 "99+" / Max displayed number; shows "99+" beyond it
+        private const int MaxDisplay = 99;
+
+        // 显示数字的文本组件 / Text component displaying numbers
         [HeaderPro("显示数字的文本组件","Text component displaying numbers")]
         [SerializeField] private Text text;
 
@@ -43,7 +47,7 @@ namespace EasyFramework.RedDot
             text.gameObject.SetActive(active);
             if (active)
             {
-                text.text = node.Number > 99 ? "99+" : node.Number.ToString();
+                text.text = node.Number > MaxDisplay ? MaxDisplay + "+" : node.Number.ToString();
             }
 
             return UniTask.CompletedTask;

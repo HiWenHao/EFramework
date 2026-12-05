@@ -3,8 +3,8 @@
  * Describe:      Red dot number renderer using TextMeshProUGUI.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-11-20 14:20:00
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -16,15 +16,16 @@ using UnityEngine;
 namespace EasyFramework.RedDot
 {
     /// <summary>
-    /// 红点数字渲染器（TextMeshPro 版），超过 maxDisplay 显示 "max+"
-    /// <para>Number renderer using TextMeshPro; shows "max+" beyond maxDisplay.</para>
+    /// 红点数字渲染器（TextMeshPro 版），超过 <see cref="MaxDisplay"/> 显示 "99+"
+    /// <para>Number renderer using TextMeshPro; shows "99+" beyond <see cref="MaxDisplay"/>.</para>
     /// </summary>
     [RequireComponent(typeof(TextMeshProUGUI))]
     public class TMPNumberRenderer : RedDotRendererBase
     {
-        // 数字上限，超过显示 "99+"
+        // 数字显示上限，超过显示 "99+" / Max displayed number; shows "99+" beyond it
         private const int MaxDisplay = 99;
 
+        // 显示数字的文本组件 / Text component displaying numbers
         [HeaderPro("显示数字的文本组件", "Text component displaying numbers")]
         [SerializeField] private TextMeshProUGUI text;
 

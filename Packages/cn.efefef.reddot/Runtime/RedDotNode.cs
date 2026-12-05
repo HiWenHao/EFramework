@@ -3,8 +3,8 @@
  * Describe:      This script is used to define the red dot tree node.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:11:19
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -70,12 +70,21 @@ namespace EasyFramework.RedDot
         /// </summary>
         public int Depth { get; private set; }
 
-        internal bool IsDisposed { get; private set; }  // 是否已释放 供脏系统在 Flush 时跳过已释放节点
-        private int _pendingNumber;                     // 暂存的待应用数值
-        private bool _hasPendingNumber;                 // 是否有待应用的数值
-        private bool _hasOverride;                      // 是否被显式设值（压制子节点聚合）
-        private readonly List<RedDotNode> _children;    // 子节点列表
-        private readonly IRedDotContext _context;       // 子系统上下文（可注入，默认回退门面单例）
+        /// <summary>
+        /// 是否已释放；供脏系统在 Flush 时跳过已释放节点
+        /// <para>Whether disposed; used by the dirty system to skip disposed nodes during Flush.</para>
+        /// </summary>
+        internal bool IsDisposed { get; private set; }
+
+        // 暂存的待应用数值 / Pending number value to apply on next flush
+        private int _pendingNumber;
+        // 是否存在待应用的数值 / Whether a pending number exists
+        private bool _hasPendingNumber;
+        // 是否被显式设值压制子节点聚合 / Whether an explicit override suppresses child aggregation
+        private bool _hasOverride;
+        // 子节点列表 / Child node list
+        private readonly List<RedDotNode> _children;
+        // 子系统上下文（可注入，默认回退门面单例）/ Subsystem context (injectable, falls back to the facade singleton)
 
         /// <summary>
         /// 红点树节点
@@ -95,7 +104,7 @@ namespace EasyFramework.RedDot
             _context = context;
         }
 
-        // 延迟解析上下文：构造时未注入则首次访问时取门面单例
+        // 延迟解析上下文：构造时未注入则首次访问时取门面单例 / Lazy context resolution: falls back to the facade singleton when not injected
         private IRedDotContext Context => _context ?? RedDotSystem.Instance;
 
         /// <summary>
@@ -152,7 +161,10 @@ namespace EasyFramework.RedDot
             Context.DirtySystem.MarkDirty(this);
         }
 
-        // 刷新节点：应用 pending 数值 或 聚合子节点数值
+        /// <summary>
+        /// 刷新节点：应用 pending 数值或聚合子节点数值（仅供脏系统调用）
+        /// <para>Refresh the node: apply the pending number or aggregate children (dirty system only).</para>
+        /// </summary>
         internal void Refresh()
         {
             bool changed = false;
@@ -227,7 +239,7 @@ namespace EasyFramework.RedDot
                 Context.DirtySystem.MarkDirty(parent);
         }
 
-        // 递归更新自身及所有子节点的深度缓存（仅在 SetParent 时调用）
+        // 递归更新自身及所有子节点的深度缓存（仅在 SetParent 时调用）/ Recursively update depth caches of self and children (called only by SetParent)
         private void UpdateDepth(int newDepth)
         {
             int delta = newDepth - Depth;
@@ -240,7 +252,7 @@ namespace EasyFramework.RedDot
             }
         }
 
-        // 检查当前节点是否是 target 的子孙节点（防止循环引用）
+        // 检查当前节点是否是 target 的子孙节点（防止循环引用）/ Check whether this node is a descendant of target (guards against cycles)
         private bool IsChildOf(RedDotNode target)
         {
             var current = Parent;
@@ -277,7 +289,7 @@ namespace EasyFramework.RedDot
             }
         }
 
-        // 通知数值变更
+        // 通知数值变更 / Notify a value change
         private void NotifyValueChanged()
         {
             OnValueChanged?.Invoke(this);

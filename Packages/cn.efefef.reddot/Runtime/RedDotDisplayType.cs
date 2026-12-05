@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-12 17:51:21
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-13 15:09:01
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -25,7 +25,7 @@ namespace EasyFramework.RedDot
 
         /// <summary>
         /// 显示数字（如“3”）
-        /// <para>Display numbers (such as "8")</para>
+        /// <para>Display numbers (such as "3")</para>
         /// </summary>
         Number,
 

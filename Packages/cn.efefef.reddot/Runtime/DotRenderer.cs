@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-13 15:12:59
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-13 15:12:59
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -22,6 +22,7 @@ namespace EasyFramework.RedDot
     [RequireComponent(typeof(Image))]
     public class DotRenderer : RedDotRendererBase
     {
+        // 显示红点的目标物体 / Target object on which the red dot is displayed
         [HeaderPro("显示红点的目标物体", "The target object with a red dot displayed")]
         [SerializeField] private GameObject target;
 

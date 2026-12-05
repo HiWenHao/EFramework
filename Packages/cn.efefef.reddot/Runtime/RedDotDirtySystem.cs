@@ -3,8 +3,8 @@
  * Describe:      This script is used to manages nodes that need refresh.
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:12:02
- * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -19,9 +19,12 @@ namespace EasyFramework.RedDot
     /// </summary>
     public class RedDotDirtySystem
     {
-        private readonly HashSet<RedDotNode> _dirtyNodes = new(); // 脏节点集合
-        private readonly List<RedDotNode> _processingBuffer = new(); // 复用缓冲，避免每帧 GC
-        private bool _isFlushing; // 防止 Refresh 回调内重入 Flush 污染共享 buffer
+        // 脏节点集合 / Dirty node set
+        private readonly HashSet<RedDotNode> _dirtyNodes = new();
+        // 复用缓冲，避免每帧 GC / Reused buffer to avoid per-frame GC
+        private readonly List<RedDotNode> _processingBuffer = new();
+        // 防止 Refresh 回调内重入 Flush 污染共享 buffer / Guards Flush re-entry from Refresh callbacks against buffer pollution
+        private bool _isFlushing;
 
         /// <summary>
         /// 将节点标记为脏（需要刷新）

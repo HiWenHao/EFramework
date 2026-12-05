@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-13 15:12:37
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-13 15:12:37
+ * ModifyTime:    2026-12-05 13:24:25
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -25,7 +25,10 @@ namespace EasyFramework.RedDot
         /// </summary>
         public event Action<RedDotNode> OnNodeChanged;
 
-        // 发送节点变更通知
+        /// <summary>
+        /// 发送节点变更通知（仅供节点内部调用）
+        /// <para>Send a node change notification (node internals only).</para>
+        /// </summary>
         internal void SendNodeChanged(RedDotNode node)
         {
             OnNodeChanged?.Invoke(node);
