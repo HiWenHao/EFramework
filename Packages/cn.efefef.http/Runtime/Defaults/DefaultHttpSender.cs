@@ -4,8 +4,8 @@
  *                  只认识 HttpContext，不认识缓存与设置，替换实现不影响其它服务。
  * Author:          Alvin8412
  * CreationTime:    2026-11-13 14:40
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-20 23:43:38
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-06 01:30:54
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -26,17 +26,18 @@ namespace EasyFramework.Http
     {
         #region 字段 / Fields
 
-        // 共享运行时上下文，仅用于读取默认值与重试策略
+        // 共享运行时上下文，仅用于读取默认值与重试策略 / Shared runtime context, used only to read defaults and the retry policy
         private HttpContext _context;
 
         //  文件下载临时后缀：先写临时文件，成功后改名到目标路径，失败/取消时删除
+        //  Temp suffix for file downloads: write to a temp file, rename on success, delete on failure/cancel
         private const string DownloadTempSuffix = ".efdownload";
 
         #endregion
 
         #region 方法 / Methods
 
-        // 按重试策略循环发送，达到上限后返回最后一次结果
+        // 按重试策略循环发送，达到上限后返回最后一次结果 / Send in a retry loop, returning the last result when the limit is reached
         private async UniTask<HttpResponse> SendWithRetryAsync(HttpRequest request, CancellationToken token)
         {
             var policy = _context?.RetryPolicy;
@@ -66,6 +67,8 @@ namespace EasyFramework.Http
 
         // 仅对可恢复失败重试：网络错误（无 HTTP 状态）/5xx 服务端错误/408 超时/429 限流。
         // 4xx 客户端错误（401/403/404 等）重试无意义，只会制造重试风暴
+        // Retry only recoverable failures: network errors (no HTTP status) / 5xx / 408 timeout / 429 throttling.
+        // 4xx client errors (401/403/404) are pointless to retry and only cause retry storms
         private static bool IsRetriable(HttpResponse response)
         {
             long code = response.StatusCode;
@@ -80,6 +83,9 @@ namespace EasyFramework.Http
         //  判断请求是否允许自动重试：幂等方法（GET/HEAD/PUT/DELETE）默认允许；
         //  POST 等非幂等方法（含 FormSections 表单路径，固定为 POST）必须显式开启
         //  HttpRequest.AllowRetryOnNonIdempotent，避免写请求被执行多次
+        //  Whether the request may auto-retry: idempotent methods (GET/HEAD/PUT/DELETE) retry by default;
+        //  non-idempotent methods (POST, incl. the FormSections path which is always POST) must explicitly enable
+        //  HttpRequest.AllowRetryOnNonIdempotent to avoid executing writes multiple times
         private static bool IsRetryAllowed(HttpRequest request)
         {
             if (request.FormSections != null)
@@ -95,6 +101,7 @@ namespace EasyFramework.Http
         }
 
         // 单次发送：构建请求 → 应用默认值 → 发送 → 收敛为 HttpResponse
+        // One send pass: build the request → apply defaults → send → reduce to an HttpResponse
         private async UniTask<HttpResponse> SendOnceAsync(HttpRequest request, CancellationToken token)
         {
             using var uwr = BuildRequest(request);
@@ -130,7 +137,7 @@ namespace EasyFramework.Http
             }
         }
 
-        // 按 ResultKind 与请求体构建 UnityWebRequest
+        // 按 ResultKind 与请求体构建 UnityWebRequest / Build the UnityWebRequest from the ResultKind and request body
         private static UnityWebRequest BuildRequest(HttpRequest request)
         {
             switch (request.Result)
@@ -171,7 +178,7 @@ namespace EasyFramework.Http
             }
         }
 
-        // 应用来自上下文的默认值与单次请求头覆盖
+        // 应用来自上下文的默认值与单次请求头覆盖 / Apply context defaults and per-request header overrides
         private void ApplyDefaults(UnityWebRequest uwr, HttpRequest request)
         {
             //  上下文缺失（未初始化 / 已退出）也必须保底超时：UnityWebRequest 默认 timeout = 0
@@ -197,7 +204,7 @@ namespace EasyFramework.Http
             uwr.disposeCertificateHandlerOnDispose = false;
         }
 
-        // 把各类 DownloadHandler 的结果收敛到统一响应
+        // 把各类 DownloadHandler 的结果收敛到统一响应 / Reduce download-handler results into the unified response
         private static HttpResponse BuildResponse(UnityWebRequest uwr, HttpRequest request)
         {
             var response = new HttpResponse
@@ -245,6 +252,9 @@ namespace EasyFramework.Http
 
         //  下载成功收尾：临时文件替换到目标路径。收尾失败（磁盘满/目标被占用等 IO 异常）
         //  按下载失败处理：保留临时文件并转成失败响应，绝不让旧目标文件丢失
+        //  Finalize a successful download: rename the temp file onto the target path. A finalize failure
+        //  (disk full / target locked) is treated as download failure: keep the temp file, return failure,
+        //  and never lose the existing target file
         private static bool FinalizeSuccessFileDownload(HttpRequest request)
         {
             if (string.IsNullOrEmpty(request.SavePath))
@@ -267,6 +277,7 @@ namespace EasyFramework.Http
         }
 
         //  下载失败/取消收尾：删除半截临时文件，防止下次被当成完整文件使用
+        //  Failure/cancel cleanup: delete the partial temp file so it is never mistaken for a complete one
         private static void DeleteDownloadTempFile(HttpRequest request)
         {
             if (request.Result != HttpRequest.ResultKind.File || string.IsNullOrEmpty(request.SavePath))

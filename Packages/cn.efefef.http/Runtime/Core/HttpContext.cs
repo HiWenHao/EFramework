@@ -3,8 +3,8 @@
  * Describe:      HTTP 服务共享运行时上下文。设置实现写、发送器读，避免接口之间互相持有引用。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 14:40
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 14:40
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-06 01:30:54
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -21,10 +21,10 @@ namespace EasyFramework.Http
     /// </summary>
     internal static class HttpDefaults
     {
-        // 默认超时阈值（秒）
+        // 默认超时阈值（秒） / Default timeout in seconds
         public const int TimeoutSeconds = 30;
 
-        // 默认 User-Agent
+        // 默认 User-Agent / Default User-Agent
         public const string UserAgent = "EasyFramework/1.0 (Unity)";
     }
 

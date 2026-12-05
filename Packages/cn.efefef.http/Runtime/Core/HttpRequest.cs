@@ -3,8 +3,8 @@
  * Describe:      HTTP 请求描述模型。门面所有公开方法都先构建本对象再交给编排器，保持单一入口。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 14:40
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 14:40
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-06 01:30:54
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -23,6 +23,7 @@ namespace EasyFramework.Http
     public sealed class HttpRequest
     {
         // 允许缓存的幂等 HTTP 方法：只有 GET / HEAD 的响应可被安全复用
+        // Idempotent methods eligible for caching: only GET / HEAD responses are safe to reuse
         private const string MethodGet = "GET";
         private const string MethodHead = "HEAD";
 
@@ -73,7 +74,7 @@ namespace EasyFramework.Http
         /// 请求方法（GET / POST / PUT / DELETE）
         /// <para>HTTP method</para>
         /// </summary>
-        public string Method = "GET";
+        public string Method = MethodGet;
 
         /// <summary>
         /// 请求体（POST / PUT 的字节内容）
@@ -175,15 +176,8 @@ namespace EasyFramework.Http
 
                 if (Body == null) return sb.ToString();
 
-                // 64 位 FNV-1a：降低 32 位哈希的碰撞概率（手写实现，不引入额外依赖）, AI改的，我其实不明白啥意思.......
-                const ulong offset = 14695981039346656037ul;
-                const ulong prime = 1099511628211ul;
-                ulong hash = offset;
-                foreach (byte b in Body)
-                {
-                    hash ^= b;
-                    hash *= prime;
-                }
+                // 64 位 FNV-1a：降低 32 位哈希的碰撞概率（手写实现，不引入额外依赖）
+                ulong hash = Fnv1a64.CombinedHash(Body);
 
                 sb.Append('#').Append(hash.ToString("X16"));
 
@@ -193,21 +187,45 @@ namespace EasyFramework.Http
 
         // 缓存键中的头值哈希（64 位 FNV-1a，固定 16 位十六进制）。
         // 非加密哈希：正常账号/租户隔离足够；残余风险仅为 64 位碰撞，极高安全要求可替换为加密哈希。
+        // Header-value hash for cache keys (64-bit FNV-1a, fixed 16 hex digits).
+        // Not cryptographic: sufficient for account/tenant isolation; residual risk is only a 64-bit collision.
         internal static string HashHeaderValue(string value)
         {
-            const ulong offset = 14695981039346656037ul;
-            const ulong prime = 1099511628211ul;
-            ulong hash = offset;
+            ulong hash = Fnv1a64.OffsetBasis;
             if (value != null)
             {
                 foreach (char c in value)
                 {
                     hash ^= c;
-                    hash *= prime;
+                    hash *= Fnv1a64.Prime;
                 }
             }
 
             return hash.ToString("X16");
+        }
+
+        // 64 位 FNV-1a 哈希参数：Body 哈希与头值哈希共用，避免两处魔法数重复
+        // 64-bit FNV-1a parameters shared by body and header-value hashing
+        private static class Fnv1a64
+        {
+            // FNV-1a 偏移基数 / FNV-1a offset basis
+            public const ulong OffsetBasis = 14695981039346656037ul;
+
+            // FNV-1a 质数 / FNV-1a prime
+            public const ulong Prime = 1099511628211ul;
+
+            // 对字节数组计算 FNV-1a 哈希 / Compute the FNV-1a hash of a byte array
+            public static ulong CombinedHash(byte[] bytes)
+            {
+                ulong hash = OffsetBasis;
+                foreach (byte b in bytes)
+                {
+                    hash ^= b;
+                    hash *= Prime;
+                }
+
+                return hash;
+            }
         }
 
         #endregion

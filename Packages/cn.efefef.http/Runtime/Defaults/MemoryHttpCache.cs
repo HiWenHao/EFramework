@@ -4,8 +4,8 @@
  *                  注意：仅对 Result == Text 的响应生效（纹理/资源包/文件不进缓存）。
  * Author:          Alvin8412
  * CreationTime:    2026-11-13 14:40
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-20 23:44:42
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-06 01:30:54
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -24,10 +24,10 @@ namespace EasyFramework.Http
     {
         #region 字段 / Fields
 
-        // 共享运行时上下文
+        // 共享运行时上下文 / Shared runtime context
         private HttpContext _context;
 
-        // 响应存储；命中直接返回，避免重复网络请求
+        // 响应存储；命中直接返回，避免重复网络请求 / Response store; hits return directly, avoiding duplicate network requests
         private Dictionary<string, HttpResponse> _store;
 
         #endregion

@@ -4,8 +4,8 @@
  *                  发送 / 缓存 / 重试 / 设置由可替换接口提供默认实现；门面只编排不实现细节。
  * Author:          Alvin8412
  * CreationTime:    2026-04-02 21:36:59
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-20 23:44:42
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-06 01:30:54
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -96,22 +96,22 @@ namespace EasyFramework.Http
 
         #region 四类服务实例 / Service Instances
 
-        // 共享运行时上下文，由 Init 创建、Quit 置空
+        // 共享运行时上下文，由 Init 创建、Quit 置空 / Shared runtime context, created in Init, nulled in Quit
         private HttpContext _context;
 
-        // 当前发送实现，默认 DefaultHttpSender
+        // 当前发送实现，默认 DefaultHttpSender / Active sender, defaults to DefaultHttpSender
         private IHttpSender _sender;
 
-        // 当前缓存实现，null 表示不缓存（包内无默认实现）
+        // 当前缓存实现，null 表示不缓存（包内无默认实现）/ Active cache, null means no caching (no in-package default)
         private IHttpCache _cache;
 
-        // 当前重试策略，默认 HttpRetryPolicy
+        // 当前重试策略，默认 HttpRetryPolicy / Active retry policy, defaults to HttpRetryPolicy
         private IHttpRetryPolicy _retry;
 
-        // 当前设置实现，默认 DefaultHttpSettings
+        // 当前设置实现，默认 DefaultHttpSettings / Active settings, defaults to DefaultHttpSettings
         private IHttpSettings _settings;
 
-        // Init 之前到达的注入请求，Init 完成后补应用
+        // Init 之前到达的注入请求，Init 完成后补应用 / Injection requests arriving before Init, applied once Init completes
         private HttpServices _pending;
 
         #endregion
@@ -120,6 +120,8 @@ namespace EasyFramework.Http
 
         // 默认参与缓存键的请求头：会改变响应内容的鉴权 / 语言 / 租户头。
         // Date、X-Request-Id、traceparent 等每次请求都可能变化的头不在白名单内，避免缓存穿透。
+        // Default headers participating in the cache key: auth / language / tenant headers that alter responses.
+        // Volatile headers (Date, X-Request-Id, traceparent) are excluded to avoid cache misses.
         private static HashSet<string> CreateDefaultCacheKeyHeaders()
         {
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -135,6 +137,7 @@ namespace EasyFramework.Http
         }
 
         // 默认被视为「携带鉴权」的请求头；命中后默认绕过缓存。
+        // Default headers treated as carrying authentication; hits bypass the cache by default.
         private static HashSet<string> CreateDefaultAuthenticationHeaders()
         {
             return new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -149,12 +152,15 @@ namespace EasyFramework.Http
 
         // 未显式登记、但头名形态明显是鉴权的保守识别片段（大小写不敏感）。
         // 采用「宁可少缓存」策略：命中的头默认让请求绕过缓存；显式允许鉴权缓存时强制纳入缓存键。
+        // Conservative fragments identifying auth-like header names not explicitly registered (case-insensitive).
+        // Prefer under-caching: matched headers bypass the cache by default and are forced into the key when auth caching is allowed.
         private static readonly string[] AuthenticationHeaderFragments =
         {
             "token", "auth", "session", "credential", "secret", "key", "bearer", "jwt"
         };
 
         // 判断头名是否按命名形态像鉴权头；只要包含任一鉴权片段即视为鉴权（保守策略）
+        // Whether the header name looks like an auth header; containing any fragment counts (conservative)
         private static bool LooksLikeAuthenticationHeader(string headerName)
         {
             if (string.IsNullOrEmpty(headerName)) return false;
@@ -167,16 +173,17 @@ namespace EasyFramework.Http
             return false;
         }
 
-        // 当前参与缓存键的默认请求头白名单（大小写不敏感）
+        // 当前参与缓存键的默认请求头白名单（大小写不敏感）/ Active cache-key header whitelist (case-insensitive)
         private readonly HashSet<string> _cacheKeyHeaderNames = CreateDefaultCacheKeyHeaders();
 
-        // 当前被视为鉴权的请求头（大小写不敏感）
+        // 当前被视为鉴权的请求头（大小写不敏感）/ Active headers treated as authentication (case-insensitive)
         private readonly HashSet<string> _authenticationHeaderNames = CreateDefaultAuthenticationHeaders();
 
         // 是否允许所有带鉴权请求参与缓存；默认 false = 带鉴权请求默认绕过缓存
+        // Whether authenticated requests may be cached; default false = authenticated requests bypass the cache
         private bool _allowAuthenticatedCache;
 
-        // 显式允许带鉴权缓存的接口前缀白名单
+        // 显式允许带鉴权缓存的接口前缀白名单 / URL-prefix whitelist allowing authenticated caching
         private readonly List<string> _authenticatedCacheUrlPrefixes = new List<string>();
 
         /// <summary>
@@ -289,15 +296,19 @@ namespace EasyFramework.Http
         public void ClearAuthenticatedCacheUrlPrefixes() => _authenticatedCacheUrlPrefixes.Clear();
 
         // 头名是否被判定为鉴权头：显式登记 ∪ 命名形态保守识别
+        // Whether the header counts as auth: explicitly registered ∪ conservative name-shape detection
         private bool IsAuthenticationHeader(string headerName)
             => _authenticationHeaderNames.Contains(headerName) || LooksLikeAuthenticationHeader(headerName);
 
         // 头名是否需要进入缓存键：缓存键白名单 ∪ 鉴权头（鉴权头不可被白名单移除）
+        // Whether the header must join the cache key: whitelist ∪ auth headers (auth headers cannot be removed via the whitelist)
         private bool IsCacheKeyHeader(string headerName)
             => _cacheKeyHeaderNames.Contains(headerName) || IsAuthenticationHeader(headerName);
 
         // 判断有效请求头（单次请求头覆盖默认头）中是否包含任一鉴权头。
         // 逐条检查实际头名，确保未显式登记但形态像鉴权的自定义头（token、X-Session-Token 等）也被识别。
+        // Whether the effective headers (per-request overriding defaults) include any auth header.
+        // Checks every actual name so unregistered auth-like headers (token, X-Session-Token) are still detected.
         private bool HasAuthenticationHeader(HttpRequest request)
         {
             var requestHeaders = request.Headers;
@@ -329,6 +340,7 @@ namespace EasyFramework.Http
         }
 
         // 含鉴权头的请求默认绕过缓存；只有全局开关或接口白名单显式允许时才缓存
+        // Authenticated requests bypass the cache by default; cached only when the global switch or the URL whitelist allows
         private bool CanUseCache(HttpRequest request)
         {
             if (!HasAuthenticationHeader(request)) return true;
@@ -348,6 +360,8 @@ namespace EasyFramework.Http
 
         // 在请求自身缓存键（请求级头值已哈希）基础上，补充所有需要参与键的默认头值哈希。
         // 关键不变量：被判定为鉴权头的默认头一定进入键，即使它不在 _cacheKeyHeaderNames 中。
+        // Extends the request's own cache key with the hashed default header values that must participate.
+        // Key invariant: headers detected as auth always enter the key, even when absent from _cacheKeyHeaderNames.
         private string BuildCacheKey(HttpRequest request)
         {
             string key = request.CacheKey;
@@ -419,7 +433,7 @@ namespace EasyFramework.Http
 
         #region 框架生命周期 / Framework Lifecycle
 
-        // 框架初始化：构建共享上下文并装配四类服务
+        // 框架初始化：构建共享上下文并装配四类服务 / Framework init: build the shared context and wire the four services
         void ISingleton.Init()
         {
             _context = new HttpContext { Warn = Warning };
@@ -435,6 +449,7 @@ namespace EasyFramework.Http
         }
 
         // 框架退出：逆序释放服务并清空引用，避免 HybridCLR 域重载残留热更侧实例
+        // Framework quit: dispose services in reverse order and clear references to avoid stale instances after HybridCLR domain reload
         void ISingleton.Quit()
         {
             _settings?.Dispose();
@@ -448,7 +463,7 @@ namespace EasyFramework.Http
             _settings = null;
         }
 
-        // 统一警告入口，按 OpenDebug 过滤
+        // 统一警告入口，按 OpenDebug 过滤 / Shared warning sink, filtered by OpenDebug
         private void Warning(string message)
         {
             if (OpenDebug)
@@ -460,9 +475,10 @@ namespace EasyFramework.Http
         #region 服务注入（四类接口均可单独或整体替换） / Service Injection
 
         // Init 之前到达的单次替换请求合并进配置包，Init 完成时统一应用
+        // Replacement requests arriving before Init merge into the pending bundle, applied once Init completes
         private HttpServices EnsurePending() => _pending ??= new HttpServices();
 
-        // 局部替换发送器
+        // 局部替换发送器 / Swap the sender
         private void SwapSender(IHttpSender next)
         {
             IHttpSender resolved = next ?? new DefaultHttpSender();
@@ -472,7 +488,7 @@ namespace EasyFramework.Http
             _sender.Initialize(_context);
         }
 
-        // 局部替换缓存实现；null 表示关闭缓存（直通发送器）
+        // 局部替换缓存实现；null 表示关闭缓存（直通发送器）/ Swap the cache; null disables caching (passthrough to the sender)
         private void SwapCache(IHttpCache next)
         {
             if (ReferenceEquals(next, _cache)) return;
@@ -481,14 +497,14 @@ namespace EasyFramework.Http
             _cache?.Initialize(_context);
         }
 
-        // 局部替换重试策略并写入上下文
+        // 局部替换重试策略并写入上下文 / Swap the retry policy and push it into the context
         private void SwapRetry(IHttpRetryPolicy next)
         {
             _retry = next ?? new HttpRetryPolicy();
             if (_context != null) _context.RetryPolicy = _retry;
         }
 
-        // 局部替换设置实现
+        // 局部替换设置实现 / Swap the settings implementation
         private void SwapSettings(IHttpSettings next)
         {
             IHttpSettings resolved = next ?? new DefaultHttpSettings();
@@ -605,6 +621,7 @@ namespace EasyFramework.Http
         #region 编排（门面独有职责） / Orchestration
 
         // 门面唯一知道「缓存 + 发送」组合顺序的地方
+        // The only place in the facade that knows the cache-then-send composition order
         private UniTask<HttpResponse> ResolveAsync(HttpRequest request, CancellationToken token)
         {
             if (_sender == null)
@@ -621,6 +638,8 @@ namespace EasyFramework.Http
 
         // 失败时抛出携带状态码与错误体的异常：业务层可按 StatusCode 区分 401/403/500 等错误，
         // 并通过 ResponseText 读取服务端错误详情（原先的 HttpRequestException 不携带状态码）
+        // Throws an exception carrying the status code and error body on failure: business code can
+        // distinguish 401/403/500 via StatusCode and read the server error details via ResponseText.
         private static void ThrowIfFailed(HttpResponse response, string url)
         {
             if (response.IsSuccess) return;
@@ -832,7 +851,7 @@ namespace EasyFramework.Http
         {
             if (!File.Exists(filePath))
             {
-                D.Error($"The file not exist in the path: {filePath}");
+                D.Error($"[ HttpManager ] The file not exist in the path: {filePath}");
                 return string.Empty;
             }
 
@@ -857,7 +876,7 @@ namespace EasyFramework.Http
             }
             catch (Exception ex)
             {
-                D.Exception($"Upload file failed: {ex.Message} (Path: {filePath})");
+                D.Exception($"[ HttpManager ] Upload file failed: {ex.Message} (Path: {filePath})");
                 return string.Empty;
             }
         }
@@ -958,10 +977,8 @@ namespace EasyFramework.Http
 
         #region 工具 / Utilities
 
-        /// <summary>
-        /// 获取文件拓展类型
-        /// <para>Get the MIME type for a file extension</para>
-        /// </summary>
+        // 按文件扩展名解析 MIME 类型，未知扩展名返回 application/octet-stream
+        // Resolve the MIME type by file extension; unknown extensions map to application/octet-stream
         private static string GetMimeType(string fileName)
         {
             string ext = Path.GetExtension(fileName).ToLower();

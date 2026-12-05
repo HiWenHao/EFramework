@@ -3,8 +3,8 @@
  * Describe:      默认 HTTP 设置：持有默认超时 / UA / 请求头 / 证书，Initialize 时写入上下文， setter 实时同步。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 14:40
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 14:40
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-06 01:30:54
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -22,16 +22,16 @@ namespace EasyFramework.Http
     {
         #region 字段 / Fields
 
-        // 默认超时阈值（秒）
+        // 默认超时阈值（秒） / Default timeout in seconds
         private int _defaultTimeout = HttpDefaults.TimeoutSeconds;
 
-        // 默认 User-Agent
+        // 默认 User-Agent / Default User-Agent
         private string _defaultUserAgent = HttpDefaults.UserAgent;
 
-        // 证书处理器
+        // 证书处理器 / Certificate handler
         private CertificateHandler _certificateHandler;
 
-        // 共享运行时上下文，由门面在 Initialize 时注入
+        // 共享运行时上下文，由门面在 Initialize 时注入 / Shared runtime context, injected by the facade during Initialize
         private HttpContext _context;
 
         #endregion
@@ -91,6 +91,7 @@ namespace EasyFramework.Http
         #region 方法 / Methods
 
         // 把当前默认值写入上下文（请求头共享同一字典引用，运行时原地修改即时生效）
+        // Push current defaults into the context (headers share the dictionary reference, so in-place edits apply immediately)
         private void PushToContext()
         {
             if (_context == null) return;

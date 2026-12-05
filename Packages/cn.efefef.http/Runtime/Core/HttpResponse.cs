@@ -3,8 +3,8 @@
  * Describe:      HTTP 统一响应模型。发送器把各类 DownloadHandler 的结果收敛到本对象，门面按需要取出类型化结果。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 14:40
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 14:40
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-06 01:30:54
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -44,8 +44,8 @@ namespace EasyFramework.Http
         public string Text;
 
         /// <summary>
-        /// 字节结果（Result == Text 时有效）
-        /// <para>Byte result (valid when Result == Text)</para>
+        /// 字节结果（Result == Text 时有效，与文本结果来自同一下载缓冲）
+        /// <para>Byte result (valid when Result == Text, from the same download buffer as the text)</para>
         /// </summary>
         public byte[] Bytes;
 
