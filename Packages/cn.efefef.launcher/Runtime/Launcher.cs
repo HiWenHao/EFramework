@@ -114,7 +114,9 @@ namespace EasyFramework.Launcher
         private readonly HashSet<string> _loadedAssemblyNames = new HashSet<string>();
 
         // 已成功补充过 AOT 元数据的程序集名（TextAsset.name）：
-        // HybridCLR 二次 LoadMetadataForAOTAssembly 返回非 OK，重试时跳过已加载项防止误报失败
+        // HybridCLR 二次 LoadMetadataForAOTAssembly 返回非 OK，重试时跳过已加载项防止误报失败。
+        // 进程级集合、跨管线重开不清空：differential 元数据一旦 Load 不可撤销，与 _loadedAssemblyNames
+        // 同生命周期；注意返回 OK 仅代表本次调用成功，与 AOT 程序集镜像版本漂移时的实际生效无必然保证
         private readonly HashSet<string> _aotMetadataLoadedNames = new HashSet<string>();
 
         #endregion

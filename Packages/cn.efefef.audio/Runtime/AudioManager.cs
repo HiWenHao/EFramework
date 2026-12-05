@@ -164,6 +164,7 @@ namespace EasyFramework.Audio
             }
         }
 
+        // 逐帧驱动当前播放器：仅实现了 IAudioTickable 契约的播放器需要（默认实现用于回收播放完毕的音效）
         void IUpdate.Update(float elapse, float realElapse)
         {
             // 只有实现了逐帧契约的播放器需要驱动（默认实现用于回收播放完毕的音效）

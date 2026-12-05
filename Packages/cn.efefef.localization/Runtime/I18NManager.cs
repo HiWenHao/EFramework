@@ -4,8 +4,8 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-14 16:40:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-16 18:25:00
- * ScriptVersion:   0.6
+ * ModifyTime:      2026-12-04 10:30:00
+ * ScriptVersion:   0.7
  * ================================================
  */
 
@@ -79,6 +79,8 @@ namespace EasyFramework.Localization
     /// </summary>
     [Manager(Order = 99700)]
     [Dependency(typeof(EventManager))]
+    [Dependency(typeof(AssetsManager))]
+    [Dependency(typeof(PreferenceManager))]
     public sealed class I18NManager : MonoSingleton<I18NManager>, ISingleton
     {
         #region Fields
@@ -104,6 +106,12 @@ namespace EasyFramework.Localization
 
         // 装载请求代数（每次发起装载递增；异步完成后比对，不一致说明结果已过期）
         private int _loadGeneration;
+
+        // 系统切换检测的"未观测"哨兵值（AssetsSystemType 无负值成员，-1 安全可用作未观测标记）
+        private const AssetsSystemType UnsetSystemType = (AssetsSystemType)(-1);
+
+        // 最近观测到的资源系统类型（Update 轮询 AssetsManager.CurrentSystemType，变化即重载语言表）
+        private AssetsSystemType _observedSystemType = UnsetSystemType;
 
         /// <summary>
         /// 查询失败时返回的占位文本前缀（界面出现 [Missing:xxx] 一眼定位缺词）
@@ -214,13 +222,27 @@ namespace EasyFramework.Localization
             return true;
         }
 
-        // 确定初始语言：玩家偏好优先，否则兜底语言（是否真的可用由装载阶段校验）
+        // 确定初始语言：玩家偏好优先；为空（首次启动）跟随系统语言（是否真的可用由装载阶段校验并回落）
         private string ResolveInitialLanguage()
         {
             if (!AutoPersist) return FallbackLanguage;
 
             var saved = PreferenceManager.Instance.Get(PrefsLanguageKey, string.Empty);
-            return string.IsNullOrEmpty(saved) ? FallbackLanguage : saved;
+            if (!string.IsNullOrEmpty(saved)) return saved;
+
+            return ResolveSystemLanguage();
+        }
+
+        // 系统语言 → 语言代码：中文系（简/繁）→ zh，其余一律 → en。
+        // 语义即"中文系→zh、其他→en"，不做全枚举穷举；映射结果失败时由装载管线自动回落 en
+        private static string ResolveSystemLanguage()
+        {
+            var system = Application.systemLanguage;
+            if (system == SystemLanguage.Chinese
+                || system == SystemLanguage.ChineseSimplified
+                || system == SystemLanguage.ChineseTraditional)
+                return LanguageCode.Zh;
+            return LanguageCode.En;
         }
 
         // 保存玩家选择的语言（立刻落盘：进程被系统杀掉时这次设置不丢）
@@ -258,26 +280,50 @@ namespace EasyFramework.Localization
                 EventManager.Instance.Publish(new LanguageChangedEvent(language));
         }
 
-        /// <summary>
-        /// 由 EFC 驱动调用（排序在 EventManager 之后）：确定初始语言（玩家偏好优先，否则兜底 en）后异步装载
-        /// <para>Driven by EFC (ordered after EventManager): resolves the initial language
-        /// (player preference, else en) and loads it asynchronously.</para>
-        /// <para><b>静默语义：</b>语言表加载失败（工程未接入多语言 / bundle 中无语言表资源）时
-        /// 不输出任何日志——未接入的工程零噪音；装载完成前启用的界面保持美术原文，
-        /// 完成后广播事件自动刷新。需要感知失败的手动装载请用 <see cref="LoadLanguageAsync"/>。</para>
-        /// </summary>
+        // 资源系统切换检测：AssetsManager 无切换事件，这里每帧做一次枚举比较（成本可忽略）。
+        // 检测到 CurrentSystemType 变化即重载语言表——同一语言在不同系统下资源路径不同
+        // （Default 带 L10n/ 前缀，YooAsset 用收集地址），不重载会导致多语言静默不生效。
+        // 已有当前语言则静默重载当前语言；此前装载失败（未初始化态）则静默重走初始装载。
+        // 均复用既有 TryLoadSilently / _loadGeneration 代数防重入管线。
+        // 取舍：SwitchLanguage 在途时恰逢系统切换，代数抢占使该次切换结果作废、按切换前
+        // 旧语言重载（偏好已落盘，下次会话自愈）——窗口极窄，按"最后发起者胜出"语义接受
+        private void Update()
+        {
+            // Init 尚未发起（或已 Quit）时不轮询：避免误触 AssetsManager 单例与无谓装载
+            if (!_initStarted) return;
+
+            var systemType = AssetsManager.Instance.CurrentSystemType;
+            if (_observedSystemType == UnsetSystemType)
+            {
+                // 首次观测：仅记录基线，不触发装载（初始装载由 Init 负责）
+                _observedSystemType = systemType;
+                return;
+            }
+
+            if (systemType == _observedSystemType) return;
+            _observedSystemType = systemType;
+
+            if (OpenDebug)
+                D.Log($"[ Localization ] 检测到资源系统切换（{systemType}），重新装载语言表。");
+            var language = string.IsNullOrEmpty(_currentLanguage) ? ResolveInitialLanguage() : _currentLanguage;
+            TryLoadSilently(language).Forget();
+        }
+
+        // ISingleton.Init：确定初始语言（玩家偏好优先，首次启动跟随系统语言）后静默异步装载，
+        // 失败零噪音；静默语义细节见 LoadLanguageAsync 的 XML 注释与 ISingleton 接口约定
         public void Init()
         {
             if (_initStarted || !string.IsNullOrEmpty(_currentLanguage)) return;
             _initStarted = true;
 
+            // 在此记录系统切换检测基线：默认系统下 Init 时 AssetsManager 即已就绪，
+            // 避免把基线留到首个 Update 帧与「Init→切换→首帧」窄窗口竞态
+            _observedSystemType = AssetsManager.Instance.CurrentSystemType;
+
             TryLoadSilently(ResolveInitialLanguage()).Forget();
         }
 
-        /// <summary>
-        /// 由 EFC 驱动调用；复位当前语言与译文表
-        /// <para>Driven by EFC; resets language and table.</para>
-        /// </summary>
+        // ISingleton.Quit：复位当前语言与译文表（含系统切换检测基线，见方法体注释）
         public void Quit()
         {
             _loadGeneration++;
@@ -286,6 +332,8 @@ namespace EasyFramework.Localization
             _tableHandle = null;
             _currentLanguage = string.Empty;
             _initStarted = false;
+            // 复位系统切换检测基线：Quit 阶段资源系统可能仍在变化；下次会话重新观测基线，不误触发重载
+            _observedSystemType = UnsetSystemType;
         }
 
         /// <summary>
