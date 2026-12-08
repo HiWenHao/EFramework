@@ -36,6 +36,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private SerializedProperty _uiPrefabPath;
         private SerializedProperty _uiCodePath;
 
+        // —— 文字默认字体（Text / TextMeshPro） ——
+        // Default fonts for Text / TextMeshPro created by the UI template tools
+        private SerializedProperty _defaultTextFont;
+        private SerializedProperty _defaultTmpFont;
+
         public override string Name => "UI " + LC.Combine("Ui.DataConfig");
 
         public override void LoadWindowData()
@@ -45,6 +50,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             _uiPrefabPath = FindConfigProperty("_uiPrefabPath");
             _uiCodePath = FindConfigProperty("_uiCodePath");
             _rulePrefixes = FindConfigProperty("_rulePrefixes");
+            _defaultTextFont = FindConfigProperty("_defaultTextFont");
+            _defaultTmpFont = FindConfigProperty("_defaultTmpFont");
         }
 
         protected override void OnPanelGUI()
@@ -74,6 +81,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             EditorGuiToolkit.SelectionFolderPath(LC.Combine("Default") + "UI" + LC.Combine("Ui.CodeSavePath"),
                 _uiCodePath);
 
+            EditorGUILayout.Space(EditorGUIUtility.singleLineHeight);
+            EditorGUILayout.PropertyField(_defaultTextFont);
+            EditorGUILayout.PropertyField(_defaultTmpFont);
+
+            EditorGUILayout.Space(EditorGUIUtility.singleLineHeight);
             ScrollPosition = EditorGUILayout.BeginScrollView(ScrollPosition);
             EditorGUILayout.PropertyField(_rulePrefixes);
             EditorGUILayout.EndScrollView();

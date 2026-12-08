@@ -10,6 +10,7 @@
  */
 
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 namespace EasyFramework.Edit.Windows.ConfigPanel
@@ -49,6 +50,18 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private string _uiCodePath = "Assets/";
 
         public string UICodePath => _uiCodePath;
+
+        /// <summary> 创建 Text 时使用的默认字体 <para>The default font used when creating Text</para> </summary>
+        [SerializeField, HeaderPro("Text 默认字体", "Default font for Text")]
+        private Font _defaultTextFont;
+
+        public Font DefaultTextFont => _defaultTextFont;
+
+        /// <summary> 创建 TextMeshProUGUI 时使用的默认字体 <para>The default font used when creating TextMeshProUGUI</para> </summary>
+        [SerializeField, HeaderPro("TextMeshPro 默认字体", "Default font for TextMeshProUGUI")]
+        private TMP_FontAsset _defaultTmpFont;
+
+        public TMP_FontAsset DefaultTmpFont => _defaultTmpFont;
 
         /// <summary>
         /// 组件的缩略名字映射

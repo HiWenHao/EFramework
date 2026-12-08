@@ -271,6 +271,11 @@ namespace EasyFramework.Ui
             tmp.text = showContents;
             tmp.color = Color.black;
             tmp.alignment = TextAlignmentOptions.Center;
+
+            // 配置了默认字体时自动替换，未配置则保持组件自身字体
+            UiBindingConfig config = UiBindingConfig.Instance;
+            if (config != null && config.DefaultTmpFont != null)
+                tmp.font = config.DefaultTmpFont;
         }
         /// <summary>
         /// 设置Text到默认状态
@@ -283,6 +288,11 @@ namespace EasyFramework.Ui
             txt.text = showContents;
             txt.color = Color.black;
             txt.alignment = TextAnchor.MiddleCenter;
+
+            // 配置了默认字体时自动替换，未配置则保持组件自身字体
+            UiBindingConfig config = UiBindingConfig.Instance;
+            if (config != null && config.DefaultTextFont != null)
+                txt.font = config.DefaultTextFont;
         }
         
         static GameObject CreateUIObject(MenuCommand menuCommand, string name, Type[] types, bool recordUndo = true)
