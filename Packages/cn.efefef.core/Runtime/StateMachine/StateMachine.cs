@@ -3,6 +3,8 @@
  * Describe:        非泛型 int ID 状态机基座
  * Author:          Alvin8412
  * CreationTime:    2026-11-27 14:10:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -20,15 +22,27 @@ namespace EasyFramework
     /// <para>One instance per owner; state IDs are only meaningful inside that instance; the domain enum is the single source of truth.</para></remarks>
     public sealed class StateMachine
     {
+        // 日志前缀 / Log prefix
         private const string LogPrefix = "[ StateMachine ]";
 
         // 状态节点：状态名 + 进入/退出回调
+        // State node: state name plus enter/exit callbacks
         private sealed class StateNode
         {
+            /// <summary>状态名（日志用）<para>State name (for logs)</para></summary>
             public readonly string Name;
+            /// <summary>进入回调<para>Enter callback</para></summary>
             public readonly Action OnEnter;
+            /// <summary>退出回调<para>Exit callback</para></summary>
             public readonly Action OnExit;
 
+            /// <summary>
+            /// 构造状态节点
+            /// <para>Creates a state node</para>
+            /// </summary>
+            /// <param name="name">状态名<para>State name</para></param>
+            /// <param name="onEnter">进入回调<para>Enter callback</para></param>
+            /// <param name="onExit">退出回调<para>Exit callback</para></param>
             public StateNode(string name, Action onEnter, Action onExit)
             {
                 Name = name;
@@ -37,11 +51,17 @@ namespace EasyFramework
             }
         }
 
+        // 持有者名称（日志用） / Owner name (for logs)
         private readonly string _ownerName;
+        // 状态 ID 到状态节点的映射 / State ID to state node map
         private readonly Dictionary<int, StateNode> _states;
+        // 合法转移表（from → 目标集合） / Allowed transitions (from → target set)
         private readonly Dictionary<int, HashSet<int>> _transitions;
+        // 当前状态 ID / Current state ID
         private int _current;
+        // 是否已设置初始状态 / Whether the initial state is set
         private bool _initialized;
+        // 转移中标记（防回调重入） / Transitioning flag (guards callback re-entrancy)
         private bool _transitioning;
 
         /// <summary>
@@ -205,12 +225,14 @@ namespace EasyFramework
         }
 
         // 统一告警入口，附带 owner 名称
+        // Unified warning entry that includes the owner name
         private void Warn(string message)
         {
             D.Warning($"{LogPrefix} [{_ownerName}] {message}");
         }
 
         // 回调异常只记录，不中断状态转移
+        // Callback exceptions are logged only, never interrupting state transitions
         private void InvokeCallback(Action callback, string phase, int state)
         {
             if (callback == null)

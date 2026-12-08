@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-01 20:59:20
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-18 15:32:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.5
  * ===============================================
  */
@@ -29,12 +29,15 @@ namespace EasyFramework.Managers.Assets
         #region 常量 Constants
 
         // 调试日志默认开关
+        // Default switch for debug logging
         private const bool DefaultOpenDebug = false;
 
         // 日志前缀
+        // Log prefix
         private const string LogTag = "[ AssetsManager ] ";
 
         // 默认包的键名（用于复合键）
+        // Key name of the default package (used in composite keys)
         private const string DefaultPackageKey = "DefaultPackage";
 
         #endregion
@@ -58,28 +61,36 @@ namespace EasyFramework.Managers.Assets
         #region 字段 Fields
 
         // 切换实现的信号量，串行化并发切换
+        // Semaphore for implementation switches, serializing concurrent switches
         private readonly SemaphoreSlim _switchLock = new SemaphoreSlim(1, 1);
 
         // 引用计数锁，保护 _refCounts 的读写
+        // Ref-count lock guarding reads/writes of _refCounts
         private readonly object _refGate = new object();
 
         // 是否已成功初始化过某个实现
+        // Whether an implementation has been successfully initialized
         private bool _isInitialized;
 
         // 正在退出标记：置位后异步切换流程会放弃提交结果，避免 Quit 后新实现又被装载
+        // Quitting flag: once set, in-flight switches abandon their result so no implementation is loaded after Quit
         private volatile bool _quitting;
 
         // 当前生效的资源管理器实现
+        // Currently active asset system implementation
         private IAssetsSystem _assetsManager;
 
         // 引用计数：复合键(包名+路径) → 引用次数
+        // Reference counts: composite key (package + path) to count
         private Dictionary<AssetKey, int> _refCounts;
 
         // 资源代际：每次 ReleaseAll 递增。句柄记录创建时代际，Dispose 时若已落后则跳过计数扣减，
         // 避免旧句柄误释放 ReleaseAll 期间新加载的同 key 资源（代际隔离解决同 key 竞态）。
+        // Prevents stale handles from mistakenly releasing same-key assets loaded during ReleaseAll (generation isolation resolves the same-key race)
         private int _generation;
 
         // 静态工厂注册表 —— 各包在启动时通过 Register<T>() 注册自己的 IAssetsSystem 工厂
+        // Static factory registry: each package registers its IAssetsSystem factory via Register<T>() at startup
         private static readonly Dictionary<AssetsSystemType, Func<IAssetsSystem>> Factories = new()
         {
             [AssetsSystemType.Default] = () => new DefaultAssetsSystem()
@@ -90,10 +101,14 @@ namespace EasyFramework.Managers.Assets
         #region 嵌套类型 Nested Types
 
         // 引用计数复合键：区分不同资源包、不同资源类型的同名路径
+        // Ref-count composite key: distinguishes same-name paths across packages and asset types
         private readonly struct AssetKey : IEquatable<AssetKey>
         {
+            // 资源包名 / Asset package name
             private readonly string _package;
+            // 资源路径 / Asset path
             private readonly string _path;
+            // 资源类型 / Asset type
             private readonly Type _type;
 
             public AssetKey(string package, string path, Type type)
@@ -163,6 +178,7 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 异步销毁当前实现：等待在途切换结束后再销毁，全程不阻塞主线程
+        // Asynchronously destroys the current implementation: waits for in-flight switches, never blocks the main thread
         private async UniTask DestroyCurrentAsync()
         {
             try
@@ -419,6 +435,7 @@ namespace EasyFramework.Managers.Assets
         //   - 底层按 (规范包名, path, 类型) 缓存（Default 归一为空串；YooAsset 归一为实际包名）
         //   - 门面用同一个规范化结果计数，保证 Load(path) 与 LoadFromPackage(默认包名, path)
         //     归一到同一键（修复 Y3 双句柄），同时不同包、不同类型的同名 path 仍是不同键。
+        //      normalized to the same key (fixes the Y3 double-handle issue), while same paths in different packages or types stay distinct
         private AssetKey MakeKey(string packageName, string path, Type type)
         {
             var normalized = _assetsManager != null
@@ -428,6 +445,7 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 包装加载结果为句柄，成功时登记引用计数
+        // Wraps a load result into a handle, registering the ref-count on success
         private AssetHandle<T> WrapHandle<T>(T obj, string packageName, string path) where T : Object
         {
             if (null == obj)
@@ -454,6 +472,7 @@ namespace EasyFramework.Managers.Assets
 
         // 供句柄 Dispose 调用：引用计数减一，归零时释放底层资源
         // generation 为句柄创建时的代际；落后于当前代际说明其资源已被 ReleaseAll 统一释放，跳过。
+        // generation is the handle creation generation; a lagging value means its asset was already released by ReleaseAll, so skip
         internal void ReleaseInternal(string packageName, string path, Type assetType, int generation)
         {
             // 退出流程可能已把实现与引用计数表摘走：句柄在此时 Dispose 属于正常竞态，静默忽略即可
@@ -486,6 +505,7 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 真正释放底层资源，隔离异常避免句柄 Dispose 抛出
+        // Actually releases the underlying asset, isolating exceptions so handle Dispose never throws
         private async UniTaskVoid ReleaseUnderlyingAsync(IAssetsSystem manager, string packageName, string path, Type assetType)
         {
             try
@@ -500,6 +520,7 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 检查是否已通过 ConfirmAssetsManagerType 完成初始化
+        // Checks whether initialization via ConfirmAssetsManagerType has completed
         private bool CheckInitialization()
         {
             if (_isInitialized && _assetsManager != null)
@@ -509,16 +530,19 @@ namespace EasyFramework.Managers.Assets
             return false;
         }
 
+        // 内部日志（受 OpenDebug 控制） / Internal logging (gated by OpenDebug)
         private void Log(string msg)
         {
             if (OpenDebug) D.Log(LogTag + msg);
         }
 
+        // 内部警告日志（受 OpenDebug 控制） / Internal warning log (gated by OpenDebug)
         private void Warning(string msg)
         {
             if (OpenDebug) D.Warning(LogTag + msg);
         }
 
+        // 内部错误日志 / Internal error log
         private static void Error(string msg) => D.Error(LogTag + msg);
 
         #endregion

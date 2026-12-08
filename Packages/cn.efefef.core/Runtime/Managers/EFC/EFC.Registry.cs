@@ -4,8 +4,8 @@
  *                主机与生命周期见 EFC.cs，状态容器见 EFC.State.cs。
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-06-17 16:31:29
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-24
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * Version:       2.0
  * ===============================================
  */
@@ -19,9 +19,11 @@ using UnityEngine;
 public sealed partial class EFC
 {
     // 单例注册中心：所有写操作在主线程、锁内完成；用户回调在锁外执行
+    // Singleton registry: all writes happen on the main thread under lock; user callbacks run outside the lock
     private static class Registry
     {
         // 判重并写入注册表，随后的 Init 由调用方在锁外执行
+        // Deduplicates and writes the registry; the caller then runs Init outside the lock
         internal static bool Prepare(ISingleton item, out bool registered)
         {
             registered = false;
@@ -102,6 +104,7 @@ public sealed partial class EFC
         }
 
         // Prepare 成功后的锁外步骤：SetParent + Init；失败时完整回滚
+        // Post-Prepare steps outside the lock: SetParent + Init; full rollback on failure
         internal static void Finish(ISingleton item, bool registered, bool isManager)
         {
             if (!registered) return;
@@ -131,6 +134,7 @@ public sealed partial class EFC
         }
 
         // Init 失败的回滚路径：Quit 可能被二次抛出，必须逐项隔离
+        // Rollback path for failed Init: Quit may throw again, so each step is isolated
         private static void Rollback(ISingleton item, Type type, bool isManager)
         {
             lock (LockObj)
@@ -157,6 +161,7 @@ public sealed partial class EFC
         }
 
         // 注销：先从注册表移除以保证幂等，再在锁外调用 Quit 与 Destroy
+        // Unregister: removes from the registry first for idempotency, then calls Quit and Destroy outside the lock
         internal static bool Unregister(ISingleton item, bool destroyGameObject)
         {
             if (item == null)
@@ -254,6 +259,7 @@ public sealed partial class EFC
             }
         }
 
+        // 判断实例是否为已销毁的 Unity 对象 / Checks whether an instance is a destroyed Unity object
         private static bool IsDestroyed(object instance) => instance is UnityEngine.Object unityObject && unityObject == null;
 
         internal static bool TryBeginCreation(Type type)
@@ -273,6 +279,7 @@ public sealed partial class EFC
         }
 
         // 依赖解析失败必须向上传播，阻止残缺实例进入注册表
+        // Dependency resolution failures must propagate, preventing incomplete instances from entering the registry
         private static bool EnsureDependencies(Type managerType)
         {
             lock (LockObj)
@@ -321,6 +328,7 @@ public sealed partial class EFC
             }
         }
 
+        // 按类型创建依赖单例 / Creates a dependency singleton by type
         private static bool CreateByType(Type type)
         {
             if (type.IsValueType || !typeof(ISingleton).IsAssignableFrom(type))
@@ -360,6 +368,7 @@ public sealed partial class EFC
         }
 
         // 普通 C# 单例的依赖创建路径：复用公开的注册流程
+        // Dependency creation path for plain C# singletons: reuses the public registration flow
         private static bool RegisterPlain(ISingleton instance)
         {
             if (!Prepare(instance, out var registered)) return false;
@@ -427,6 +436,7 @@ public sealed partial class EFC
         }
 
         // 依赖创建的成功判据必须是"已进入注册表"，而不是 getter 返回了非 null 对象
+        // Dependency creation counts as success only when "entered the registry", not when a getter returned a non-null object
         private static bool GetOrCreateMonoSingleton(Type type)
         {
             if (GetMonoSingletonInstance(type) == null) return false;

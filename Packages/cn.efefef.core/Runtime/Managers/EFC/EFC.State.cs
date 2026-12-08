@@ -4,8 +4,8 @@
  *                注册中心见 EFC.Registry.cs，主机见 EFC.cs。
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-06-17 16:31:29
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-24
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * Version:       2.0
  * ===============================================
  */
@@ -18,6 +18,7 @@ using System.Threading;
 public sealed partial class EFC
 {
     // 所有静态状态集中于此，QuitGames 与域重载重建可以一次性清理
+    // All static state lives here so QuitGames and domain-reload rebuilds can clear it at once
     private static class EfcState
     {
         /// <summary>核心管理器列表。<para>Core managers.</para></summary>
@@ -106,11 +107,15 @@ public sealed partial class EFC
     }
 
     // 每类型独立、延迟创建的实例缓存；仅为 IgnoreAutoRegister 的普通类服务
+    // Per-type lazily created instance cache; serves only IgnoreAutoRegister plain classes
     private static class IgnoredCache<T> where T : class, ISingleton, new()
     {
+        // 缓存对应的会话代数 / Session generation the cache corresponds to
         private static int _generation = -1;
+        // 延迟实例 / Lazy instance
         private static Lazy<T> _lazy;
         // 保护代数检查与 Lazy 重建的原子性：Lazy<T> 只保证单个实例内部线程安全
+        // Guards the atomicity of generation checks and Lazy rebuild; Lazy<T> only guarantees per-instance thread safety
         private static readonly object Gate = new object();
 
         /// <summary>
@@ -136,21 +141,27 @@ public sealed partial class EFC
     }
 
     // List 未变时复用数组消除每帧 GC；Invalidate 与 List 改动同在 LockObj 内调用
+    // Reuses the array when the list is unchanged to eliminate per-frame GC; Invalidate and list edits are called under the same LockObj
     private sealed class SnapshotCache<T>
     {
         // 被缓存的源列表
+        // Source list being cached
         private readonly List<T> _list;
 
         // 与写方共享的锁
+        // Lock shared with writers
         private readonly object _gate;
 
         // 最近一次快照数组
+        // Most recent snapshot array
         private T[] _cache = Array.Empty<T>();
 
         // 当前数据版本
+        // Current data version
         private int _version;
 
         // 缓存对应的数据版本
+        // Data version the cache corresponds to
         private int _cacheVersion = -1;
 
         /// <summary>

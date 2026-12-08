@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-04-26 00:11:48
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-19 11:33:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -57,12 +57,21 @@ namespace EasyFramework
     [AttributeUsage(AttributeTargets.Field, Inherited = true, AllowMultiple = true)]
     public class HeaderProAttribute : PropertyAttribute
     {
+        /// <summary>中文标题<para>Chinese label</para></summary>
         public readonly string Chinese;
+        /// <summary>英文标题<para>English label</para></summary>
         public readonly string English;
 
         /// <summary>显示类型（默认普通文本 Note，兼容旧的两参写法）<para>Display type (defaults to Note, keeps old two-arg calls working)</para></summary>
         public readonly HeaderProType Type;
 
+        /// <summary>
+        /// 构造 Inspector 标题特性
+        /// <para>Creates an Inspector header attribute</para>
+        /// </summary>
+        /// <param name="chinese">中文标题<para>Chinese label</para></param>
+        /// <param name="english">英文标题<para>English label</para></param>
+        /// <param name="type">显示类型<para>Display type</para></param>
         public HeaderProAttribute(string chinese, string english, HeaderProType type = HeaderProType.Note)
         {
             Chinese = chinese;

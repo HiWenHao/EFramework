@@ -5,8 +5,8 @@
  *                公开 API 见 EFC.Public.cs。
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-06-17 16:31:29
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-24
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * Version:       2.0
  * ===============================================
  */
@@ -24,16 +24,21 @@ public sealed partial class EFC : MonoBehaviour
     #region Constants
 
     // 统一日志前缀：避免三套标签导致日志检索失效
+    // Unified log prefix: avoids three competing tags breaking log search
     internal const string LogTag = "[ EFC ] ";
 
     // MonoSingleton 静态实例属性名（反射约定）
+    // Static Instance property name of MonoSingleton (reflection convention)
     private const string InstancePropertyName = "Instance";
 
     // 项目配置的 Resources 路径
+    // Resources path of the project config
     private const string ProjectConfigResourcePath = "Configs/ProjectConfig";
 
     // 框架宿主节点名
+    // Framework host node names
     private const string ManagersRootName = "GM.Managers";
+    // 普通单例根节点名 / Ordinary singleton root node name
     private const string SingletonRootName = "GM.Singleton";
 
     #endregion
@@ -41,34 +46,44 @@ public sealed partial class EFC : MonoBehaviour
     #region Fields
 
     // 注册、状态切换与轮询共用的锁对象
+    // Shared lock for registration, state transitions and polling
     private static readonly object LockObj = new object();
 
     // 框架运行标记，防止退出后仍轮询
+    // Framework running flag; prevents polling after teardown
     private static volatile bool _inRunning;
 
     // 正在退出：退出期间的 Register 不得恢复驱动
+    // Mid-teardown flag: Register must not resume the driver during teardown
     private static volatile bool _quitting;
 
     // 框架生命周期令牌源：Initialize 重建、QuitGames 取消，用于取消在途的异步任务
+    // Framework lifetime token source: rebuilt on Initialize, cancelled on QuitGames to abort in-flight tasks
     private static volatile CancellationTokenSource _lifetimeCts;
 
     // 框架宿主实例；使用 Unity 重载 == 判定 fake-null
+    // Framework host instance; uses Unity overloaded == for fake-null detection
     private static EFC _monoEfc;
 
     // 初始化标志：关闭 Domain Reload 时用于幂等重建
+    // Init flag for idempotent rebuild when Domain Reload is disabled
     private static bool _stateInitialized;
 
     // lowMemory 静态桥接是否已订阅，防止重复订阅
+    // Whether the low-memory static bridge is subscribed, preventing duplicate subscriptions
     private static bool _lowMemorySubscribed;
 
     // 主线程标识：所有 Unity 对象操作都必须在主线程
+    // Main thread id: all Unity object operations must run on the main thread
     private static int _mainThreadId;
 
     // 会话代数：关闭 Domain Reload 时用于让每类型泛型静态缓存失效
+    // Session generation: invalidates per-type generic static caches when Domain Reload is off
     internal static int Generation;
 
     // 只有当前宿主才驱动框架：同帧 QuitGames + Initialize 时旧宿主尚未销毁，
     // 若不校验身份会对新框架的表重复派发 Update/FixedUpdate/LateUpdate
+    // Without the identity check, the new framework tables would receive duplicate Update/FixedUpdate/LateUpdate dispatches
     private bool IsCurrentHost => ReferenceEquals(this, _monoEfc);
 
     #endregion
@@ -76,6 +91,7 @@ public sealed partial class EFC : MonoBehaviour
     #region Unity Lifecycle
 
     // 防止外部实例化
+    // Prevents external instantiation
     private EFC()
     {
     }
@@ -197,6 +213,7 @@ public sealed partial class EFC : MonoBehaviour
 
     // Destroy 延迟到帧末：若同帧已经 Initialize 出新宿主，旧宿主的 OnDestroy 不能再退出新框架。
     // QuitGames 会先把 _monoEfc 置空，因此只有"当前宿主"才有资格触发退出。
+    // QuitGames nulls _monoEfc first, so only the current host may trigger teardown
     private void OnDestroy()
     {
         if (IsCurrentHost)
@@ -224,8 +241,10 @@ public sealed partial class EFC : MonoBehaviour
     #region Low Memory Bridge
 
     // 静态桥接：不捕获宿主实例，避免退出后静态事件持有 fake-null 宿主
+    // Static bridge: does not capture the host, avoiding a static event retaining a fake-null host after teardown
     private static void OnLowMemoryStatic() => DispatchLowMemory();
 
+    // 订阅低内存通知（幂等） / Subscribes to low-memory notifications (idempotent)
     private static void SubscribeLowMemory()
     {
         if (_lowMemorySubscribed) return;
@@ -233,6 +252,7 @@ public sealed partial class EFC : MonoBehaviour
         _lowMemorySubscribed = true;
     }
 
+    // 退订低内存通知（幂等） / Unsubscribes from low-memory notifications (idempotent)
     private static void UnsubscribeLowMemory()
     {
         if (!_lowMemorySubscribed) return;
@@ -245,6 +265,7 @@ public sealed partial class EFC : MonoBehaviour
     #region Dispatch
 
     // 锁内取快照、锁外派发：回调内重入不会让本次遍历错位；逐项隔离异常
+    // Snapshot under lock, dispatch outside: re-entrant callbacks cannot corrupt iteration; exceptions isolated per item
     private static void DispatchPause(bool paused)
     {
         if (!_inRunning) return;
@@ -267,6 +288,7 @@ public sealed partial class EFC : MonoBehaviour
         }
     }
 
+    // 派发应用焦点变化通知 / Dispatches application focus-change notifications
     private static void DispatchFocus(bool focused)
     {
         if (!_inRunning) return;
@@ -289,6 +311,7 @@ public sealed partial class EFC : MonoBehaviour
         }
     }
 
+    // 派发低内存告警通知 / Dispatches low-memory warnings
     private static void DispatchLowMemory()
     {
         if (!_inRunning) return;
@@ -316,6 +339,7 @@ public sealed partial class EFC : MonoBehaviour
     #region Host & State
 
     // 确保宿主存活：OnDestroy 之后再次 Register 时用于恢复真实帧泵
+    // Ensures the host is alive; restores the real frame pump when Register runs after OnDestroy
     private static void CreateHost()
     {
         if (_monoEfc) return;
@@ -338,6 +362,7 @@ public sealed partial class EFC : MonoBehaviour
     }
 
     // 只清状态、不调用用户回调：用于域重载关闭时的幂等重建
+    // Clears state only without user callbacks; for idempotent rebuild with Domain Reload off
     private static void ResetState()
     {
         EfcState.Reset();
@@ -349,6 +374,7 @@ public sealed partial class EFC : MonoBehaviour
     }
 
     // 重建生命周期令牌源：新会话开始，旧的已取消实例可以释放
+    // Rebuilds the lifetime token source; the cancelled old instance can then be released
     private static void RebuildLifetime()
     {
         var old = _lifetimeCts;
@@ -359,6 +385,7 @@ public sealed partial class EFC : MonoBehaviour
     }
 
     // 取消生命周期：框架退出时让所有绑定 LifetimeToken 的异步任务立刻终止
+    // Cancels the lifetime so all tasks bound to LifetimeToken abort immediately on teardown
     private static void CancelLifetime()
     {
         var cts = _lifetimeCts;
@@ -368,6 +395,7 @@ public sealed partial class EFC : MonoBehaviour
     }
 
     // 恢复驱动：先确保宿主真实存在，再置运行标志，避免"标志为真但帧泵不存在"
+    // Resumes the driver: ensures the host truly exists before setting the running flag, avoiding "running flag set but no frame pump"
     private static void ResumeDriver()
     {
         // CreateHost 内部访问 UnityEngine 对象，调用方已通过主线程校验
@@ -383,9 +411,11 @@ public sealed partial class EFC : MonoBehaviour
         SubscribeLowMemory();
     }
 
+    // 是否运行在主线程 / Whether running on the main thread
     private static bool IsMainThread() => _mainThreadId == Environment.CurrentManagedThreadId;
 
     // D.Exception 可被配置为抛异常；此处兜底，确保异常隔离不会反过来打断 teardown
+    // D.Exception may be configured to throw; this guard keeps exception isolation from breaking teardown
     private static void LogException(Exception exception)
     {
         try
@@ -403,6 +433,7 @@ public sealed partial class EFC : MonoBehaviour
     #region Internal Helpers
 
     // GetOrder 在单次锁内完成查找、反射与写回
+    // GetOrder performs lookup, reflection and write-back within a single lock
     private static int GetOrder(Type type)
     {
         lock (LockObj)
@@ -416,6 +447,7 @@ public sealed partial class EFC : MonoBehaviour
 
     // 按 order 降序插入（大的在前）；调用方必须持有 LockObj
     // IUpdate 等阶段接口并不继承 ISingleton，实际对象由注册流程保证实现了 ISingleton
+    // Phase interfaces such as IUpdate do not inherit ISingleton; the registration flow guarantees the concrete object implements it
     private static void InsertByOrder<T>(List<T> list, T item, int order)
     {
         int index = 0;
@@ -427,6 +459,7 @@ public sealed partial class EFC : MonoBehaviour
         list.Insert(index, item);
     }
 
+    // 按优先级把单例加入各更新阶段 / Adds a singleton to update phases by priority
     private static void AddToPhases(ISingleton item, int order)
     {
         if (item is IUpdate update)
@@ -454,6 +487,7 @@ public sealed partial class EFC : MonoBehaviour
             InsertByOrder(EfcState.LowMemoryListeners, lowMemoryListener, order);
     }
 
+    // 从各更新阶段移除单例 / Removes a singleton from all update phases
     private static void RemoveFromPhases(ISingleton item)
     {
         if (item is IUpdate update)

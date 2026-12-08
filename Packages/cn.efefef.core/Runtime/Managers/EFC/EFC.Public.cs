@@ -4,8 +4,8 @@
  *                  主机见 EFC.cs，注册中心见 EFC.Registry.cs，状态容器见 EFC.State.cs。
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2022-06-17 16:31:29
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-24
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * Version:         2.0
  * ===============================================
  */
@@ -282,6 +282,7 @@ public sealed partial class EFC
     // 构建退出顺序：依赖方先于被依赖方销毁，同层按 Order 升序；用序号做末位比较以消除 List.Sort 的不稳定性。
     // 依赖来自 [Dependency]：A 依赖 B 时 A 的 Quit 可能访问 B，故 A 必须先退。环由注册阶段的 ResolvingSet 拦截，
     // 此处兜底：无法拓扑的残余节点按 Order/序号补入，保证不丢失任何单例。
+    // Fallback: untopologizable residual nodes are appended by Order/index so no singleton is lost
     private static List<ISingleton> BuildQuitOrder(List<ISingleton> all)
     {
         int count = all.Count;
@@ -370,6 +371,7 @@ public sealed partial class EFC
     }
 
     // 由 EFC.cs 的 Update 在帧首调用；逐项隔离异常，避免一个任务饿死队列
+    // Called at frame start by EFC.cs Update; isolates exceptions per job so one task cannot starve the queue
     private static void DrainMainThreadJobs()
     {
         while (true)

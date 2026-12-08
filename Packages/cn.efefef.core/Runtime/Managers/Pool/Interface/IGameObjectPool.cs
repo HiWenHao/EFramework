@@ -3,8 +3,8 @@
  * Describe:		GameObject 对象池接口，扩展自 IPool
  * Author:			Alvin8412
  * CreationTime:	2026-05-10 19:09:43
- * ModifyAuthor:	Alvin8412
- * ModifyTime:		2026-05-10 19:09:43
+ * ModifyAuthor:	Alvin5100
+ * ModifyTime:		2026-12-08 14:48:21
  * ScriptVersion:	0.1
  * ===============================================
  */
@@ -47,17 +47,20 @@ namespace EasyFramework.Pool
         /// 预先创建指定数量的对象放入池中。
         /// <para>Pre-create a specified number of objects and place them in the pool.</para>
         /// </summary>
-        /// <param name="count">预创建数量</param>
+        /// <param name="count">预创建数量<para>Number of objects to pre-create</para></param>
         void Prewarm(int count);
 
         /// <summary>
         /// 输出所有泄漏的活动对象（仅当 OpenDebug = true 且定义了 POOL_DEBUG）。
+        /// <para>Dumps all leaked active objects (only when OpenDebug = true and POOL_DEBUG is defined)</para>
         /// </summary>
         void DumpLeaks();
 
         /// <summary>
         /// 回收对象（无 GC 版本，参数为 PooledObject 组件）
+        /// <para>Recycles an object (GC-free overload taking a PooledObject component)</para>
         /// </summary>
+        /// <param name="pooledObject">要回收的池化对象组件<para>Pooled object component to recycle</para></param>
         void Recycle(PooledObject pooledObject);
     }
 }

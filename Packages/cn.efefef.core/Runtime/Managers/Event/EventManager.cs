@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-07 15:49:19
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-18 14:02:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.3
  * ===============================================
  */
@@ -30,20 +30,28 @@ namespace EasyFramework
         #region 常量 Constants
 
         // UniTask 列表池 idle 上限
+        // Idle cap of the UniTask list pool
         private const int TaskListPoolMax = 32;
         // 延迟事件列表池 idle 上限
+        // Idle cap of the delayed-event list pool
         private const int ObjectListPoolMax = 32;
         // 类型列表池 idle 上限
+        // Idle cap of the type list pool
         private const int TypeListPoolMax = 8;
         // 快照静态池 idle 上限（按事件类型各自一份）
+        // Idle cap of the snapshot static pool (one per event type)
         private const int SnapshotPoolMax = 32;
         // 错误日志默认开关
+        // Default switch for error logging
         private const bool DefaultOpenDebug = true;
         // 日志前缀
+        // Log prefix
         private const string LogPrefix = "[ EventSystem ]";
         // 同步处理器异常标签
+        // Error tag for synchronous handlers
         private const string SyncHandlerErrorTag = LogPrefix + " Error in sync handler: ";
         // 异步处理器异常标签
+        // Error tag for asynchronous handlers
         private const string AsyncHandlerErrorTag = LogPrefix + " Error in async handler: ";
 
         #endregion
@@ -61,14 +69,19 @@ namespace EasyFramework
         #region 字段 Fields
 
         // 统一锁：保护 _subscriptions 与 _delayedEvents 的所有读写
+        // Unified lock guarding all reads/writes of _subscriptions and _delayedEvents
         private readonly object _gate = new object();
         // 每种事件类型的订阅容器（类型擦除为接口，取出时强转回 EventSubscriptions<T>）
+        // Subscription container per event type (type-erased to interface, cast back to EventSubscriptions<T> on retrieval)
         private Dictionary<Type, IEventSubscriptions> _subscriptions;
         // 延迟事件队列（受 _gate 保护）
+        // Delayed event queue (guarded by _gate)
         private Queue<object> _delayedEvents;
         // 延迟事件的分发器缓存：object → 强类型 Publish<T>，避免 Flush 时反射
+        // Dispatcher cache for delayed events: object to strongly typed Publish<T>, avoiding reflection during Flush
         private ConcurrentDictionary<Type, Action<object>> _dispatchers;
         // 依赖的对象池系统引用
+        // Reference to the dependent object-pool system
         private PoolManager _pools;
 
         #endregion
@@ -76,6 +89,7 @@ namespace EasyFramework
         #region 嵌套类型 Nested Types
 
         // 泛型快照静态池：快照是泛型类型，无法用非泛型 ObjectPool 统一注册，故每种 T 自带一份无锁栈
+        // Generic snapshot static pool: snapshots are generic and cannot register in the non-generic ObjectPool, so each T holds its own lock-free stack
         private static class SnapshotPool<T> where T : struct
         {
             private static readonly ConcurrentStack<EventHandlersSnapshot<T>> Stack = new();
@@ -136,6 +150,7 @@ namespace EasyFramework
         }
 
         // 注册事件系统使用的专用对象池
+        // Registers the dedicated object pools used by the event system
         private void CreatePools()
         {
             _pools.CreateObjectPool<UniTaskList>(TaskListPoolMax,
@@ -147,6 +162,7 @@ namespace EasyFramework
         }
 
         // 销毁事件系统注册的对象池
+        // Destroys the object pools registered by the event system
         private void DestroyPools()
         {
             _pools.DestroyObjectPool<UniTaskList>();
@@ -159,6 +175,7 @@ namespace EasyFramework
         #region 内部方法 Internal Methods
 
         // 获取或创建事件类型对应的泛型订阅容器（调用方需持有 _gate）
+        // Gets or creates the generic subscription container for an event type (caller must hold _gate)
         private EventSubscriptions<T> GetOrCreateSubscriptions<T>(Type eventType) where T : struct
         {
             // Quit 后 _subscriptions 为 null：Subscribe 必须拒绝而非 NRE（调用方常不检查返回值）
@@ -173,6 +190,7 @@ namespace EasyFramework
         }
 
         // 获取事件类型对应的泛型订阅容器快照容器（调用方需持有 _gate），无订阅返回 null
+        // Gets the snapshot container of an event type (caller must hold _gate); returns null when no subscriptions
         private EventSubscriptions<T> GetSubscriptions<T>(Type eventType) where T : struct
         {
             if (_subscriptions == null || !_subscriptions.TryGetValue(eventType, out var boxed))
@@ -181,6 +199,7 @@ namespace EasyFramework
         }
 
         // 从泛型容器借出并填充快照（调用方需持有 _gate）
+        // Rents and fills a snapshot from the generic container (caller must hold _gate)
         private EventHandlersSnapshot<T> RentSnapshot<T>(EventSubscriptions<T> subs) where T : struct
         {
             var snapshot = SnapshotPool<T>.Rent();
@@ -189,6 +208,7 @@ namespace EasyFramework
         }
 
         // 安全执行所有同步处理器（传入泛型快照，锁外执行，零装箱）
+        // Safely executes all synchronous handlers (generic snapshot, executed outside the lock, zero boxing)
         private void ExecuteSyncHandlers<T>(EventHandlersSnapshot<T> snapshot, T eventData) where T : struct
         {
             var handlers = snapshot.Sync;
@@ -211,6 +231,7 @@ namespace EasyFramework
         }
 
         // 异步处理器：Fire-and-Forget，内部捕捉异常（零装箱）
+        // Asynchronous handlers: fire-and-forget, exceptions caught internally (zero boxing)
         private async UniTaskVoid FireAsync<T>(Func<T, UniTask> func, T eventData) where T : struct
         {
             try
@@ -224,6 +245,7 @@ namespace EasyFramework
         }
 
         // 带 CancellationToken 的异步处理器：取消静默完成不外抛（零装箱）
+        // Async handler with CancellationToken: cancellation completes silently without throwing (zero boxing)
         private async UniTask HandleAsync<T>(Func<T, UniTask> func, T eventData, CancellationToken token)
             where T : struct
         {
@@ -245,12 +267,14 @@ namespace EasyFramework
         }
 
         // 获取/注册延迟事件的强类型分发器：把 object 拆箱回 T 后调用泛型 Publish<T>
+        // Gets/registers the strongly typed dispatcher for delayed events: unboxes object back to T then calls generic Publish<T>
         private Action<object> GetOrCreateDispatcher<T>() where T : struct
         {
             return _dispatchers.GetOrAdd(typeof(T), key => obj => Publish((T)obj));
         }
 
         // 移除同步处理器（供令牌从外部调用，内部自行加锁）
+        // Removes a synchronous handler (called externally by tokens, locks internally)
         internal void RemoveHandler<T>(Type eventType, EfEventHandler<T> handler) where T : struct
         {
             lock (_gate)
@@ -265,6 +289,7 @@ namespace EasyFramework
         }
 
         // 移除异步处理器（供令牌从外部调用，内部自行加锁）
+        // Removes an asynchronous handler (called externally by tokens, locks internally)
         internal void RemoveAsyncHandler<T>(Type eventType, EfEventAsyncHandler<T> asyncHandler) where T : struct
         {
             lock (_gate)
@@ -279,6 +304,7 @@ namespace EasyFramework
         }
 
         // 内部日志
+        // Internal logging
         private void Error(string msg)
         {
             if (!OpenDebug)
@@ -288,6 +314,7 @@ namespace EasyFramework
 
         // 处理器异常必须带堆栈输出：原先 OpenDebug=false 时异常被完全吞掉，线上无法定位。
         // D.Exception 可被配置为抛异常，必须兜底，否则一个处理器的异常会中断后续处理器派发。
+        // D.Exception may be configured to throw and must be guarded, otherwise one handler exception interrupts dispatching to the rest
         private void HandlerError(string tag, Exception e)
         {
             try

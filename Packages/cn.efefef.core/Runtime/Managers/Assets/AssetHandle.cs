@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-11-18 15:32:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-18 15:32:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -26,22 +26,28 @@ namespace EasyFramework.Managers.Assets
     public sealed class AssetHandle<T> : IDisposable where T : UnityEngine.Object
     {
         // 所属门面，Dispose 时回查释放
+        // Owning facade; Dispose calls back into it for release
         private readonly AssetsManager _owner;
 
         // 资源包名（默认包为 null）
+        // Asset package name (null for the default package)
         private readonly string _packageName;
 
         // 资源路径
+        // Asset path
         private readonly string _path;
 
         // 持有的资源，Dispose 后置 null
+        // Held asset; set to null on Dispose
         private T _asset;
 
         // 是否已释放：0=有效，1=已释放
+        // Disposal flag: 0 = valid, 1 = disposed
         private int _disposed;
 
         // 创建时的资源代际：ReleaseAll 会递增门面代际，旧句柄 Dispose 时据此跳过计数扣减，
         // 避免误释放 ReleaseAll 期间新加载的同 key 资源。
+        // Avoids mistakenly releasing same-key assets loaded during ReleaseAll
         private readonly int _generation;
 
         internal AssetHandle(AssetsManager owner, string packageName, string path, T asset, int generation)

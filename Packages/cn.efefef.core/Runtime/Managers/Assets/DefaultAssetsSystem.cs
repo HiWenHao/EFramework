@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-01 21:26:21
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-18 15:32:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.4
  * ===============================================
  */
@@ -29,12 +29,16 @@ namespace EasyFramework.Managers.Assets
 
         // 本实现基于 Resources，LoadFromPackage 忽略包名直接转发到 Load(path)，缓存按 (path, 类型)。
         // 故所有包名都归一为空串，与门面引用计数键保持一致。
+        // So all package names normalize to an empty string, matching the facade ref-count key
         public string NormalizePackageName(string packageName) => string.Empty;
 
         // 缓存键：同一路径的 Texture2D 与 Sprite 是不同对象，必须分类型缓存
+        // Cache key: a Texture2D and a Sprite at the same path are different objects and must be cached separately by type
         private readonly struct CacheKey : IEquatable<CacheKey>
         {
+            // 资源路径 / Asset path
             private readonly string _path;
+            // 资源类型 / Asset type
             private readonly Type _type;
 
             public CacheKey(string path, Type type)
@@ -168,6 +172,7 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 释放助手：跳过 GameObject 和 Component（避免销毁场景中的实例），其余调用 Resources.UnloadAsset
+        // Release helper: skips GameObject and Component (to avoid destroying scene instances), calling Resources.UnloadAsset for the rest
         private void ReleaseHelper(CacheKey key)
         {
             if (!_assetsDictionary.TryGetValue(key, out var assetsObject))
@@ -175,6 +180,7 @@ namespace EasyFramework.Managers.Assets
             ReleaseObject(assetsObject);
         }
 
+        // 释放单个资源对象（跳过 GameObject/Component） / Releases one asset object (skips GameObject/Component)
         private void ReleaseObject(Object assetsObject)
         {
             // GameObject / Component 实例可能仍在场景中引用，跳过 UnloadAsset
@@ -183,11 +189,13 @@ namespace EasyFramework.Managers.Assets
             Resources.UnloadAsset(assetsObject);
         }
 
+        // 内部日志（受 OpenDebug 控制） / Internal logging (gated by OpenDebug)
         private void Log(string msg)
         {
             if (OpenDebug) D.Log($"[ DefaultAssetsSystem ] {msg}");
         }
 
+        // 内部错误日志 / Internal error log
         private void Error(string msg) => D.Error($"[ DefaultAssetsSystem ] {msg}");
     }
 }

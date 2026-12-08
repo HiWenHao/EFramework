@@ -5,7 +5,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-12-02 10:42:28
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-02 10:42:28
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -18,6 +18,7 @@ namespace EasyFramework
 {
     /// <summary>
     /// 文件工具箱
+    /// <para>File toolkit</para>
     /// </summary>
     public static class FileToolkit
     {
@@ -124,10 +125,12 @@ namespace EasyFramework
             path + "." + Guid.NewGuid().ToString("N") + ".tmp";
 
         // 唯一临时名：GUID 后缀避免并发写同一目标时争用固定 .tmp 名
+        // Unique temp name: a GUID suffix avoids contention on a fixed .tmp name when writing the same target concurrently
         private static string BuildTempPath(string path) => CreateTempPath(path);
 
         // 用 WriteThrough + Flush(true) 落盘：绕过系统缓存，确保断电/强退时数据已写入物理介质。
         // write 委托在 stream 仍打开时执行，写完立即 Flush(true) 强制刷到磁盘。
+        // The write delegate runs while the stream is still open, followed by Flush(true) to force data to disk
         private static void WriteTempFile(string tempPath, Action<FileStream> write)
         {
             using var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
@@ -137,6 +140,7 @@ namespace EasyFramework
         }
 
         // 失败清理：编辑器场景删除临时文件避免污染目录；存档场景保留供人工恢复
+        // Failure cleanup: editor scenarios delete the temp file to avoid clutter; save scenarios keep it for manual recovery
         private static void CleanupTemp(string tempPath, bool keepTempOnFailure)
         {
             if (keepTempOnFailure) return;

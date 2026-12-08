@@ -3,8 +3,8 @@
  * Describe:        The class is monobehavior singleton base.
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2022-05-14:33:01
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-23
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   1.1
  * ===============================================
  */
@@ -79,16 +79,21 @@ namespace EasyFramework
         }
 
         // 每类型独立；仅作同线程重入兜底（Unity 对象创建限主线程，跨线程靠注册表判重）
+        // Per-type guard for same-thread re-entrancy only (Unity object creation is main-thread only; cross-thread dedup relies on the registry)
         private static class CreationGuard
         {
             [ThreadStatic] internal static bool Creating;
         }
 
         // IgnoreAutoRegister 的本地单实例缓存（不进 EFC 注册表）
+        // Local single-instance cache for IgnoreAutoRegister types (not in the EFC registry)
         private static class IgnoredCache
         {
+            // 保护缓存读写的锁 / Lock guarding cache access
             private static readonly object Lock = new object();
+            // 缓存对应的会话代数 / Session generation the cache corresponds to
             private static int _generation = -1;
+            // 缓存的单例实例 / Cached singleton instance
             private static T _cached;
 
             internal static T Value
@@ -114,6 +119,7 @@ namespace EasyFramework
             }
         }
 
+        // 创建或复用实例并注册初始化 / Creates or reuses an instance and registers/initializes it
         private static T CreateInstance(out bool createdNew)
         {
             createdNew = false;
@@ -164,6 +170,7 @@ namespace EasyFramework
             return instance;
         }
 
+        // 注册实例并初始化，按需要延迟激活 / Registers and initializes the instance, deferring activation if needed
         private static void RegisterAndInit(T instance, bool needActivate)
         {
             // IgnoreAutoRegister 不进注册表，生命周期自行管理

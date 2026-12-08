@@ -3,8 +3,8 @@
  * Describe:      引用对象基类
  * Author:        Alvin8412
  * CreationTime:  2026-05-23 16:47:16
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-05-23 16:47:16
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -13,6 +13,7 @@ namespace EasyFramework
 {
     /// <summary>
     /// 引用对象
+    /// <para>Reference object</para>
     /// </summary>
     public class ReferenceObject : EFObject
     {
@@ -53,12 +54,14 @@ namespace EasyFramework
 
     /// <summary>
     /// 引用对象
+    /// <para>Reference object</para>
     /// </summary>
-    /// <typeparam name="T">引用目标类型</typeparam>
+    /// <typeparam name="T">引用目标类型<para>Reference target type</para></typeparam>
     public class ReferenceObject<T> : ReferenceObject where T : class
     {
         /// <summary>
         /// 引用目标
+        /// <para>Reference target</para>
         /// </summary>
         public T ReferenceTarget { get; set; }
     }

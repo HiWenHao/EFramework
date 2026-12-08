@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-07 17:13:40
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-18 14:02:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.3
  * ===============================================
  */
@@ -121,22 +121,29 @@ namespace EasyFramework.Events
     /// <typeparam name="T">事件类型<para>Event type</para></typeparam>
     internal sealed class EventHandlersSnapshot<T> where T : struct
     {
+        // 同步处理器数组 / Synchronous handler array
         private EfEventHandler<T>[] _sync = new EfEventHandler<T>[4];
+        // 异步处理器数组 / Asynchronous handler array
         private EfEventAsyncHandler<T>[] _async = new EfEventAsyncHandler<T>[4];
 
         // 同步处理器数组
+        // Synchronous handler array
         public EfEventHandler<T>[] Sync => _sync;
 
         // 异步处理器数组
+        // Asynchronous handler array
         public EfEventAsyncHandler<T>[] Async => _async;
 
         // 有效同步处理器数量
+        // Valid synchronous handler count
         public int SyncCount { get; private set; }
 
         // 有效异步处理器数量
+        // Valid asynchronous handler count
         public int AsyncCount { get; private set; }
 
         // 用处理器列表填充快照，容量不足时按 2 倍扩容
+        // Fills the snapshot from handler lists, doubling capacity when insufficient
         public void FillFrom(List<EfEventHandler<T>> sync, List<EfEventAsyncHandler<T>> asyncList)
         {
             SyncCount = sync.Count;
@@ -154,6 +161,7 @@ namespace EasyFramework.Events
         }
 
         // 归还池前清理元素引用，避免快照持有处理器造成泄漏，但保留数组容量
+        // Clears element references before returning to the pool to avoid retaining handlers, while keeping array capacity
         public void Reset()
         {
             Array.Clear(_sync, 0, _sync.Length);
@@ -163,6 +171,7 @@ namespace EasyFramework.Events
         }
 
         // 计算不小于 required 的 2 次幂容量
+        // Computes the smallest power-of-two capacity not less than required
         private static int GetCapacity(int required)
         {
             int capacity = 4;

@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-07 17:15:01
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-11-18 14:02:00
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -21,13 +21,19 @@ namespace EasyFramework.Events
     /// <typeparam name="T">事件类型<para>Event type</para></typeparam>
     internal sealed class EventSubscriptionToken<T> : IDisposable where T : struct
     {
+        // 所属事件管理器 / Owning event manager
         private readonly EventManager _owner;
+        // 事件类型 / Event type
         private readonly Type _eventType;
+        // 同步处理器 / Synchronous handler
         private readonly EfEventHandler<T> _handler;
+        // 异步处理器 / Asynchronous handler
         private readonly EfEventAsyncHandler<T> _asyncHandler;
+        // 是否已释放 / Whether disposed
         private bool _disposed;
 
         // 供 Publish 快照执行时跳过已被注销的处理器（同一次发布中前面处理器注销了后面的）
+        // Lets Publish snapshot execution skip handlers unsubscribed mid-dispatch (an earlier handler unsubscribed a later one)
         internal bool IsDisposed => Volatile.Read(ref _disposed);
 
         public EventSubscriptionToken(EventManager owner, Type eventType, EfEventHandler<T> handler)

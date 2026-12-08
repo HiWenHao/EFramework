@@ -3,8 +3,8 @@
  * Describe:        全局流程管理器 - 串行退出、安全并发
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 18:49:57
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-09 23:07:04
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -21,6 +21,7 @@ namespace EasyFramework
 {
     /// <summary>
     /// 流程系统
+    /// <para>Procedure system</para>
     /// </summary>
     [Manager(Order = 99750)]
     [Dependency(typeof(PoolManager))]
@@ -28,12 +29,15 @@ namespace EasyFramework
     public sealed class ProcedureManager : MonoSingleton<ProcedureManager>, ISingleton, IUpdate
     {
         [HeaderPro("最大嵌套深度限制", "Maximum nesting depth limit")] [SerializeField]
+        // 最大嵌套深度 / Maximum nesting depth
         private int maxDepth = 100;
 
         [HeaderPro("链式同类型重复最大次数", "Maximum number of consecutive same type repetitions")] [SerializeField]
+        // 链式同类型重复上限 / Consecutive same-type repetition limit
         private int maxChainRepeat = 5;
 
         [HeaderPro("进入流程默认超时时间（秒）", "Default timeout time for entering the process (seconds)")] [SerializeField]
+        // 进入流程默认超时秒数 / Default procedure entry timeout in seconds
         private float defaultTimeoutSeconds = 300f;
 
         [HeaderPro("OnLeave 超时时间（秒）", "OnLeave timeout duration (seconds)")] [SerializeField]
@@ -56,9 +60,11 @@ namespace EasyFramework
 
         /// <summary>
         /// 是否有正在运行的流程
+        /// <para>Whether any procedure is running</para>
         /// </summary>
         public bool HasRunningProcedure => _instanceStack.Count > 0;
 
+        /// <summary>是否已暂停流程轮询<para>Whether procedure polling is paused</para></summary>
         public bool IsPaused { get; private set; }
 
         void ISingleton.Init()
@@ -150,7 +156,7 @@ namespace EasyFramework
         /// 注册流程类型
         /// <para>Register procedure type (using parameterless constructor)</para>
         /// </summary>
-        /// <typeparam name="T">流程类型，必须有无参构造函数</typeparam>
+        /// <typeparam name="T">流程类型，必须有无参构造函数<para>Procedure type, must have a parameterless constructor</para></typeparam>
         public void Register<T>() where T : IProcedure, new()
         {
             _factories[typeof(T)] = () => new T();
@@ -161,7 +167,7 @@ namespace EasyFramework
         /// <para>Register procedure type (using custom factory delegate)</para>
         /// </summary>
         /// <param name="factory">创建流程实例的工厂方法</param>
-        /// <typeparam name="T">流程类型</typeparam>
+        /// <typeparam name="T">流程类型<para>Procedure type</para></typeparam>
         public void Register<T>(Func<T> factory) where T : IProcedure
         {
             _factories[typeof(T)] = () => factory();
@@ -173,7 +179,7 @@ namespace EasyFramework
         /// </summary>
         /// <param name="parameters">启动参数对象，流程内部用 GetParams&lt;T&gt;() 读取 <para>Startup parameter object, read by the procedure via GetParams&lt;T&gt;()</para></param>
         /// <typeparam name="T">根流程类型 <para>Root procedure type</para></typeparam>
-        /// <returns>异步操作，等待根流程完全结束后返回</returns>
+        /// <returns>异步操作，等待根流程完全结束后返回<para>Async operation that completes after the root procedure fully exits</para></returns>
         public async UniTask Switch<T>(object parameters = null) where T : IProcedure
         {
             // 串行化整个 Switch：两个并发调用若在 await 点交错，会各自清空栈并压入根流程，产生双根。
@@ -231,14 +237,15 @@ namespace EasyFramework
         /// </summary>
         /// <param name="parentCtx">父流程上下文</param>
         /// <param name="parameters">启动参数对象 <para>Startup parameter object</para></param>
-        /// <typeparam name="T">子流程类型</typeparam>
-        /// <returns>异步操作，等待子流程完全退出</returns>
+        /// <typeparam name="T">子流程类型<para>Sub-procedure type</para></typeparam>
+        /// <returns>异步操作，等待子流程完全退出<para>Async operation that waits for the sub-procedure to fully exit</para></returns>
         internal async UniTask StartSubProcedureAndWait<T>(ProcedureContext parentCtx, object parameters) where T : IProcedure
         {
             await StartSubProcedureAndWaitWithResult<T>(parentCtx, parameters);
         }
 
         // 带返回值版本
+        // Variant that returns a result
         internal async UniTask<ProcedureResult> StartSubProcedureAndWaitWithResult<T>(ProcedureContext parentCtx, object parameters) where T : IProcedure
         {
             var parentInst = FindInstance(parentCtx.Uid);
@@ -279,7 +286,7 @@ namespace EasyFramework
         /// <para>End current procedure (voluntary exit), called by context</para>
         /// </summary>
         /// <param name="ctx">当前流程上下文</param>
-        /// <returns>异步操作，返回是否成功退出</returns>
+        /// <returns>异步操作，返回是否成功退出<para>Async operation returning whether exit succeeded</para></returns>
         internal async UniTask<bool> EndProcedureInternal(ProcedureContext ctx)
         {
             var inst = GetActiveInstance();
@@ -303,7 +310,7 @@ namespace EasyFramework
         /// <para>Get internal instance by Uid (for context disposal check)</para>
         /// </summary>
         /// <param name="uid">实例 Uid</param>
-        /// <returns>流程实例，可能为 null</returns>
+        /// <returns>流程实例，可能为 null<para>Procedure instance, possibly null</para></returns>
         internal ProcedureInstance GetInstanceByUidInternal(long uid)
         {
             return FindInstance(uid);
@@ -314,6 +321,7 @@ namespace EasyFramework
         #region 私有函数
 
         // 启动流程内部逻辑
+        // Internal procedure-start logic
         private async UniTask<bool> StartProcedureInternal(
             Type targetType,
             object parameters,
@@ -457,12 +465,14 @@ namespace EasyFramework
 
         //  实例是否为陈旧引用：await 期间实例可能已被 Reset 回池并复用（Uid 归零或被新流程占用）。
         //  RuntimeVersion 为二次防线，防未来重置逻辑变更后 Uid 判断失效
+        //  RuntimeVersion is a second line of defense in case Uid checks fail after future reset-logic changes
         private static bool IsStaleInstance(ProcedureInstance inst, long uid, uint runtimeVersion)
         {
             return inst == null || inst.Uid != uid || inst.RuntimeVersion != runtimeVersion;
         }
 
         // 辅助清理方法
+        // Helper cleanup method
         private void CleanupResources(ProcedureInstance inst, ProcedureContext ctx)
         {
             if (ctx != null)
@@ -477,6 +487,7 @@ namespace EasyFramework
         }
 
         // 挂起指定实例（暂停更新）
+        // Suspends an instance (pauses updates)
         private void SuspendInstance(ProcedureInstance inst)
         {
             if (inst.State != ProcedureState.Active && inst.State != ProcedureState.Entering)
@@ -488,6 +499,7 @@ namespace EasyFramework
         }
 
         // 请求退出指定实例（加入待退出队列）
+        // Requests exit of an instance (enqueues it for exit)
         private void RequestExit(ProcedureInstance inst, ProcedureExitType reason = ProcedureExitType.Completed, Exception exception = null)
         {
             if (inst == null) return;
@@ -514,6 +526,7 @@ namespace EasyFramework
         }
 
         // 处理待退出队列
+        // Processes the pending-exit queue
         private async UniTask ProcessPendingExits()
         {
             // _processingExit 已在调用前设置为 1
@@ -544,6 +557,7 @@ namespace EasyFramework
         }
 
         // 执行退出并清理实例（幂等，可处理已退出实例的回收）
+        // Executes exit and recycles the instance (idempotent; handles already-exited instances)
         private async UniTask PopAndResumeInternal(ProcedureInstance inst, ProcedureExitType defaultReason = ProcedureExitType.Completed)
         {
             if (inst == null) return;
@@ -637,6 +651,7 @@ namespace EasyFramework
         }
 
         // 清理栈顶已退出的僵尸实例
+        // Cleans up exited zombie instances at the top of the stack
         private void CleanupZombiesAtTop()
         {
             while (_instanceStack.Count > 0)
@@ -656,6 +671,7 @@ namespace EasyFramework
         }
 
         // 超时监控
+        // Timeout monitor
         private async UniTask TimeoutAsync(long uid, uint version, CancellationToken token)
         {
             try
@@ -678,6 +694,7 @@ namespace EasyFramework
         }
 
         // 安全取消超时
+        // Safely cancels the timeout
         private void CancelTimeoutSafe(ProcedureInstance inst)
         {
             try { inst.EnterTimeoutCts?.Cancel(); }
@@ -688,6 +705,7 @@ namespace EasyFramework
         }
 
         // 检查链式重复限制
+        // Checks the chain-repetition limit
         private bool WouldExceedChainLimit(Type targetType, long parentUid)
         {
             int count = 0;
@@ -704,6 +722,7 @@ namespace EasyFramework
         }
 
         // 获取当前活动实例（栈顶）
+        // Gets the current active instance (stack top)
         private ProcedureInstance GetActiveInstance()
         {
             CleanupZombiesAtTop();
@@ -711,6 +730,7 @@ namespace EasyFramework
         }
 
         // 在栈中按 Uid 查找实例（O(n)，n 很小）
+        // Finds an instance by Uid in the stack (O(n), n is small)
         private ProcedureInstance FindInstance(long uid)
         {
             foreach (var inst in _instanceStack) // struct enumerator，零 GC
@@ -722,11 +742,13 @@ namespace EasyFramework
             return null;
         }
 
+        // 内部错误日志 / Internal error log
         private void Error(object message)
         {
             D.Error($"[ ProcedureSystem ] {message}");
         }
 
+        // 内部异常日志 / Internal exception log
         private void Exception(object message)
         {
             D.Exception($"[ ProcedureSystem ] {message}");

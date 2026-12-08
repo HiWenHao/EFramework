@@ -3,8 +3,8 @@
  * Describe:        通用对象池，支持泛型，线程安全，最大空闲数量限制。
  * Author:          Alvin5100
  * CreationTime:    2026-04-30 14:22:14
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-09 23:06:55
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -22,11 +22,16 @@ namespace EasyFramework.Pool
     /// <typeparam name="T">池中对象类型，必须是引用类型<para>The object type in the pool must be a reference type.</para></typeparam>
     public sealed class ObjectPool<T> : IPool<T>, IClearablePool where T : class
     {
-        private readonly int _maxSize;                 // 最大空闲对象数量
-        private readonly Func<T> _factory;             // 创建新对象的方法
-        private readonly Action<T> _reset;             // 归还时的重置方法（可选）
-        private readonly ConcurrentStack<T> _stack;    // 空闲对象栈
-        private readonly object _gate = new object();  // 保护"检查上限 + 入栈"的原子性（多线程 Recycle）
+        // 最大空闲对象数量 / Maximum idle object count
+        private readonly int _maxSize;
+        // 创建新对象的方法 / Factory delegate that creates new objects
+        private readonly Func<T> _factory;
+        // 归还时的重置方法（可选） / Optional reset action invoked on return
+        private readonly Action<T> _reset;
+        // 空闲对象栈 / Idle object stack
+        private readonly ConcurrentStack<T> _stack;
+        // 保护"检查上限 + 入栈"的原子性（多线程 Recycle） / Guards the atomicity of limit-check plus push (multi-thread Recycle)
+        private readonly object _gate = new object();
 
         /// <summary>
         /// 通用对象池，可用于任何 class 类型。

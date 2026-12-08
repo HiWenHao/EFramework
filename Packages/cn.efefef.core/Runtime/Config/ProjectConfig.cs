@@ -3,8 +3,8 @@
  * Describe:      This script is used to  .
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-02-14 11:43:10
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-12-03 16:00:00
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -16,6 +16,7 @@ namespace EasyFramework
 {
     /// <summary>
     /// 框架设置界面
+    /// <para>Framework settings asset</para>
     /// </summary>
     public class ProjectConfig : ScriptableObject
     {
@@ -61,7 +62,7 @@ namespace EasyFramework
         [SerializeField, HeaderPro("脚本版本号", "The script version")]
         private string _scriptVersion = "0.1";
 
-        /// <summary> 脚本版本号（新建/更新脚本头部注释时使用） </summary>
+        /// <summary> 脚本版本号（新建/更新脚本头部注释时使用）<para>Script version (used when creating/updating script headers)</para> </summary>
         public string ScriptVersion => _scriptVersion;
 
         public string ScriptNamespace => _scriptNamespace;
@@ -93,18 +94,19 @@ namespace EasyFramework
         [SerializeField, HeaderPro("内网资源地址", "Intranet resource address")]
         private string m_InnerUrl = "http://127.0.0.1:8080";
 
-        /// <summary> 内网资源地址 </summary>
+        /// <summary> 内网资源地址 <para>Intranet resource address</para> </summary>
         public string InnerUrl => m_InnerUrl;
 
         [SerializeField, HeaderPro("备用服务器", "Standby resource server address")]
         private string m_StandbyUrl = "http://127.0.0.1:8080";
 
-        /// <summary> 备用资源地址 </summary>
+        /// <summary> 备用资源地址 <para>Standby resource address</para> </summary>
         public string StandbyUrl => m_StandbyUrl;
     }
 
     /// <summary>
     /// 项目常量
+    /// <para>Project constants</para>
     /// </summary>
     [Serializable]
     public class AppConstConfig
@@ -120,6 +122,7 @@ namespace EasyFramework
 
         /// <summary>
         /// 保存内容时的前缀
+        /// <para>Prefix used when saving content</para>
         /// </summary>
         public string AppPrefix => _appPrefix;
 
@@ -136,13 +139,13 @@ namespace EasyFramework
         [SerializeField, HeaderPro("UI 设计基准分辨率宽", "UI design reference width for CanvasScaler ScaleWithScreenSize")]
         private float _uiDesignWidth = 1920f;
 
-        /// <summary> UI 设计基准分辨率宽 </summary>
+        /// <summary> UI 设计基准分辨率宽 <para>UI design reference width</para> </summary>
         public float UIDesignWidth => _uiDesignWidth;
 
         [SerializeField, HeaderPro("UI 设计基准分辨率高", "UI design reference height for CanvasScaler ScaleWithScreenSize")]
         private float _uiDesignHeight = 1080f;
 
-        /// <summary> UI 设计基准分辨率高 </summary>
+        /// <summary> UI 设计基准分辨率高 <para>UI design reference height</para> </summary>
         public float UIDesignHeight => _uiDesignHeight;
     }
 }

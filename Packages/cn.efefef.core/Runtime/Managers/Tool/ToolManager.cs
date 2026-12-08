@@ -3,8 +3,8 @@
  * Describe:      This script is used to help other managers.
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-07-15 10:43:32
- * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2022-07-15 10:43:32
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * Version:       0.1
  * ===============================================
  */
@@ -25,6 +25,7 @@ namespace EasyFramework.Managers
     public class ToolManager : ISingleton
     {
         // 屏幕中心半距：动态计算以响应分辨率变化（旧实现仅 Init 算一次，改分辨率后鼠标坐标失准）
+        // Screen half-extent: computed dynamically to follow resolution changes (the old version computed it once in Init, so mouse coords drifted after resolution changes)
         private static Vector3 ScreenHalf => new(Screen.width / 2.0f, Screen.height / 2.0f, 0.0f);
 
         void ISingleton.Init()
@@ -177,6 +178,7 @@ namespace EasyFramework.Managers
             return clip;
         }
 
+        // 判断字节数据是否为 WAV 格式（RIFF/WAVE 头） / Checks whether byte data is WAV format (RIFF/WAVE header)
         private static bool IsWavData(byte[] data)
         {
             return data != null && data.Length >= 12 &&
@@ -228,6 +230,7 @@ namespace EasyFramework.Managers
             return clip;
         }
 
+        // 两字节（小端）转归一化浮点采样 / Converts two bytes (little-endian) to a normalized float sample
         private float byteFileToFloat(byte first, byte second)
         {
             short sot;
@@ -240,7 +243,7 @@ namespace EasyFramework.Managers
 
         #region WAV
 
-        // Force save as 16-bit .wav
+        // 强制保存为 16 位 .wav / Force-save as 16-bit .wav
         const int BlockSize_16Bit = 2;
 
         /// <summary>
@@ -281,7 +284,7 @@ namespace EasyFramework.Managers
         /// <param name="name"> Audio clip name for byte array.
         /// <para>被创建音频的名字</para></param>
         /// <returns></returns>
-        /// <exception cref="Exception">不支持位深度</exception>
+        /// <exception cref="Exception">不支持位深度<para>Unsupported bit depth</para></exception>
         public AudioClip ByteArrayToAudioClip(byte[] fileBytes, string name)
         {
             // 最小 44 字节标准 WAV 头：不足时下面读偏移 16/20/24/34 会越界。
@@ -346,6 +349,7 @@ namespace EasyFramework.Managers
             return wavSize;
         }
 
+        // 8 位 WAV 数据转归一化浮点样本 / Converts 8-bit WAV data to normalized float samples
         private float[] Convert8BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 8);
@@ -357,6 +361,7 @@ namespace EasyFramework.Managers
             float[] data = new float[wavSize];
             // 8 位 PCM 是无符号 0~255，静音点为 128；须先减 128 再归一化到 -1~1。
             // 原实现用 sbyte.MaxValue 且未减 128，输出 0~2.0 并带直流偏置。
+            // The old version used sbyte.MaxValue without subtracting 128, producing 0~2.0 with a DC offset
             const float midPoint = 128f;
             const float scale = 128f;
             int idx = 0;
@@ -369,6 +374,7 @@ namespace EasyFramework.Managers
             return data;
         }
 
+        // 16 位 WAV 数据转归一化浮点样本 / Converts 16-bit WAV data to normalized float samples
         private float[] Convert16BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 16);
@@ -394,6 +400,7 @@ namespace EasyFramework.Managers
             return data;
         }
 
+        // 24 位 WAV 数据转归一化浮点样本 / Converts 24-bit WAV data to normalized float samples
         private float[] Convert24BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 24);
@@ -422,6 +429,7 @@ namespace EasyFramework.Managers
             return data;
         }
 
+        // 32 位 WAV 数据转归一化浮点样本 / Converts 32-bit WAV data to normalized float samples
         private float[] Convert32BitByteArrayToAudioClipData(byte[] source, int headerOffset, int dataSize)
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 32);
@@ -482,6 +490,7 @@ namespace EasyFramework.Managers
 
         #region write .wav file functions
 
+        // 写入 WAV RIFF 头 / Writes the WAV RIFF header
         private int WriteFileHeader(ref MemoryStream stream, int fileSize)
         {
             int count = 0;
@@ -499,6 +508,7 @@ namespace EasyFramework.Managers
             return count;
         }
 
+        // 写入 WAV fmt 块 / Writes the WAV fmt chunk
         private int WriteFileFormat(ref MemoryStream stream, int channels, int sampleRate, ushort bitDepth)
         {
             int count = 0;
@@ -522,6 +532,7 @@ namespace EasyFramework.Managers
             return count;
         }
 
+        // 写入 WAV data 块 / Writes the WAV data chunk
         private int WriteFileData(ref MemoryStream stream, AudioClip audioClip, ushort bitDepth)
         {
             int count = 0;
@@ -544,6 +555,7 @@ namespace EasyFramework.Managers
             return count;
         }
 
+        // 浮点采样转 16 位 PCM 字节数组 / Converts float samples to a 16-bit PCM byte array
         private byte[] ConvertAudioClipDataToInt16ByteArray(float[] data)
         {
             MemoryStream dataStream = new MemoryStream();
@@ -564,6 +576,7 @@ namespace EasyFramework.Managers
             return bytes;
         }
 
+        // 写字节到内存流并返回字节数 / Writes bytes to the memory stream and returns the count
         private int WriteBytesToMemoryStream(ref MemoryStream stream, byte[] bytes, string tag = "")
         {
             int count = bytes.Length;
@@ -589,11 +602,13 @@ namespace EasyFramework.Managers
         /// </remarks>
         public ushort BitDepth(AudioClip audioClip) => 16;
 
+        // 每采样字节数 / Bytes per sample
         private int BytesPerSample(ushort bitDepth)
         {
             return bitDepth / 8;
         }
 
+        // WAV 格式码转可读名称 / Converts a WAV format code to a readable name
         private string FormatCode(ushort code)
         {
             switch (code)
@@ -783,21 +798,25 @@ namespace EasyFramework.Managers
     {
         /// <summary>
         /// 竖屏
+        /// <para>Portrait</para>
         /// </summary>
         Portrait = 0,
 
         /// <summary>
         /// 竖屏反转
+        /// <para>Portrait upside down</para>
         /// </summary>
         PortraitUpsideDown,
 
         /// <summary>
         /// 左横屏
+        /// <para>Landscape left</para>
         /// </summary>
         LandscapeLeft,
 
         /// <summary>
         /// 右横屏
+        /// <para>Landscape right</para>
         /// </summary>
         LandscapeRight,
     }
@@ -808,22 +827,22 @@ namespace EasyFramework.Managers
     /// </summary>
     public enum PositionOrientationType
     {
-        /// <summary> 非屏幕坐标 </summary>
+        /// <summary> 非屏幕坐标 <para>Not a screen coordinate</para> </summary>
         None,
 
-        /// <summary> 中心 </summary>
+        /// <summary> 中心 <para>Center</para> </summary>
         Center,
 
-        /// <summary> 左上 </summary>
+        /// <summary> 左上 <para>Upper left</para> </summary>
         UpperLeft,
 
-        /// <summary> 右上 </summary>
+        /// <summary> 右上 <para>Upper right</para> </summary>
         UpperRight,
 
-        /// <summary> 右下 </summary>
+        /// <summary> 右下 <para>Lower right</para> </summary>
         LowRight,
 
-        /// <summary> 左下 </summary>
+        /// <summary> 左下 <para>Lower left</para> </summary>
         LeftLower,
     }
 }

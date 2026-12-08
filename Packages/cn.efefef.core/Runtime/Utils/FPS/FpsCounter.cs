@@ -3,8 +3,8 @@
  * Describe:      This script is used to .
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-11-14 11:12:28
- * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2023-11-14 11:12:28
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.1
  * ===============================================
 */
@@ -13,16 +13,23 @@ namespace EasyFramework
 {
     /// <summary>
     /// FPS 计算中心
+    /// <para>FPS calculation center</para>
     /// </summary>
     public sealed class FpsCounter
     {
+        // 当前窗口帧数 / Frame count in the current window
         private int _frames;
+        // 距下次计算的剩余时间 / Time left until next calculation
         private float _timeLeft;
+        // 当前 FPS 值 / Current FPS value
         private float _currentFps;
+        // 累计时间 / Accumulated time
         private float _accumulator;
+        // 计算间隔 / Calculation interval
         private float _updateInterval;
 
         /// <summary>
+        /// <para>FPS calculation center</para>
         /// FPS 计算中心
         /// </summary>
         /// <param name="updateInterval">计算间隔</param>
@@ -40,6 +47,7 @@ namespace EasyFramework
 
         /// <summary>
         /// 计算间隔
+        /// <para>Calculation interval</para>
         /// </summary>
         public float UpdateInterval
         {
@@ -62,6 +70,7 @@ namespace EasyFramework
 
         /// <summary>
         /// 当前FPS
+        /// <para>Current FPS</para>
         /// </summary>
         public float CurrentFps
         {
@@ -87,6 +96,7 @@ namespace EasyFramework
             }
         }
 
+        // 重置计数与累计时间 / Resets counters and accumulated time
         private void Reset()
         {
             _currentFps = 0f;

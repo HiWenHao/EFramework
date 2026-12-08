@@ -3,8 +3,8 @@
  * Describe:        挂载在池化 GameObject 上的组件，管理状态和生命周期回调。
  * Author:          Alvin5100
  * CreationTime:    2026-04-30 14:33:44
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-09 23:06:55
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -91,11 +91,14 @@ namespace EasyFramework.Pool
         /// </summary>
         internal float IdleEnterTime { get; set; }
 
-        private IPoolable[] _poolables;     // 所有实现 IPoolable 的组件
-        private bool _destroyedByPool;      // 是否由池主动销毁（避免 OnDestroy 重复回传计数）
+        // 所有实现 IPoolable 的组件 / All components implementing IPoolable
+        private IPoolable[] _poolables;
+        // 是否由池主动销毁（避免 OnDestroy 重复回传计数） / Whether the pool destroyed it (avoids double count-back in OnDestroy)
+        private bool _destroyedByPool;
 
         /// <summary>
         /// 由池在主动销毁前调用，标记该对象无需再回传销毁事件。
+        /// <para>Called by the pool before destroying it, marking that no destruction event should be sent back.</para>
         /// </summary>
         internal void MarkDestroyedByPool()
         {
@@ -212,6 +215,7 @@ namespace EasyFramework.Pool
         
         // 外部 Destroy(go) 不会经过 Recycle；兜底通知所属池修正计数并触发待销毁判定。
         // 池内部销毁会先 MarkDestroyedByPool，避免重复处理。
+        // Internal pool destruction calls MarkDestroyedByPool first to avoid double handling
         private void OnDestroy()
         {
             if (_destroyedByPool)
@@ -222,6 +226,7 @@ namespace EasyFramework.Pool
         }
 
         // 内部警告日志
+        // Internal warning log
         private void Warning(string msg)
         {
             if (OpenDebug)

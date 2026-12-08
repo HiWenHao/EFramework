@@ -3,8 +3,8 @@
  * Describe:        对象池系统，统一管理 GameObjectPool 和 ObjectPool<T>。
  * Author:          Alvin5100(Wang)
  * CreationTime:    2026-04-30 14:23:19
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-25
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -38,12 +38,17 @@ namespace EasyFramework
         /// </summary>
         public float CleanupTick { get; set; } = 5;
 
+        /// <summary>是否已暂停闲置超时轮询<para>Whether idle-timeout polling is paused</para></summary>
         public bool IsPaused { get; private set; }
 
+        // GameObjectPool 清理计时累计 / Accumulated GameObjectPool cleanup tick
         private float _gameObjectPoolCleanupTick;
+        // 类型对象池注册表（类型 → 池实例） / Type-object pool registry (type → pool instance)
         private Dictionary<Type, object> _objectPools;
+        // GameObject 池注册表（prefab → 池实例） / GameObject pool registry (prefab → pool instance)
         private Dictionary<GameObject, GameObjectPool> _gameObjectPools;
-        private Transform _gameObjectPoolRoot; // 共享池根节点的容器，惰性创建
+        // 共享池根节点的容器，惰性创建 / Lazily created container of the shared pool root
+        private Transform _gameObjectPoolRoot;
 
         void ISingleton.Init()
         {
@@ -211,8 +216,8 @@ namespace EasyFramework
         /// </summary>
         /// <param name="prefab">对象池预制件
         /// <para>The GameObject Pool Prefab</para></param>
-        /// <param name="pos">世界位置</param>
-        /// <param name="rot">旋转角度</param>
+        /// <param name="pos">世界位置<para>World position</para></param>
+        /// <param name="rot">旋转角度<para>Rotation</para></param>
         /// <returns>激活的游戏对象
         /// <para>Activated game object</para></returns>
         public GameObject Spawn(GameObject prefab, Vector3 pos, Quaternion rot)
@@ -275,7 +280,7 @@ namespace EasyFramework
         /// <param name="perFrame">每帧创建的数量（建议 1~10）</param>
         /// <param name="progress">进度回调（已创建数量，总数量）</param>
         /// <param name="cancellationToken">取消令牌</param>
-        /// <returns>UniTask，等待预热完成</returns>
+        /// <returns>UniTask，等待预热完成<para>UniTask awaitable until prewarming completes</para></returns>
         public async UniTask WarmupGameObjectPoolAsync(GameObject prefab, int totalCount, int perFrame = 5,
             IProgress<(int current, int total)> progress = null, CancellationToken cancellationToken = default)
         {
@@ -323,8 +328,8 @@ namespace EasyFramework
         /// <param name="prefab">对象池预制件</param>
         /// <param name="totalCount">要创建的总数量</param>
         /// <param name="perFrame">每帧创建的数量（建议 1~10）</param>
-        /// <param name="cancellationToken">取消令牌</param>
-        /// <returns>UniTask，等待预热完成</returns>
+        /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
+        /// <returns>UniTask，等待预热完成<para>UniTask awaitable until prewarming completes</para></returns>
         public UniTask WarmupGameObjectPoolAsync(GameObject prefab, int totalCount, int perFrame = 5,
             CancellationToken cancellationToken = default)
         {
@@ -473,6 +478,7 @@ namespace EasyFramework
         #region 私有函数
 
         // 池真正销毁时摘除注册表条目：按值反查键，避免 prefab 已被销毁导致键取不到
+        // Drops the registry entry when a pool is truly destroyed: reverse-lookup by value, avoiding an inaccessible key when the prefab is destroyed
         private void OnGameObjectPoolDisposed(GameObjectPool pool)
         {
             GameObject deadKey = null;
@@ -491,6 +497,7 @@ namespace EasyFramework
         }
 
         // 共享池根节点的容器：挂在管理器下，随管理者常驻，不随任何消费者的层级销毁
+        // Container of the shared pool root: parented to the manager, persists with it, never destroyed with any consumer hierarchy
         private Transform GameObjectPoolRoot
         {
             get
@@ -506,11 +513,13 @@ namespace EasyFramework
             }
         }
 
+        // 按 prefab 查询已注册的池 / Looks up a registered pool by prefab
         private bool TryGetPool(GameObject prefab, out GameObjectPool pool)
         {
             return _gameObjectPools.TryGetValue(prefab, out pool);
         }
 
+        // 内部警告日志（受 OpenDebug 控制） / Internal warning log (gated by OpenDebug)
         private void Warning(string msg)
         {
             if (OpenDebug)

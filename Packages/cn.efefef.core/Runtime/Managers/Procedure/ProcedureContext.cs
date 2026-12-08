@@ -3,8 +3,8 @@
  * Describe:        流程上下文，提供子流程启动、结束自身等方法
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 18:46:41
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-09 23:07:04
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -50,7 +50,7 @@ namespace EasyFramework.Procedure
         /// </summary>
         public object Params { get; internal set; }
 
-        /// <summary>上下文是否已被释放</summary>
+        /// <summary>上下文是否已被释放<para>Whether the context has been disposed</para></summary>
         internal bool IsDisposed { get; set; }
 
         /// <summary>
@@ -68,6 +68,7 @@ namespace EasyFramework.Procedure
         }
 
         // 检查上下文是否已释放，若已释放则抛出异常
+        // Checks whether the context is disposed, throwing if so
         private void CheckDisposed()
         {
             if (IsDisposed)
@@ -95,7 +96,7 @@ namespace EasyFramework.Procedure
         /// 结束当前流程（主动退出）
         /// <para>End the current procedure (voluntary exit)</para>
         /// </summary>
-        /// <returns>异步操作，返回是否成功退出</returns>
+        /// <returns>异步操作，返回是否成功退出<para>Async operation returning whether exit succeeded</para></returns>
         public async UniTask<bool> EndProcedure()
         {
             CheckDisposed();

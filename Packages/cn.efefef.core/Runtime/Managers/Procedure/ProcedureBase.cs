@@ -3,8 +3,8 @@
  * Describe:        This script is used to define base class for procedures.
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 15:29:18
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-09 23:07:04
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 14:48:21
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -18,6 +18,7 @@ namespace EasyFramework.Procedure
 {
     /// <summary>
     /// 单流程基类
+    /// <para>Base class of a single procedure</para>
     /// </summary>
     public abstract class ProcedureBase : IProcedure
     {
@@ -81,7 +82,7 @@ namespace EasyFramework.Procedure
         /// </summary>
         /// <param name="param">参数对象或 null <para>Parameter object or null</para></param>
         /// <typeparam name="T">参数类型（引用类型） <para>Parameter type (reference type)</para></typeparam>
-        /// <returns>参数是否为指定类型</returns>
+        /// <returns>参数是否为指定类型<para>Whether the parameter is of the specified type</para></returns>
         protected bool GetParams<T>(out T param) where T : class
         {
             // Context 在 OnLeave 后被置 null，流程结束后误用 GetParams 不应 NRE
@@ -99,14 +100,14 @@ namespace EasyFramework.Procedure
         /// 进入异步逻辑（子类实现）
         /// <para>Enter async logic (implemented by subclass)</para>
         /// </summary>
-        /// <returns>异步操作</returns>
+        /// <returns>异步操作<para>Asynchronous operation</para></returns>
         protected abstract UniTask OnEnterAsync();
 
         /// <summary>
         /// 离开异步逻辑（子类实现）
         /// <para>Leave async logic (implemented by subclass)</para>
         /// </summary>
-        /// <returns>异步操作</returns>
+        /// <returns>异步操作<para>Asynchronous operation</para></returns>
         protected abstract UniTask OnLeaveAsync();
 
         /// <summary>

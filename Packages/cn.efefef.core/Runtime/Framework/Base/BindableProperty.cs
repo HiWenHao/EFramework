@@ -3,8 +3,8 @@
  * Describe:      This script is used to .
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-01-31 16:59:58
- * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2024-01-31 16:59:58
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 14:48:21
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -20,10 +20,12 @@ namespace EasyFramework
     /// </summary>
     public class BindableProperty<T> where T : IEquatable<T>
     {
+        // 当前值 / Current value
         private T _value = default;
 
         /// <summary>
         /// 当前值
+        /// <para>Current value</para>
         /// </summary>
         public T Value
         {
@@ -40,6 +42,7 @@ namespace EasyFramework
 
         /// <summary>
         /// 当值发生变化时
+        /// <para>Raised when the value changes</para>
         /// </summary>
         public event Action<T> OnValueChanged;
     }
