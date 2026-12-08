@@ -5,7 +5,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-06-25 17:30:00
+ * ModifyTime:    2026-12-08 14:13:58
  * ScriptVersion: 0.2
  * Changelog:
  *   0.2  新增同步方法 SaveRawSync / SaveMetaSync / FlushSync。
@@ -108,6 +108,7 @@ namespace EasyFramework.Archive
         /// 列出所有有效的存档槽位元数据（异步，数据库后端可避免阻塞主线程）。
         /// <para>List all valid archive slot metadata asynchronously.</para>
         /// </summary>
+        /// <param name="ct">取消令牌<para>Cancellation token</para></param>
         /// <returns>槽位元数据数组<para>Array of slot metadata</para></returns>
         UniTask<ArchiveSlotMeta[]> ListSlotsAsync(CancellationToken ct = default);
 
