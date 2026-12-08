@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-23 18:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-23 18:45:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -29,9 +29,11 @@ namespace EasyFramework.Systems.Net
         #region Fields
 
         // UDP 套接字（已连接时只与远端通信）
+        // UDP socket (only talks to the remote peer once connected).
         private UdpClient _client;
 
         // 远端地址
+        // Remote endpoint.
         private IPEndPoint _remote;
 
         #endregion

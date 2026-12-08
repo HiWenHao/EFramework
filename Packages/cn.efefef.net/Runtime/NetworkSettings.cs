@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-23 18:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-26 17:40:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -28,6 +28,7 @@ namespace EasyFramework.Systems.Net
 
         // 退避抖动用的随机源（纯 C#，避免依赖 UnityEngine.Random）
         // Random 非线程安全：重连退避可能被多线程调用，用锁保护nextDouble
+        // Random is not thread-safe; backoff may be called from multiple threads, so guard NextDouble with a lock.
         private static readonly Random JitterRandom = new Random();
         private static readonly object JitterLock = new();
 

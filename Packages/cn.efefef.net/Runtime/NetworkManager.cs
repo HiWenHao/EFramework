@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-23 18:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-26 18:00:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.5
  * ===============================================
  */
@@ -44,21 +44,27 @@ namespace EasyFramework.Systems.Net
         #region Fields
 
         // 下一个 KCP 会话号（conv，双方必须一致）
+        // Next KCP conversation id (must match on both peers).
         private uint _nextConv = 1;
 
         // 下一个会话 Id（回绕/冲突时跳过，见 AllocateSessionId）
+        // Next session id (wraps/skips conflicts; see AllocateSessionId).
         private int _nextSessionId = 1;
 
         // 全部逻辑连接
+        // All logical connections.
         private readonly List<NetConnection> _connections = new List<NetConnection>();
 
         // Connections 的只读包装（缓存，避免每次访问分配）
+        // Cached read-only wrapper over Connections (avoids per-access allocation).
         private ReadOnlyCollection<NetConnection> _connectionReadOnly;
 
         // 每帧 Update 遍历用的连接快照（增删时失效，稳态零分配）
+        // Per-frame connection snapshot (invalidated on add/remove; zero allocation in steady state).
         private NetConnection[] _connectionSnapshot;
 
         // sessionId → 连接
+        // sessionId → connection.
         private readonly Dictionary<int, NetConnection> _connectionMap = new Dictionary<int, NetConnection>();
 
         // 全局消息路由
@@ -189,6 +195,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 移除连接（并注销其会话级处理器）
+        // Remove a connection and unregister its session-scoped handlers.
         private void RemoveConnection(NetConnection connection)
         {
             if (!_connectionMap.Remove(connection.SessionId)) return;
@@ -198,6 +205,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // RPC 超时
+        // RPC timeout.
         private void OnRpcTimedOut(int rpcId, int sessionId)
         {
             EventManager.Instance?.Publish(new NetErrorEvent(sessionId, $"RPC timeout ( rpcId = {rpcId} )."));
@@ -480,6 +488,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 分配正数且未占用的会话 Id；到 int.MaxValue 后回绕为 1，跳过非正数与冲突值
+        // Allocate a positive, unused session id; wraps to 1 at int.MaxValue.
         private int AllocateSessionId()
         {
             while (true)
@@ -492,9 +501,11 @@ namespace EasyFramework.Systems.Net
         }
 
         // 分配一个全局唯一的 conv
+        // Allocate a globally unique conversation id.
         private uint AllocateConv() => _nextConv++;
 
         // 订阅连接事件并转发为框架事件
+        // Subscribe to connection events and forward them as framework events.
         private void HookConnection(NetConnection connection)
         {
             int sessionId = connection.SessionId;

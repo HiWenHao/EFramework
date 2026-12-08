@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-23 18:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-23 18:45:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -140,6 +140,7 @@ namespace EasyFramework.Systems.Net
         #region Methods
 
         // 小端序写入 int32
+        // Write an int32 in little-endian order.
         private static void WriteInt32(byte[] data, int offset, int value)
         {
             data[offset] = (byte)value;
@@ -149,6 +150,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 小端序读取 int32
+        // Read an int32 in little-endian order.
         private static int ReadInt32(byte[] data, int offset)
         {
             return data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24);

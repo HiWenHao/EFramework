@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-23 18:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-23 18:45:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -29,30 +29,38 @@ namespace EasyFramework.Systems.Net
         #region Fields
 
         // 出站帧缓冲的初始容量（够放 12B 帧头 + 小消息，按需扩容）
+        // Initial capacity of the outbound frame buffer (12B header + small message; grows on demand).
         private const int MinFrameBufferSize = 256;
 
         // 传输层
+        // Transport layer.
         private readonly ISocket _socket;
         // 消息路由（与其它会话共用）
+        // Message routing (shared with other sessions).
         private readonly MessageDispatcher _dispatcher;
 
         // 可靠层实例
+        // Reliability layer instance.
         private readonly Kcp _kcp;
 
         // socket → kcp.Input
         private readonly byte[] _socketRecvBuffer;
 
         // kcp.Recv → 帧解析（大消息时扩容，故非 readonly）
+        // kcp.Recv → frame parsing (grows for large messages, hence not readonly).
         private byte[] _kcpRecvBuffer;
         private const int MaxRecvBufferSize = 4 * 1024 * 1024; // 单帧接收缓冲上限，防恶意超长帧 OOM
 
         // 出站复用帧缓冲（按需扩容）：每条消息只做一次拷贝，不再每条新建数组
+        // Reusable outbound frame buffer: one copy per message, no per-message array allocation.
         private byte[] _frameBuffer;
 
         // 最近一次收到消息的时刻（秒，单调时钟）
+        // Timestamp of the last received message (seconds, monotonic clock).
         private double _lastReceiveTime;
 
         // 最近一次 Pong 往返延迟（毫秒）
+        // Latest Pong round-trip latency in milliseconds.
         private int _lastRttMs = -1;
 
         #endregion

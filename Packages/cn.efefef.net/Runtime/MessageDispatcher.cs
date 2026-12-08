@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-23 18:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-23 18:45:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -47,34 +47,43 @@ namespace EasyFramework.Systems.Net
     public sealed class MessageDispatcher
     {
         // 待确认的 RPC 调用
+        // A pending RPC call.
         private sealed class PendingCall
         {
             // 请求分配的配对号
+            // Pairing id allocated for the request.
             public int RpcId;
 
             // 发起方会话 Id（0 = 不限定来源会话）
+            // Source session id (0 = unrestricted).
             public int SessionId;
 
             // 响应到达时的回调
+            // Callback invoked when the response arrives.
             public Action<NetPacket> OnResponse;
 
             // 失败回调（超时 / 会话关闭）
+            // Failure callback (timeout / session closed).
             public Action<NetRpcFailure> OnFailure;
 
             // 0 = 永不超时（与 Environment.TickCount 同域，自然回绕安全）
+            // 0 means never; shares Environment.TickCount's domain, so wrap-around is safe.
             public int DeadlineTick;
         }
 
         #region Fields
 
         // 处理器表：sessionId（0 = 任意会话）→ opcode → 处理器
+        // Handler table: sessionId (0 = any session) → opcode → handler.
         private readonly Dictionary<int, Dictionary<int, Action<NetPacket>>> _handlers =
             new Dictionary<int, Dictionary<int, Action<NetPacket>>>();
 
         // rpcId → 待配对响应
+        // rpcId → pending response to be paired.
         private readonly Dictionary<int, PendingCall> _pendingCalls = new Dictionary<int, PendingCall>();
 
         // rpcId 种子（自增）
+        // rpcId seed (auto-increment).
         private int _rpcIdSeed = 1;
 
         /// <summary>
@@ -409,6 +418,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 注册或覆盖一个处理器
+        // Register or overwrite a handler.
         private void SetHandler(int sessionId, int opcode, Action<NetPacket> handler)
         {
             if (handler == null) throw new ArgumentNullException(nameof(handler));
@@ -422,6 +432,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 注销一个处理器
+        // Unregister a handler.
         private bool UnregisterHandlerInternal(int sessionId, int opcode)
         {
             if (!_handlers.TryGetValue(sessionId, out var byOpcode)) return false;
@@ -431,6 +442,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 类型化处理器注册（sessionId = 0 表示任意会话）
+        // Typed handler registration (sessionId = 0 means any session).
         private void RegisterHandlerInternal<TMessage, THandler>(int sessionId, THandler handler)
             where TMessage : class
             where THandler : class, IMessageHandler<TMessage>, new()
@@ -456,6 +468,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 取处理器：先指定会话，再任意会话
+        // Resolve a handler: session-specific first, then any-session.
         private bool TryGetHandler(int sessionId, int opcode, out Action<NetPacket> handler)
         {
             handler = null;

@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-10-26 17:45:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-26 17:45:00
+ * ModifyTime:    2026-12-08 14:24:35
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -76,46 +76,59 @@ namespace EasyFramework.Systems.Net
         #region Fields
 
         // 目标地址
+        // Target address.
         private readonly string _host;
         private readonly int _port;
 
         // 调参与生命周期策略
+        // Tuning parameters and lifecycle policy.
         private readonly NetworkSettings _settings;
 
         // 传输层工厂（null 用默认 UdpSocket；微信平台注入 WX 实现）
+        // Transport factory (null uses UdpSocket; WeChat injects a WX implementation).
         private readonly Func<ISocket> _socketFactory;
 
         // 消息分发器
+        // Message dispatcher.
         private readonly MessageDispatcher _dispatcher;
 
         // conv 分配器（由管理器统一分配，保证全局唯一）
+        // Conv allocator (centrally assigned by the manager for global uniqueness).
         private readonly Func<uint> _convAllocator;
 
         // 握手 Token（null/空 = 跳过握手）
+        // Handshake token (null/empty skips the handshake).
         private byte[] _token;
 
         // 当前底层会话（重连时重建）
+        // Current underlying session (rebuilt on reconnect).
         private NetworkSession _session;
 
         // 当前状态
+        // Current state.
         private NetConnectionState _state = NetConnectionState.Idle;
 
         // 重连相关
+        // Reconnect state.
         private int _reconnectAttempt;
         private double _nextRetryTime;
         private bool _reconnectPending;
 
         // 心跳相关
+        // Heartbeat state.
         private double _lastHeartbeatTime;
 
         // 握手相关
+        // Handshake state.
         private double _handshakeStartTime;
         private bool _handshakePending;
 
         // 本次连接是否已对外发布过「已连接」事件（避免重复发布）
+        // Whether the connected event was already published for this link (avoids duplicates).
         private bool _announcedConnected;
 
         // 用户主动关闭（终态，不再重连）
+        // Closed by the user (terminal; no reconnect).
         private bool _closedByUser;
 
         #endregion
@@ -209,6 +222,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 收到握手结果包 → 解析并交给状态机
+        // Received a handshake-result packet → parse and hand to the state machine.
         private void OnHandshakePacket(NetPacket packet)
         {
             // 空载荷不能当作 resultCode=0（成功）：这是畸形/截断包，误判成功会让连接进入
@@ -444,6 +458,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 会话就绪
+        // The session is ready.
         private void OnConnected()
         {
             _reconnectAttempt = 0;
@@ -453,6 +468,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 发送心跳
+        // Send a heartbeat.
         private void SendHeartbeat()
         {
             if (_session == null) return;
@@ -483,6 +499,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 关闭并释放当前会话
+        // Close and release the current session.
         private void CloseSession()
         {
             if (_session == null) return;
@@ -491,6 +508,7 @@ namespace EasyFramework.Systems.Net
         }
 
         // 迁移状态并广播
+        // Transition state and broadcast.
         private void SetState(NetConnectionState state)
         {
             if (_state == state) return;
@@ -560,6 +578,7 @@ namespace EasyFramework.Systems.Net
             => D.Error($"[ NetConnection ] {eventName} 订阅者异常，已隔离并继续派发: {e}");
 
         // 当前时刻（秒，单调时钟，不受系统时间调整影响）
+        // Current time in seconds (monotonic clock, immune to wall-clock changes).
         private static double Now() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
         #endregion
