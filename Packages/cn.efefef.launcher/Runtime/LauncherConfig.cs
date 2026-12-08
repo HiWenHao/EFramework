@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-19 11:42:00
+ * ModifyTime:      2026-12-08 13:49:16
  * ScriptVersion:   0.4
  * ================================================
  */
@@ -22,15 +22,31 @@ namespace EasyFramework.Launcher
     [Serializable]
     public sealed class HotUpdateDllEntry
     {
+        /// <summary>
+        /// 程序集名称（建议与 dll 同名）
+        /// <para>Assembly name (preferably matching the dll name)</para>
+        /// </summary>
         [HeaderPro("名称（建议与 dll 同名）", "Name (match the dll name)", HeaderProType.Note)]
         public string Name = string.Empty;
 
+        /// <summary>
+        /// 定位地址（空则用兜底资源）
+        /// <para>Load location (empty uses the fallback asset)</para>
+        /// </summary>
         [HeaderPro("定位地址（空则用兜底资源）", "Location (empty uses fallback)", HeaderProType.Note)]
         public string Location = string.Empty;
 
+        /// <summary>
+        /// 随包兜底资源（编辑器模拟 / 离线包）
+        /// <para>Bundled fallback asset (editor simulate / offline build)</para>
+        /// </summary>
         [HeaderPro("随包兜底资源（编辑器模拟 / 离线包）", "Bundled fallback (simulate / offline)", HeaderProType.Note)]
         public TextAsset FallbackAsset;
 
+        /// <summary>
+        /// 是否启用该条目
+        /// <para>Whether this entry is enabled</para>
+        /// </summary>
         [HeaderPro("启用", "Enabled", HeaderProType.Note)] public bool Enabled = true;
     }
 

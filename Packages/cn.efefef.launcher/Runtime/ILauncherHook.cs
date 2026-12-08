@@ -3,8 +3,8 @@
  * Describe:        This script is used to define the project boot hook.
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-14 15:58:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 13:49:16
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -23,7 +23,7 @@ namespace EasyFramework.Launcher
         /// 在 YooAsset 初始化之前调用。<b>完成后必须调用 onComplete</b>，否则启动流程会一直等待
         /// <para>Runs before YooAsset initializes. onComplete MUST be invoked, otherwise boot stalls forever.</para>
         /// </summary>
-        /// <param name="onComplete">完成回调</param>
+        /// <param name="onComplete">完成回调<para>Completion callback</para></param>
         void OnBoot(Action onComplete);
     }
 }

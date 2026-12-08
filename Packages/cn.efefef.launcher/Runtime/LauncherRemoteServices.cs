@@ -3,8 +3,8 @@
  * Describe:        This script is used to resolve the remote asset urls.
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-14 15:58:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 13:49:16
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -19,7 +19,9 @@ namespace EasyFramework.Launcher
     /// </summary>
     internal sealed class LauncherRemoteServices : IRemoteServices
     {
+        // 主服务器地址（去尾斜杠）/ Main host URL, with trailing slash trimmed
         private readonly string _mainHost;
+        // 备用服务器地址（空则用主地址）/ Fallback host URL, falling back to the main host when empty
         private readonly string _fallbackHost;
 
         public LauncherRemoteServices(string mainHost, string fallbackHost)
