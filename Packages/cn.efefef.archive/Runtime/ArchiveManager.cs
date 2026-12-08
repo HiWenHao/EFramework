@@ -5,7 +5,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-02 18:00:00
+ * ModifyTime:    2026-12-08 14:18:57
  * ScriptVersion: 0.1.3
  * Changelog:
  *   0.1.3  终审数据安全回修：
@@ -45,18 +45,27 @@ namespace EasyFramework
     [Manager(Order = 99100)]
     public class ArchiveManager : MonoSingleton<ArchiveManager>, ISingleton
     {
-        private IArchiveProvider _provider; // 存档存储后端
-        private int _activeSlot; // ActiveSlot 的后备字段，始终保持 [0, Settings.maxSlots)
-        private readonly Dictionary<int, HashSet<string>> _dirtyKeys = new(); // 脏标记（槽位 → 已变动的 key 集合）
+        // 存档存储后端 / Archive storage backend
+        private IArchiveProvider _provider;
+        // ActiveSlot 的后备字段，始终保持 [0, Settings.maxSlots)
+        // Backing field for ActiveSlot, always kept within [0, Settings.maxSlots)
+        private int _activeSlot;
+        // 脏标记（槽位 → 已变动的 key 集合）/ Dirty flags (slot → set of changed keys)
+        private readonly Dictionary<int, HashSet<string>> _dirtyKeys = new();
 
-        private readonly Dictionary<int, Dictionary<string, object>>
-            _dataCache = new(); // 数据缓存（槽位 → key → 对象引用），用于自动保存重放
+        // 数据缓存（槽位 → key → 对象引用），用于自动保存重放
+        // Data cache (slot → key → object reference) for auto-save replay
+        private readonly Dictionary<int, Dictionary<string, object>> _dataCache = new();
 
         // 注意：缓存中只保存引用类型 / 可变对象。值类型(struct)在 MarkDirty 时
         // 必须配合 MarkDirtyWithData 重新装箱，否则会读到旧快照。
-        private const int MaxCachedEntries = 50; // 缓存上限（防止内存无限增长）
-        private CancellationTokenSource _autoSaveCts; // 自动保存取消令牌
-        private JsonSerializerSettings _jsonSettings; // JSON 序列化设置（循环引用处理、字段忽略策略）
+        // Cache holds reference types only; value types (struct) must use MarkDirtyWithData to be re-boxed.
+        // 缓存上限（防止内存无限增长）/ Cache entry cap to prevent unbounded memory growth
+        private const int MaxCachedEntries = 50;
+        // 自动保存取消令牌 / Auto-save cancellation token source
+        private CancellationTokenSource _autoSaveCts;
+        // JSON 序列化设置（循环引用处理、字段忽略策略）/ JSON settings (loop handling, field-ignore policy)
+        private JsonSerializerSettings _jsonSettings;
 
         /// <summary>
         /// 当前激活的槽位编号（默认 0）。越界赋值会被拒绝并记录错误日志。
@@ -139,6 +148,7 @@ namespace EasyFramework
 
         // 释放当前 provider 持有的资源（AES 实例、数据库连接等）。
         // Quit 后本实例的生命周期结束，不保留 provider 引用。
+        // Once Quit completes this instance's lifecycle ends; the provider reference is not retained.
         private void DisposeProvider()
         {
             if (_provider == null) return;
@@ -161,11 +171,14 @@ namespace EasyFramework
         #region Private
 
         // 日志统一走 ArchiveLog：受 ArchiveConfig.enableLog 开关控制
+        // All logs go through ArchiveLog, gated by ArchiveConfig.enableLog.
         private static void LogWarning(string msg) => ArchiveLog.Warning(msg, Instance?.Settings);
 
+        // 错误级日志（不受 enableLog 开关影响）/ Error log (not gated by enableLog)
         private static void LogError(string msg) => ArchiveLog.Error(msg, Instance?.Settings);
 
         // 加载 ArchiveConfig 配置资产（从 Resources/Configs 读取，不存在则使用默认值）
+        // Load the ArchiveConfig asset from Resources/Configs, falling back to defaults.
         private void LoadSettings()
         {
             Settings = Resources.Load<ArchiveConfig>("Configs/" + nameof(ArchiveConfig));
@@ -175,6 +188,7 @@ namespace EasyFramework
         }
 
         // 校验 Settings 的关键字段。无效值抛异常，防止后续静默错误。
+        // Validate critical settings fields; invalid values throw to prevent silent errors later.
         private void ValidateSettingsOrThrow()
         {
             if (Settings == null)
@@ -190,6 +204,7 @@ namespace EasyFramework
         }
 
         // 根据配置创建存储后端（默认 FileArchiveProvider，可通过 providerTypeName 反射创建自定义后端）
+        // Create the storage backend (default FileArchiveProvider; custom backends via providerTypeName).
         private IArchiveProvider CreateProvider()
         {
             if (string.IsNullOrEmpty(Settings.providerTypeName)) return new FileArchiveProvider(Settings);
@@ -205,6 +220,7 @@ namespace EasyFramework
         // 防御性策略：除了元数据中"isValid=true"占用的 ID 之外，
         // 还扫描物理目录 Slot_*，把"残留目录但无有效 meta"的 ID 也视为可回收槽位。
         // 残留目录会在 CreateSlotAsync 之后被覆盖写新 meta，不会造成文件污染。
+        // Residual directories are overwritten with fresh meta by CreateSlotAsync, so no file pollution occurs.
         private async UniTask<int> FindFreeSlotIdAsync()
         {
             var takenIds = new HashSet<int>();
@@ -270,6 +286,7 @@ namespace EasyFramework
         }
 
         // 清除指定 key 的脏标记（显式保存与自动保存成功后均调用）
+        // Clear the dirty flag for a key (called after both explicit and auto saves).
         private void MarkClean(int slotId, string key)
         {
             if (!_dirtyKeys.TryGetValue(slotId, out var set))
@@ -283,6 +300,7 @@ namespace EasyFramework
         }
 
         // 保存后更新槽位元数据（修改时间、数据版本、总大小）并缓存数据供自动保存使用
+        // Update slot metadata after saving (modified time, data version, total size) and cache data for auto-save.
         private async UniTask UpdateSlotMetaAfterSave(int slotId)
         {
             var metaNullable = await _provider.LoadMetaAsync(slotId);
@@ -387,12 +405,14 @@ namespace EasyFramework
         }
 
         // 检查指定 key 是否处于 dirty 状态
+        // Check whether a key is marked dirty.
         private bool IsDirty(int slotId, string key)
         {
             return _dirtyKeys.TryGetValue(slotId, out var set) && set.Contains(key);
         }
 
         // 移除指定 key 的缓存数据（删除 key 或槽位时调用，释放内存）
+        // Remove cached data for a key (called when deleting a key or slot to free memory).
         private void RemoveCachedData(int slotId, string key)
         {
             if (_dataCache.TryGetValue(slotId, out var slotCache))
@@ -400,6 +420,7 @@ namespace EasyFramework
         }
 
         // 自动保存循环：遍历脏 key，用缓存的数据重放保存
+        // Auto-save loop: iterate dirty keys and replay saves using cached data.
         private async UniTask AutoSaveLoopAsync(CancellationToken ct)
         {
             while (!ct.IsCancellationRequested)
@@ -936,6 +957,7 @@ namespace EasyFramework
         }
 
         // 仅在 key 确实不存在时创建默认值并写回；损坏/不可读条目不会走到这里
+        // Create a default value and save only when the key truly does not exist; unreadable entries never reach here.
         private async UniTask<T> CreateDefaultAndSaveAsync<T>(int slotId, string key, CancellationToken ct)
             where T : new()
         {

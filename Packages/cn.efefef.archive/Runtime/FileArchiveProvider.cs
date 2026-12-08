@@ -7,7 +7,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-02 18:00:00
+ * ModifyTime:    2026-12-08 14:18:57
  * ScriptVersion: 0.5.0
  * Changelog:
  *   0.5.0  终审数据安全修复：
@@ -61,9 +61,11 @@ namespace EasyFramework.Archive
     /// </summary>
     public class FileArchiveProvider : IArchiveProvider
     {
-        private const uint FileMagic = 0x43524145; // "EARC" — 文件魔数标识
+        // "EARC" — 文件魔数标识 / "EARC" — file magic identifier
+        private const uint FileMagic = 0x43524145;
 
-        private const int FileFormatVersion = 2; // 文件格式版本：v2 起文件头内嵌原 key
+        // 文件格式版本：v2 起文件头内嵌原 key / File format version; v2 embeds the original key in the header
+        private const int FileFormatVersion = 2;
 
         // key 的 UTF-8 字节上限。100 字节 ≈ 100 个 ASCII / 33 个中文；
         // 实际可用长度还会被下面的完整路径预算进一步收紧（长 persistentDataPath 场景）。
@@ -74,9 +76,12 @@ namespace EasyFramework.Archive
 
         // 为 ".conflict.<17位时间戳>_n.bak" 与 ".<32位guid>.tmp" 预留的路径长度。
         private const int PathSuffixReserve = 40;
-        private const string ArchiveExtension = ".arc"; // 存档文件扩展名
-        private const string BackupExtension = ".bak"; // 备份文件扩展名
-        private const string MetaFile = "slot_meta.json"; // 槽位元数据文件名
+        // 存档文件扩展名 / Archive file extension
+        private const string ArchiveExtension = ".arc";
+        // 备份文件扩展名 / Backup file extension
+        private const string BackupExtension = ".bak";
+        // 槽位元数据文件名 / Slot metadata file name
+        private const string MetaFile = "slot_meta.json";
 
         private const string FallbackSalt = "EF.Archive.DefaultSalt";
 
@@ -84,21 +89,31 @@ namespace EasyFramework.Archive
         private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
         // ListKeys 对非 v2/不可读文件的告警只按槽位输出一次，避免编辑器面板周期刷新刷屏
+        // ListKeys 告警去重锁 / Lock for de-duplicating ListKeys warnings
         private readonly object _scanWarnLock = new();
+        // 已告警过的非 v2 槽位集合 / Slots already warned about for non-v2 entries
         private readonly HashSet<int> _nonV2WarnedSlots = new();
 
-        private readonly string _rootPath; // 存档根目录
-        private readonly ArchiveConfig _settings; // 全局配置引用
+        // 存档根目录 / Archive root directory
+        private readonly string _rootPath;
+        // 全局配置引用 / Global settings reference
+        private readonly ArchiveConfig _settings;
 
-        private readonly byte[] _salt; // 加密盐值（作为 PBKDF2 密钥材料）
+        // 加密盐值（作为 PBKDF2 密钥材料）/ Encryption salt used as PBKDF2 key material
+        private readonly byte[] _salt;
 
         // PBKDF2 的固定域分离常量：不绑定设备，换设备/重装后仍能解密自己的存档。
         private static readonly byte[] KeyDerivationSalt = Encoding.UTF8.GetBytes("EF.Archive.v2.KeyDerivation");
-        private volatile byte[] _cachedKey; // 缓存的 AES 密钥
-        private volatile byte[] _cachedMacKey; // 缓存的 HMAC-SHA256 密钥（与 AES 密钥同源但独立派生）
-        private readonly object _keyLock = new(); // 保护密钥缓存的锁
+        // 缓存的 AES 密钥 / Cached AES key
+        private volatile byte[] _cachedKey;
+        // 缓存的 HMAC-SHA256 密钥（与 AES 密钥同源但独立派生）
+        // Cached HMAC-SHA256 key (derived from the same source but independently of the AES key)
+        private volatile byte[] _cachedMacKey;
+        // 保护密钥缓存的锁 / Lock protecting the cached keys
+        private readonly object _keyLock = new();
 
-        private readonly Aes _cachedAes = Aes.Create(); // 池化 AES 实例（减少 GC）
+        // 池化 AES 实例（减少 GC）/ Pooled Aes instance to reduce GC
+        private readonly Aes _cachedAes = Aes.Create();
 
         // H-03：按 key 串行化写入（守卫校验 → 临时文件 → 备份轮转 → 原子替换）。
         // 用固定分片锁代替字典，避免 key 无限增长导致锁对象泄漏；不同 key 大多可并行，同 key 必串行。
@@ -357,6 +372,7 @@ namespace EasyFramework.Archive
         }
 
         // 备份恢复结果：解密数据、备份原始文件字节（用于自愈主文件）、来源路径
+        // Backup recovery result: decrypted data, raw backup bytes (for healing the main file), and source path.
         private sealed class BackupRecovery
         {
             public byte[] Decrypted;
@@ -622,6 +638,7 @@ namespace EasyFramework.Archive
         }
 
         // 同步保存槽位元数据
+        // Synchronously save slot metadata.
         public void SaveMetaSync(ArchiveSlotMeta meta)
         {
             string slotDir = GetSlotDirectory(meta.slotId);
@@ -698,6 +715,7 @@ namespace EasyFramework.Archive
         // 导致旧存档永久无法解密。改以配置的加密盐作为密钥材料、固定域常量作 PBKDF2 salt，
         // 派生结果只取决于配置；一次派生足够字节，前段作 AES 密钥、后段作独立 HMAC 密钥
         // （加解密与认证使用不同密钥材料，避免密钥复用）。
+        // Derive AES and HMAC keys (PBKDF2 + salt, cached and thread-safe).
         private byte[] GetOrCreateKey()
         {
             if (_cachedKey != null)
@@ -733,6 +751,7 @@ namespace EasyFramework.Archive
         }
 
         // 获取 HMAC 密钥：与 AES 密钥在同一次 PBKDF2 派生中产生
+        // Get the HMAC key, derived together with the AES key in the same PBKDF2 pass.
         private byte[] GetOrCreateMacKey()
         {
             GetOrCreateKey();
@@ -741,6 +760,7 @@ namespace EasyFramework.Archive
         }
 
         // AES-256-CBC 加密，返回 IV + 密文（复用缓存的 Aes 实例）
+        // AES-256-CBC encryption, returning IV + ciphertext (reuses the cached Aes instance).
         private byte[] Encrypt(byte[] plaintext)
         {
             byte[] key = GetOrCreateKey();
@@ -772,6 +792,7 @@ namespace EasyFramework.Archive
         #region Internal: Decryption & Verification
 
         // 解析文件头 → 校验内嵌 key → 验证 HMAC-SHA256 → 解密，失败时抛出 ArchiveCorruptedException
+        // Parse the header → verify the embedded key → verify HMAC-SHA256 → decrypt; throws ArchiveCorruptedException on failure.
         private byte[] DecryptAndVerify(byte[] fileData, string filePath, string expectedKey)
         {
             expectedKey ??= string.Empty;
@@ -855,6 +876,7 @@ namespace EasyFramework.Archive
         }
 
         // AES-256-CBC 解密（复用缓存的 Aes 实例）
+        // AES-256-CBC decryption (reuses the cached Aes instance).
         private byte[] Decrypt(byte[] ciphertext, byte[] iv)
         {
             byte[] key = GetOrCreateKey();
@@ -880,6 +902,7 @@ namespace EasyFramework.Archive
         #region Internal: File Format
 
         // 封装文件：[MAGIC 4B][VERSION 4B][keyLen 4B][UTF-8 key N B][IV 16B][cipherLen 4B][密文][HMAC-SHA256 32B]
+        // Pack a file: [MAGIC 4B][VERSION 4B][keyLen 4B][UTF-8 key N B][IV 16B][cipherLen 4B][cipher][HMAC-SHA256 32B].
         private byte[] PackFile(string key, byte[] encrypted, byte[] checksum)
         {
             byte[] keyBytes = Encoding.UTF8.GetBytes(key ?? string.Empty);
@@ -916,6 +939,8 @@ namespace EasyFramework.Archive
         private byte[] ComputeChecksum(string key, byte[] encrypted)
             => ComputeChecksum(Encoding.UTF8.GetBytes(key ?? string.Empty), encrypted);
 
+        // HMAC-SHA256 计算：key 非空时将数据拼接在 key 之后一并认证
+        // HMAC-SHA256: when the key is non-empty, authenticate key || data
         private byte[] ComputeChecksum(byte[] keyBytes, byte[] data)
         {
             using var hmac = new HMACSHA256(GetOrCreateMacKey());
@@ -930,6 +955,7 @@ namespace EasyFramework.Archive
         }
 
         // 常量时间比较（防时序攻击）
+        // Constant-time comparison (guards against timing attacks).
         private static bool ConstantTimeEquals(byte[] a, byte[] b)
         {
             if (a.Length != b.Length)
@@ -957,6 +983,7 @@ namespace EasyFramework.Archive
         }
 
         // 异步写入全部字节到指定路径（WriteThrough + Flush(true) 与同步路径/FileToolkit 对齐落盘强度）
+        // Asynchronously write all bytes to a path (WriteThrough + Flush(true) matches the sync path).
         private async UniTask WriteAllBytesAsync(string path, byte[] data, CancellationToken ct)
         {
             await UniTask.RunOnThreadPool(() =>
@@ -970,6 +997,7 @@ namespace EasyFramework.Archive
         }
 
         // 异步读取指定路径的全部字节（循环读取，防止部分读取）
+        // Asynchronously read all bytes from a path (looping to guard against partial reads).
         private async UniTask<byte[]> ReadAllBytesAsync(string path, CancellationToken ct)
         {
             return await UniTask.RunOnThreadPool(() =>
@@ -996,10 +1024,12 @@ namespace EasyFramework.Archive
         #region Internal: Path Helpers
 
         // 获取槽位目录路径
+        // Get the slot directory path.
         private string GetSlotDirectory(int slotId)
             => Path.Combine(_rootPath, $"Slot_{slotId}");
 
         // 确保指定槽位的存储目录存在
+        // Ensure the storage directory for a slot exists.
         private void EnsureSlotDirectory(int slotId)
         {
             string dir = GetSlotDirectory(slotId);
@@ -1262,6 +1292,8 @@ namespace EasyFramework.Archive
             }
         }
 
+        // 复制文件到侧车路径（不覆盖已存在文件），失败时返回错误信息
+        // Copy a file to a sidecar path without overwriting; returns an error message on failure
         private static bool TryCopyFile(string source, string dest, out string error)
         {
             try
@@ -1279,6 +1311,7 @@ namespace EasyFramework.Archive
         }
 
         // 尽量读满指定字节数（FileStream.Read 可能短读）
+        // Read as many bytes as requested (FileStream.Read may return short reads).
         private static bool TryReadExact(Stream stream, byte[] buffer, int offset, int count)
         {
             int total = 0;
