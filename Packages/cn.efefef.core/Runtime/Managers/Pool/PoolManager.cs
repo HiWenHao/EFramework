@@ -4,7 +4,7 @@
  * Author:          Alvin5100(Wang)
  * CreationTime:    2026-04-30 14:23:19
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-08 14:59:51
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -38,7 +38,10 @@ namespace EasyFramework
         /// </summary>
         public float CleanupTick { get; set; } = 5;
 
-        /// <summary>是否已暂停闲置超时轮询<para>Whether idle-timeout polling is paused</para></summary>
+        /// <summary>
+        /// 是否已暂停闲置超时轮询
+        /// <para>Whether idle-timeout polling is paused</para>
+        /// </summary>
         public bool IsPaused { get; private set; }
 
         // GameObjectPool 清理计时累计 / Accumulated GameObjectPool cleanup tick

@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-07-15 10:43:32
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-08 14:59:51
  * Version:       0.1
  * ===============================================
  */
@@ -827,22 +827,40 @@ namespace EasyFramework.Managers
     /// </summary>
     public enum PositionOrientationType
     {
-        /// <summary> 非屏幕坐标 <para>Not a screen coordinate</para> </summary>
+        /// <summary>
+        /// 非屏幕坐标
+        /// <para>Not a screen coordinate</para>
+        /// </summary>
         None,
 
-        /// <summary> 中心 <para>Center</para> </summary>
+        /// <summary>
+        /// 中心
+        /// <para>Center</para>
+        /// </summary>
         Center,
 
-        /// <summary> 左上 <para>Upper left</para> </summary>
+        /// <summary>
+        /// 左上
+        /// <para>Upper left</para>
+        /// </summary>
         UpperLeft,
 
-        /// <summary> 右上 <para>Upper right</para> </summary>
+        /// <summary>
+        /// 右上
+        /// <para>Upper right</para>
+        /// </summary>
         UpperRight,
 
-        /// <summary> 右下 <para>Lower right</para> </summary>
+        /// <summary>
+        /// 右下
+        /// <para>Lower right</para>
+        /// </summary>
         LowRight,
 
-        /// <summary> 左下 <para>Lower left</para> </summary>
+        /// <summary>
+        /// 左下
+        /// <para>Lower left</para>
+        /// </summary>
         LeftLower,
     }
 }

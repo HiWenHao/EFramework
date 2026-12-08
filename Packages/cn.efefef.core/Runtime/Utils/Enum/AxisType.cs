@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-07-04 08:40:26
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-08 14:59:51
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -17,9 +17,15 @@ namespace EasyFramework
     /// </summary>
     public enum AxisType
     {
-        /// <summary>水平轴<para>Horizontal axis</para></summary>
+        /// <summary>
+        /// 水平轴
+        /// <para>Horizontal axis</para>
+        /// </summary>
         Horizontal,
-        /// <summary>垂直轴<para>Vertical axis</para></summary>
+        /// <summary>
+        /// 垂直轴
+        /// <para>Vertical axis</para>
+        /// </summary>
         Vertical
     }
 }

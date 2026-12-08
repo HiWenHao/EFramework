@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 18:49:57
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-08 14:59:51
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -64,7 +64,10 @@ namespace EasyFramework
         /// </summary>
         public bool HasRunningProcedure => _instanceStack.Count > 0;
 
-        /// <summary>是否已暂停流程轮询<para>Whether procedure polling is paused</para></summary>
+        /// <summary>
+        /// 是否已暂停流程轮询
+        /// <para>Whether procedure polling is paused</para>
+        /// </summary>
         public bool IsPaused { get; private set; }
 
         void ISingleton.Init()

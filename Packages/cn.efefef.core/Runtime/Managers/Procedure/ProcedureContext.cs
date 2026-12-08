@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 18:46:41
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-08 14:59:51
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -50,7 +50,10 @@ namespace EasyFramework.Procedure
         /// </summary>
         public object Params { get; internal set; }
 
-        /// <summary>上下文是否已被释放<para>Whether the context has been disposed</para></summary>
+        /// <summary>
+        /// 上下文是否已被释放
+        /// <para>Whether the context has been disposed</para>
+        /// </summary>
         internal bool IsDisposed { get; set; }
 
         /// <summary>

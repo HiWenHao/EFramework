@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-02-14 11:43:10
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-08 14:59:51
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -62,7 +62,10 @@ namespace EasyFramework
         [SerializeField, HeaderPro("脚本版本号", "The script version")]
         private string _scriptVersion = "0.1";
 
-        /// <summary> 脚本版本号（新建/更新脚本头部注释时使用）<para>Script version (used when creating/updating script headers)</para> </summary>
+        /// <summary>
+        /// 脚本版本号（新建/更新脚本头部注释时使用）
+        /// <para>Script version (used when creating/updating script headers)</para>
+        /// </summary>
         public string ScriptVersion => _scriptVersion;
 
         public string ScriptNamespace => _scriptNamespace;
@@ -94,13 +97,19 @@ namespace EasyFramework
         [SerializeField, HeaderPro("内网资源地址", "Intranet resource address")]
         private string m_InnerUrl = "http://127.0.0.1:8080";
 
-        /// <summary> 内网资源地址 <para>Intranet resource address</para> </summary>
+        /// <summary>
+        /// 内网资源地址
+        /// <para>Intranet resource address</para>
+        /// </summary>
         public string InnerUrl => m_InnerUrl;
 
         [SerializeField, HeaderPro("备用服务器", "Standby resource server address")]
         private string m_StandbyUrl = "http://127.0.0.1:8080";
 
-        /// <summary> 备用资源地址 <para>Standby resource address</para> </summary>
+        /// <summary>
+        /// 备用资源地址
+        /// <para>Standby resource address</para>
+        /// </summary>
         public string StandbyUrl => m_StandbyUrl;
     }
 
@@ -139,13 +148,19 @@ namespace EasyFramework
         [SerializeField, HeaderPro("UI 设计基准分辨率宽", "UI design reference width for CanvasScaler ScaleWithScreenSize")]
         private float _uiDesignWidth = 1920f;
 
-        /// <summary> UI 设计基准分辨率宽 <para>UI design reference width</para> </summary>
+        /// <summary>
+        /// UI 设计基准分辨率宽
+        /// <para>UI design reference width</para>
+        /// </summary>
         public float UIDesignWidth => _uiDesignWidth;
 
         [SerializeField, HeaderPro("UI 设计基准分辨率高", "UI design reference height for CanvasScaler ScaleWithScreenSize")]
         private float _uiDesignHeight = 1080f;
 
-        /// <summary> UI 设计基准分辨率高 <para>UI design reference height</para> </summary>
+        /// <summary>
+        /// UI 设计基准分辨率高
+        /// <para>UI design reference height</para>
+        /// </summary>
         public float UIDesignHeight => _uiDesignHeight;
     }
 }

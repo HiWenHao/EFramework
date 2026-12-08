@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-27 14:10:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-08 14:59:51
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -29,11 +29,20 @@ namespace EasyFramework
         // State node: state name plus enter/exit callbacks
         private sealed class StateNode
         {
-            /// <summary>状态名（日志用）<para>State name (for logs)</para></summary>
+            /// <summary>
+            /// 状态名（日志用）
+            /// <para>State name (for logs)</para>
+            /// </summary>
             public readonly string Name;
-            /// <summary>进入回调<para>Enter callback</para></summary>
+            /// <summary>
+            /// 进入回调
+            /// <para>Enter callback</para>
+            /// </summary>
             public readonly Action OnEnter;
-            /// <summary>退出回调<para>Exit callback</para></summary>
+            /// <summary>
+            /// 退出回调
+            /// <para>Exit callback</para>
+            /// </summary>
             public readonly Action OnExit;
 
             /// <summary>
