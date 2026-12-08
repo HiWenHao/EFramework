@@ -3,8 +3,8 @@
  * Describe:        升级版本的Image组件
  * Author:          Alvin8412
  * CreationTime:    2026-05-23 15:19:01
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-12-04 18:35:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.3
  * ===============================================
  */
@@ -31,11 +31,11 @@ namespace EasyFramework.Ui
         /// <summary>圆角着色器名称 <para>Name of the rounded-corner shader</para></summary>
         public const string RoundedRectangleShaderName = "UI/RoundedRectangle";
 
-        //  http 地址前缀与图集内部去重键前缀（不会与 http URL 或资源路径冲突）
+        //  http 地址前缀与图集内部去重键前缀（不会与 http URL 或资源路径冲突） / HTTP address prefix and internal atlas dedup-key prefix (won't collide with HTTP URLs or resource paths)
         private const string HttpPrefix = "http";
         private const string AtlasKeyPrefix = "atlas://";
 
-        //  圆角弧度上限、默认值与几何常量
+        //  圆角弧度上限、默认值与几何常量 / Rounded-corner arc cap, default value and geometry constants
         private const int MaxCornerArc = 200;
         private const float DefaultCornerArc = 10f;
         private const float HalfRatio = 0.5f;
@@ -43,38 +43,50 @@ namespace EasyFramework.Ui
         private const float GrayOff = 0f;
         private const float MinScale = 0.0001f;
 
-        //  圆角参数占用的顶点通道：uv1/uv2/uv3
+        //  圆角参数占用的顶点通道：uv1/uv2/uv3 / Vertex channels used by rounded-corner parameters: uv1/uv2/uv3
         private const AdditionalCanvasShaderChannels RequiredShaderChannels =
             AdditionalCanvasShaderChannels.TexCoord1
             | AdditionalCanvasShaderChannels.TexCoord2
             | AdditionalCanvasShaderChannels.TexCoord3;
 
         [HeaderPro("设置", "Settings", HeaderProType.Title)] [HeaderPro("资源地址", "Address")] [SerializeField]
-        private string address; //  当前图片地址或图集去重键
+        // 当前图片地址或图集去重键 / Current image address or atlas dedup key
+        private string address;
 
         [HeaderPro("圆角弧度", "Corner Arc")] [SerializeField] [Range(0, MaxCornerArc)]
-        private float cornerArc = DefaultCornerArc; //  圆角弧度
+        // 圆角弧度 / Corner arc radius
+        private float cornerArc = DefaultCornerArc;
 
         [HeaderPro("材质类型", "Material Type")] [SerializeField]
-        private ImageProMaterialType imageProMaterialType = ImageProMaterialType.Default; //  材质类型
+        // 材质类型 / Material type
+        private ImageProMaterialType imageProMaterialType = ImageProMaterialType.Default;
 
-        private static readonly int GrayScaleAmount = Shader.PropertyToID("_GrayScaleAmount"); //  灰度属性 ID
+        // 灰度属性 ID / Grayscale property ID
+        private static readonly int GrayScaleAmount = Shader.PropertyToID("_GrayScaleAmount");
 
-        private static Shader _roundedRectangleShader; //  圆角 shader 缓存
+        // 圆角 shader 缓存 / Cached rounded-corner shader
+        private static Shader _roundedRectangleShader;
 
-        private static Shader _defaultGrayShader; //  灰度 shader 缓存
+        // 灰度 shader 缓存 / Cached grayscale shader
+        private static Shader _defaultGrayShader;
 
-        //  圆角参数全走顶点通道，材质无逐图状态，可全局共享；灰度只有开关两态，拆两个共享实例切换。
+        //  圆角参数全走顶点通道，材质无逐图状态，可全局共享；灰度只有开关两态，拆两个共享实例切换。 / Rounded-corner parameters use vertex channels only, so the material has no per-image state and can be shared globally; grayscale has only on/off states, so two shared instances are swapped
         private static Material _sharedRoundMaterial;
         private static Material _sharedGrayOnMaterial;
         private static Material _sharedGrayOffMaterial;
 
-        private bool _isGray = true; //  当前灰度状态，决定引用哪个共享灰度材质
-        private UIVertex _vertexScratch; //  mesh 遍历复用，避免逐顶点 GC
-        private CancellationTokenSource _loadCts; // HTTP 下载取消令牌
-        private IDisposable _assetHandle; // 当前资源加载句柄，换图/销毁时释放
-        private bool _isHttpSprite; // 当前 sprite 是否由 HTTP 下载生成（纹理归本组件所有）
-        private bool _isAtlasSprite; // 当前 sprite 是否来自图集，用于区分同名的地址键
+        // 当前灰度状态，决定引用哪个共享灰度材质 / Current grayscale state, deciding which shared grayscale material to reference
+        private bool _isGray = true;
+        // mesh 遍历复用，避免逐顶点 GC / Reused while iterating the mesh to avoid per-vertex GC
+        private UIVertex _vertexScratch;
+        // HTTP 下载取消令牌 / Cancellation token for the HTTP download
+        private CancellationTokenSource _loadCts;
+        // 当前资源加载句柄，换图/销毁时释放 / Current asset handle, released on image change/destruction
+        private IDisposable _assetHandle;
+        // 当前 sprite 是否由 HTTP 下载生成（纹理归本组件所有） / Whether the current sprite came from an HTTP download (texture owned by this component)
+        private bool _isHttpSprite;
+        // 当前 sprite 是否来自图集，用于区分同名的地址键 / Whether the current sprite is from an atlas, to disambiguate identically named address keys
+        private bool _isAtlasSprite;
 
         /// <summary>
         /// 默认纹理下载器 —— 所有 <see cref="ImagePro"/> 实例共享。通过 <see cref="SetTextureDownloader"/> 替换
@@ -155,7 +167,7 @@ namespace EasyFramework.Ui
 
         #region 内部函数 - Private Functions
 
-        //  按当前材质类型创建并应用材质
+        //  按当前材质类型创建并应用材质 / Create and apply the material per the current material type
         private void ApplyMaterialType()
         {
             switch (imageProMaterialType)
@@ -187,7 +199,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        //  查找并缓存 shader，缺失时报错
+        //  查找并缓存 shader，缺失时报错 / Find and cache a shader, log an error if missing
         private Shader GetShader(string shaderName, ref Shader cache)
         {
             if (cache != null)
@@ -199,7 +211,7 @@ namespace EasyFramework.Ui
             return cache;
         }
 
-        //  检查圆角弧度，不能超过短边的一半；rect 由调用方传入，避免重复读 rectTransform.rect
+        //  检查圆角弧度，不能超过短边的一半；rect 由调用方传入，避免重复读 rectTransform.rect / Clamp the corner arc to at most half the shorter side; the caller passes rect to avoid re-reading rectTransform.rect
         private float CheckConnerArc(Rect rect)
         {
             //  shader 使用 RectTransform 本地坐标，因此这里也用本地尺寸，不再乘 lossyScale
@@ -208,7 +220,7 @@ namespace EasyFramework.Ui
             return Mathf.Clamp(cornerArc, 0f, Mathf.Max(0f, maxConnerSize));
         }
 
-        //  灰度材质只有开关两态，用两个静态共享实例切换，避免 clone 材质打断合批。
+        //  灰度材质只有开关两态，用两个静态共享实例切换，避免 clone 材质打断合批。 / Grayscale has only on/off states; two static shared instances are swapped to avoid cloning materials and breaking batching
         private Material GetSharedGrayMaterial(bool isGray)
         {
             if (isGray)
@@ -228,7 +240,7 @@ namespace EasyFramework.Ui
         }
 
         //  计算一个屏幕像素对应的本地单位数，供 shader 做恒定宽度的抗锯齿
-        //  CanvasScaler.scaleFactor 不体现在 lossyScale 中，需显式相乘
+        //  CanvasScaler.scaleFactor 不体现在 lossyScale 中，需显式相乘 / CanvasScaler.scaleFactor is not reflected in lossyScale; multiply explicitly
         private float CalculatePixelWidth()
         {
             float scale = Mathf.Max(Mathf.Abs(rectTransform.lossyScale.x), MinScale);
@@ -238,7 +250,7 @@ namespace EasyFramework.Ui
             return 1f / (scale * scaleFactor);
         }
 
-        //  取消正在进行的 HTTP 下载，并释放令牌源
+        //  取消正在进行的 HTTP 下载，并释放令牌源 / Cancel any in-flight HTTP download and dispose the token source
         private void CancelLoading()
         {
             //  先摘除引用再操作，避免令牌回调重入时二次释放
@@ -251,14 +263,14 @@ namespace EasyFramework.Ui
             cts.Dispose();
         }
 
-        //  释放当前资源句柄（幂等，Dispose 内部已保证）
+        //  释放当前资源句柄（幂等，Dispose 内部已保证） / Release the current asset handle (idempotent, guaranteed by Dispose)
         private void ReleaseAssetHandle()
         {
             _assetHandle?.Dispose();
             _assetHandle = null;
         }
 
-        //  清理当前 sprite：HTTP 纹理与图集克隆都归本组件所有需显式销毁，普通资源路径只释放句柄
+        //  清理当前 sprite：HTTP 纹理与图集克隆都归本组件所有需显式销毁，普通资源路径只释放句柄 / Clear the current sprite: HTTP textures and atlas clones are owned by this component and must be destroyed; plain asset paths only release the handle
         private void ClearCurrentSprite(bool wasHttp)
         {
             if (wasHttp)
@@ -280,7 +292,7 @@ namespace EasyFramework.Ui
             _isAtlasSprite = false;
         }
 
-        //  销毁图集 GetSprite 产生的克隆 Sprite（纹理仍归图集持有，只销毁克隆本身）
+        //  销毁图集 GetSprite 产生的克隆 Sprite（纹理仍归图集持有，只销毁克隆本身） / Destroy the clone Sprite produced by atlas GetSprite (the texture is still owned by the atlas; destroy only the clone)
         private void DestroyAtlasSprite()
         {
             _isAtlasSprite = false;
@@ -290,14 +302,14 @@ namespace EasyFramework.Ui
             ReleaseAssetHandle();
         }
 
-        //  卸载当前图片，无论 address 是否为空都要释放可能存在的句柄
+        //  卸载当前图片，无论 address 是否为空都要释放可能存在的句柄 / Unload the current image; release any handle even when address is empty
         private void UnloadInternal()
         {
             ClearCurrentSprite(_isHttpSprite);
             address = null;
         }
 
-        //  销毁 HTTP 下载生成的 Sprite + Texture
+        //  销毁 HTTP 下载生成的 Sprite + Texture / Destroy the Sprite + Texture created from an HTTP download
         private void DestroyHttpSprite()
         {
             _isHttpSprite = false;
@@ -310,7 +322,7 @@ namespace EasyFramework.Ui
             sprite = null;
         }
 
-        //  默认实现：使用 UnityWebRequest 下载纹理
+        //  默认实现：使用 UnityWebRequest 下载纹理 / Default implementation: download a texture with UnityWebRequest
         private static async UniTask<Texture2D> DefaultLoadTextureAsync(string url, CancellationToken token)
         {
             using var request = UnityEngine.Networking.UnityWebRequestTexture.GetTexture(url);
@@ -321,7 +333,7 @@ namespace EasyFramework.Ui
                 : UnityEngine.Networking.DownloadHandlerTexture.GetContent(request);
         }
 
-        //  加载图集精灵：地址由两个参数分别记录，精灵名中的分隔符不会造成误解析
+        //  加载图集精灵：地址由两个参数分别记录，精灵名中的分隔符不会造成误解析 / Load an atlas sprite: address is stored as two separate parameters so separators in the sprite name cannot be misparsed
         private async UniTask<Sprite> SetAtlasSpriteInternal(string atlasName, string spriteName)
         {
             string key = $"{AtlasKeyPrefix}{atlasName}/{spriteName}";

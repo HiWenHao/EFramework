@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2023-02-13 16:32:16
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-07-14
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.6
  * ===============================================
  */
@@ -25,36 +25,54 @@ namespace EasyFramework.Ui
     {
         /// <summary>
         /// 绑定数据（运行时）
+        /// <para>Binding data (runtime)</para>
         /// </summary>
         [Serializable]
         public class BindData
         {
 #if UNITY_EDITOR
-            /// <summary> 是否禁用该绑定 </summary>
+            /// <summary>
+            /// 是否禁用该绑定
+            /// <para>Whether this binding is disabled</para>
+            /// </summary>
             [HeaderPro("禁用", "Disabled")] [SerializeField]
             public bool Disabled;
 #endif
-            /// <summary> 组件全称 </summary>
+            /// <summary>
+            /// 组件全称
+            /// <para>Full component name</para>
+            /// </summary>
             [HeaderPro("组件全称", "Real Name")] [SerializeField]
             public string RealName;
 
-            /// <summary> 脚本名 - Resolve 的查找 key </summary>
+            /// <summary>
+            /// 脚本名 - Resolve 的查找 key
+            /// <para>Script name - the lookup key used by Resolve</para>
+            /// </summary>
             [HeaderPro("脚本名", "Script Name")] [SerializeField]
             public string ScriptName;
 
-            /// <summary> 组件 </summary>
+            /// <summary>
+            /// 组件
+            /// <para>The component</para>
+            /// </summary>
             [HeaderPro("组件", "Component")] [SerializeField]
             public Component BindCom;
         }
 
-        /// <summary> 待绑定列表 </summary>
+        /// <summary>
+        /// 待绑定列表
+        /// <para>The list of bindings</para>
+        /// </summary>
         [HeaderPro("绑定", "Binding", HeaderProType.Title)]
         [HeaderPro("待绑定列表", "Bind Data List")]
         [SerializeField]
         public List<BindData> BindDatas = new List<BindData>();
 
-        /// <summary> 是否为子面板（只能由 UiManager.AddChild 创建，禁止 OpenView 独立打开） </summary>
+        /// <summary>
+        /// 是否为子面板（只能由 UiManager.AddChild 创建，禁止 OpenView 独立打开）
         /// <para>Whether this is a child view (created only via UiManager.AddChild; independent OpenView is forbidden).</para>
+        /// </summary>
         [HeaderPro("子面板", "Child View", HeaderProType.Title)]
         [HeaderPro("作为子面板", "Is Child")]
         [SerializeField]
@@ -70,55 +88,90 @@ namespace EasyFramework.Ui
         [SerializeField]
         public bool AutoDestroy = true;
 
-        /// <summary> 缓存销毁倒计时（秒）：仅在 AutoDestroy 勾选时生效 </summary>
+        /// <summary>
+        /// 缓存销毁倒计时（秒）：仅在 AutoDestroy 勾选时生效
         /// <para>Cache destroy countdown in seconds; effective only when AutoDestroy is enabled.</para>
+        /// </summary>
         [HeaderPro("缓存销毁倒计时（秒）", "Cache Destroy Countdown (s)")] [SerializeField]
         public float AutoDestroyCountdown = 10.0f;
 
-        /// <summary> 页面类型 </summary>
+        /// <summary>
+        /// 页面类型
+        /// <para>View type</para>
+        /// </summary>
         [HeaderPro("视图", "View", HeaderProType.Title)]
         [HeaderPro("页面类型", "View Type")]
         [SerializeField]
         public UIViewType ViewType = UIViewType.Page;
 
-        /// <summary> 页面关闭时反播打开动画 </summary>
+        /// <summary>
+        /// 页面关闭时反播打开动画
+        /// <para>Whether to play the open animation in reverse on close</para>
+        /// </summary>
         [HeaderPro("关闭反播动画", "Close Reverse Animation")] [SerializeField]
         public bool CloseViewReverseAnimation;
 
-        /// <summary> 页面打开时的动画类型 </summary>
+        /// <summary>
+        /// 页面打开时的动画类型
+        /// <para>Animation type when the view opens</para>
+        /// </summary>
         [HeaderPro("打开动画类型", "Open Animation Type")] [SerializeField]
         public UiViewAnimationType ViewAnimationType = UiViewAnimationType.Scale;
 
 #if UNITY_EDITOR
-        /// <summary> 命名空间 </summary>
+        /// <summary>
+        /// 命名空间
+        /// <para>Namespace</para>
+        /// </summary>
         [HeaderPro("代码生成", "Code Generation", HeaderProType.Title)]
         [HeaderPro("命名空间", "Namespace")]
         [SerializeField]
         public string Namespace;
 
-        /// <summary> 脚本说明 </summary>
+        /// <summary>
+        /// 脚本说明
+        /// <para>Script description</para>
+        /// </summary>
         [HeaderPro("脚本说明", "Description")] [SerializeField]
         public string Describe = "Please modify the description.";
 
-        /// <summary> 预制件路径 </summary>
+        /// <summary>
+        /// 预制件路径
+        /// <para>Prefab path</para>
+        /// </summary>
         [HeaderPro("预制件路径", "Prefab Path")] [SerializeField]
         public string PrefabPath;
 
-        /// <summary> 脚本路径 </summary>
+        /// <summary>
+        /// 脚本路径
+        /// <para>Script path</para>
+        /// </summary>
         [HeaderPro("脚本路径", "Script Path")] [SerializeField]
         public string ScriptPath;
 
-        /// <summary> 是否创建预制件 </summary>
+        /// <summary>
+        /// 是否创建预制件
+        /// <para>Whether to create a prefab</para>
+        /// </summary>
         [HeaderPro("创建预制件", "Create Prefab")] [SerializeField]
         public bool CreatePrefab;
 
-        /// <summary> 绑定列表是否收起（编辑器 UI 状态，不序列化） </summary>
+        /// <summary>
+        /// 绑定列表是否收起（编辑器 UI 状态，不序列化）
+        /// <para>Whether the binding list is collapsed (editor UI state, not serialized)</para>
+        /// </summary>
         [NonSerialized] public bool PackUpBindList = true;
 
-        /// <summary> 通过类型排序（编辑器 UI 状态，不序列化） </summary>
+        /// <summary>
+        /// 通过类型排序（编辑器 UI 状态，不序列化）
+        /// <para>Whether to sort by type (editor UI state, not serialized)</para>
+        /// </summary>
         [NonSerialized] public bool SortByType = true;
 
-        /// <summary> 通过名字长度排序（编辑器 UI 状态，不序列化） </summary>
+        /// <summary>
+        /// 通过名字长度排序（编辑器 UI 状态，不序列化）
+        /// <para>Whether to sort by name length (editor UI state, not serialized)</para>
+        /// </summary>
         [NonSerialized] public bool SortByNameLength = true;
 #endif
 
@@ -128,7 +181,7 @@ namespace EasyFramework.Ui
         /// 按 ScriptName 从 BindDatas 取出已序列化的精确组件引用。
         /// <para>· key 用 ScriptName，不用 RealName → 运行时改名 GameObject 不影响绑定。</para>
         /// </summary>
-        /// <param name="scriptName">绑定的脚本字段名（如 "Img_Head"）</param>
+        /// <param name="scriptName">绑定的脚本字段名（如 "Img_Head"）<para>The bound script field name (e.g. "Img_Head")</para></param>
         public T Resolve<T>(string scriptName) where T : Component
         {
             var bindData = BindDatas.Find(d => d.ScriptName == scriptName);

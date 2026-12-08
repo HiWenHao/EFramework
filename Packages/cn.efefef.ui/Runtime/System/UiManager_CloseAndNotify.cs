@@ -4,7 +4,7 @@
  * Author:           Alvin5100
  * CreationTime:     2026-07-02 16:10:00
  * ModifyAuthor:     Alvin5100
- * ModifyTime:       2026-07-02
+ * ModifyTime:       2026-12-08 15:16:24
  * ScriptVersion:    0.7
  * ================================================
  */
@@ -54,6 +54,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 关闭 TCloseView 并对前驱执行 typed 注入的统一流程。
+        /// <para>Unified flow that closes TCloseView and performs typed injection into its predecessor</para>
         /// </summary>
         private async UniTask CloseAndNotifyCore<TCloseView, TEnableView>(Action<IUiView> inject)
             where TCloseView : IUiView

@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-11-23 18:45:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-23 18:51:52
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -30,14 +30,18 @@ namespace EasyFramework.Ui
         /// <summary>是否随屏幕变化自动刷新 <para>Whether to refresh automatically on screen changes</para></summary>
         [SerializeField] private bool autoRefresh = true;
 
-        //  全屏基准锚点：禁用或安全区无效时恢复为全屏拉伸
+        //  全屏基准锚点：禁用或安全区无效时恢复为全屏拉伸 / Full-screen baseline anchors: restore to full-screen stretch when disabled or the safe area is invalid
         private static readonly Vector2 FullMinAnchor = Vector2.zero;
         private static readonly Vector2 FullMaxAnchor = Vector2.one;
 
+        // 缓存的 RectTransform / Cached RectTransform
         private RectTransform _rect;
+        // 上次应用时的屏幕尺寸 / Screen size at the last application
         private Vector2 _lastScreenSize;
+        // 上次应用时的安全区矩形 / Safe-area rect at the last application
         private Rect _lastSafeArea;
-        private bool _applied; //  当前是否已应用安全区
+        // 当前是否已应用安全区 / Whether the safe area is currently applied
+        private bool _applied;
 
         private void Awake()
         {

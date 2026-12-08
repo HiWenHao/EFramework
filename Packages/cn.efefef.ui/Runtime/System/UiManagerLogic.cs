@@ -4,7 +4,7 @@
  * Author:           Alvin8412
  * CreationTime:     2026-04-03 22:11:25
  * ModifyAuthor:     Alvin5100
- * ModifyTime:       2026-12-05 22:40:33
+ * ModifyTime:       2026-12-08 15:16:24
  * ScriptVersion:    0.5
  * ===============================================
  */
@@ -273,7 +273,7 @@ namespace EasyFramework.Ui
             UpdateChildCacheAutoDestroy(realElapse);
         }
 
-        // 重建框架自建 EventSystem：输入模块与层级同 Init，供让位后场景实例消失或自建失活时补位
+        // 重建框架自建 EventSystem：输入模块与层级同 Init，供让位后场景实例消失或自建失活时补位 / Rebuild the framework-owned EventSystem (same input module and hierarchy as Init) to fill in after a scene instance disappears or the owned one deactivates
         private void RebuildOwnedEventSystem()
         {
             var rebuilt = new GameObject("EventSystem");
@@ -354,13 +354,13 @@ namespace EasyFramework.Ui
         //  Overlay 相机只有被挂进相机的相机栈才会渲染。默认跟随 Camera.main；用户可通过
         //  SetRenderCamera 指定渲染相机，指定后不再自动跟随，清空后回退到 Camera.main。
 
-        //  当前渲染目标相机（自动找到的 MainCamera 或用户指定的）
+        //  当前渲染目标相机（自动找到的 MainCamera 或用户指定的） / Current render-target camera (auto-found MainCamera or user-assigned)
         private Camera _renderCamera;
 
-        //  是否处于用户接管模式：true 时停止自动寻找 MainCamera
+        //  是否处于用户接管模式：true 时停止自动寻找 MainCamera / Whether the user has taken over; when true, stop auto-finding MainCamera
         private bool _cameraModeManual;
 
-        //  MainCamera 缺失只报一次，恢复后重置，避免每帧刷屏
+        //  MainCamera 缺失只报一次，恢复后重置，避免每帧刷屏 / Report a missing MainCamera once, reset on recovery, to avoid per-frame log spam
         private bool _mainCameraMissingReported;
 
         /// <summary>
@@ -379,7 +379,7 @@ namespace EasyFramework.Ui
                 AttachUICameraTo(target);
         }
 
-        // 从当前渲染相机栈剥离；渲染器未就绪导致未挂载时也安全
+        // 从当前渲染相机栈剥离；渲染器未就绪导致未挂载时也安全 / Detach from the current render camera stack; safe even when not attached because the renderer was not ready
         private void DetachUICamera()
         {
             if (!UICamera || !_renderCamera)
@@ -388,7 +388,7 @@ namespace EasyFramework.Ui
             data.cameraStack.Remove(UICamera);
         }
 
-        // 挂载到指定相机（渲染器未就绪时跳过，Update 每帧幂等重试）
+        // 挂载到指定相机（渲染器未就绪时跳过，Update 每帧幂等重试） / Attach to the given camera (skip if renderer not ready; Update retries idempotently each frame)
         private void AttachUICameraTo(Camera target)
         {
             if (!UICamera || !target)
@@ -409,10 +409,10 @@ namespace EasyFramework.Ui
         //  子节点锚点按父 rect 本地尺寸测量）；localScale = S。子树按设计坐标系布局，
         //  渲染时经 S 缩放铺满屏幕。缩放不能挂在 SafeArea 上（其锚点/offset 由 SafeAreaFitter 管理）。
 
-        //  设计缩放节点（UIRoot 的子、SafeArea 的父）
+        //  设计缩放节点（UIRoot 的子、SafeArea 的父） / Design-scale node (child of UIRoot, parent of SafeArea)
         private RectTransform _designScaleRect;
 
-        //  上次应用缩放时的屏幕尺寸（仅变化时重算）
+        //  上次应用缩放时的屏幕尺寸（仅变化时重算） / Screen size at the last scale application (recompute only on change)
         private Vector2 _lastDesignScaleScreen;
 
         /// <summary>
@@ -433,7 +433,7 @@ namespace EasyFramework.Ui
             designRect.offsetMax = -margin;
         }
 
-        //  分辨率变化时重算设计缩放
+        //  分辨率变化时重算设计缩放 / Recompute the design scale when resolution changes
         private void RefreshDesignScale()
         {
             Vector2 screen = new Vector2(Screen.width, Screen.height);
@@ -443,7 +443,7 @@ namespace EasyFramework.Ui
                 ApplyDesignScale(_designScaleRect);
         }
 
-        //  设计缩放系数：min(screen/design)
+        //  设计缩放系数：min(screen/design) / Design scale factor: min(screen/design)
         private float ComputeDesignScale()
         {
             Vector2 design = ReadDesignResolution();
@@ -452,7 +452,7 @@ namespace EasyFramework.Ui
             return Mathf.Min(Screen.width / design.x, Screen.height / design.y);
         }
 
-        //  设计基准分辨率真源：ProjectConfig.AppConst；未配置或值非法时回落屏幕宽高（不缩放）
+        //  设计基准分辨率真源：ProjectConfig.AppConst；未配置或值非法时回落屏幕宽高（不缩放） / Source of truth for design resolution: ProjectConfig.AppConst; unconfigured or invalid values fall back to screen size (no scaling)
         private static Vector2 ReadDesignResolution()
         {
             if (!EFC.Projects || EFC.Projects.AppConst == null)

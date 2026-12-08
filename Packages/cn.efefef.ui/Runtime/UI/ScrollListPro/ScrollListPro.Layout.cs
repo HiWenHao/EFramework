@@ -3,8 +3,8 @@
  * Describe:        ScrollListPro 分部类 — 布局计算、累积位置与可见范围
  * Author:          Alvin8412
  * CreationTime:    2026-11-26 15:40:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-26 15:40:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -16,7 +16,7 @@ namespace EasyFramework.Ui
 {
     public partial class ScrollListPro
     {
-        // 确保必要引用全都存在
+        // 确保必要引用全都存在 / Ensure all required references exist
         private void EnsureReferences()
         {
             if (scrollRect == null)
@@ -51,7 +51,7 @@ namespace EasyFramework.Ui
             StripConflictingLayoutComponents(_contentRect);
         }
 
-        // 清空全部
+        // 清空全部 / Clear everything
         private void ClearAll()
         {
             // 先取消在飞动画并复位瞬时状态：否则动画下一帧仍写 _itemSizes[index]，
@@ -85,7 +85,7 @@ namespace EasyFramework.Ui
         }
 
         // 移除 content 上的 LayoutGroup、ContentSizeFitter 和 AspectRatioFitter。
-        // 本组件完全手动管理 content 的布局，任何自动布局组件都会产生冲突。
+        // 本组件完全手动管理 content 的布局，任何自动布局组件都会产生冲突。 / This component fully manages content layout manually; any auto-layout component would conflict
         private static void StripConflictingLayoutComponents(RectTransform content)
         {
             bool stripped = false;
@@ -120,13 +120,13 @@ namespace EasyFramework.Ui
                     "本组件手动管理 content 布局，这些组件会导致定位异常。");
         }
 
-        // 获取元素尺寸
+        // 获取元素尺寸 / Get item size
         private float GetItemSize(int index)
         {
             return OnGetItemSize != null ? Mathf.Max(1f, OnGetItemSize(index)) : _prefabDefaultSize;
         }
 
-        // 计算最大滚动偏移 
+        // 计算最大滚动偏移 / Compute the maximum scroll offset
         private float GetMaxScrollOffset()
         {
             float totalSize = CalculateTotalSize();
@@ -135,7 +135,7 @@ namespace EasyFramework.Ui
 
         // 结构变更（插入/删除）在视口上方时，后续 item 的累积位置会整体平移，
         // 必须同步补偿滚动偏移，否则画面会跳一格。操作点在视口内/下方时无需补偿。
-        // 数据已变更、RebuildCumulativePositions 之后调用。
+        // 数据已变更、RebuildCumulativePositions 之后调用。 / Call after data changes and RebuildCumulativePositions
         private void CompensateOffsetForStructuralChange(int index, float cumDelta)
         {
             if (!IsInitialized || Mathf.Approximately(cumDelta, 0f)) return;
@@ -147,7 +147,7 @@ namespace EasyFramework.Ui
             SetContentScrollOffset(newOffset);
         }
 
-        // 全量重建 
+        // 全量重建 / Full rebuild
         private void FullRebuild()
         {
             for (int i = _activeItems.Count - 1; i >= 0; i--)
@@ -169,7 +169,7 @@ namespace EasyFramework.Ui
 
         // Content 布局设置 ================================================================
 
-        // 应用content布局
+        // 应用content布局 / Apply content layout
         private void ApplyContentLayout(bool preserveScroll = true)
         {
             float total = CalculateTotalSize();
@@ -227,7 +227,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 计算总尺寸
+        // 计算总尺寸 / Compute the total size
         private float CalculateTotalSize()
         {
             float total = 0f;
@@ -243,7 +243,7 @@ namespace EasyFramework.Ui
             return total;
         }
 
-        // 计算索引从 0 到index的累积偏移（含间距），未初始化时回退到线性计算
+        // 计算索引从 0 到index的累积偏移（含间距），未初始化时回退到线性计算 / Compute the cumulative offset from index 0 to index (including spacing); fall back to linear calculation when uninitialized
         private float GetCumulativePosition(int index)
         {
             if (index <= 0) return 0f;
@@ -256,7 +256,7 @@ namespace EasyFramework.Ui
             return pos;
         }
 
-        // 重建累积位置数组 _itemSizes 变更后调用，fromIndex=0 表示全量重建。
+        // 重建累积位置数组 _itemSizes 变更后调用，fromIndex=0 表示全量重建。 / Rebuild the cumulative-position array; call after _itemSizes changes, fromIndex=0 means full rebuild
         private void RebuildCumulativePositions(int fromIndex = 0)
         {
             if (_cumulativePositions.Count != _itemSizes.Count)
@@ -282,7 +282,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 二分查找第一个可见 item 索引。返回第一个结束位置 > scrollOffset 的索引。
+        // 二分查找第一个可见 item 索引。返回第一个结束位置 > scrollOffset 的索引。 / Binary-search the first visible item index; returns the first index whose end position > scrollOffset
         private int BinarySearchVisibleIndex(float scrollOffset)
         {
             // 上界取两数组较小值，防止批处理期间长度失配时 _itemSizes[mid] 越界
@@ -304,7 +304,7 @@ namespace EasyFramework.Ui
 
         // 可视区域计算 ================================================================
 
-        // 获取视窗尺寸
+        // 获取视窗尺寸 / Get viewport size
         private float GetViewportSize()
         {
             if (_viewportRect == null) return 0f;
@@ -313,7 +313,7 @@ namespace EasyFramework.Ui
                 : _viewportRect.rect.width;
         }
 
-        // 获取内容滚动偏移
+        // 获取内容滚动偏移 / Get content scroll offset
         private float GetContentScrollOffset()
         {
             return direction == Direction.Vertical
@@ -321,7 +321,7 @@ namespace EasyFramework.Ui
                 : -_contentRect.anchoredPosition.x;
         }
 
-        // 计算可见范围
+        // 计算可见范围 / Compute the visible range
         private (int firstIndex, int lastIndex) CalculateVisibleRange()
         {
             int count = _itemSizes.Count;

@@ -3,8 +3,8 @@
  * Describe:        This script is used to custom UGUI`s button.
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2022-10-26 16:43:48
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-23 15:15:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.5
  * ===============================================
  */
@@ -27,7 +27,7 @@ namespace EasyFramework.Ui
     [RequireComponent(typeof(CanvasRenderer))]
     public class ButtonPro : Selectable, IPointerClickHandler, IPointerMoveHandler, ISubmitHandler, ICancelHandler
     {
-        //  双击所需的连续点击次数
+        //  双击所需的连续点击次数 / Number of consecutive clicks required for a double-click
         private const int DoubleClickCount = 2;
 
         /// <summary>
@@ -201,24 +201,41 @@ namespace EasyFramework.Ui
         [HeaderPro("状态变化", "State Changed")]
         public UnityEvent<ButtonProState> onStateChanged = new UnityEvent<ButtonProState>();
 
-        private Coroutine _longPressCoroutine;      //  用于检测长按
-        private Coroutine _keepPressCoroutine;      //  用于循环持续按压
-        private Coroutine _clickDelayCoroutine;     //  用于延迟单击等待双击
-        private Coroutine _submitCoroutine;         //  用于提交后恢复按下态视觉
+        // 用于检测长按 / Coroutine for long-press detection
+        private Coroutine _longPressCoroutine;
+        // 用于循环持续按压 / Coroutine for the continuous-press loop
+        private Coroutine _keepPressCoroutine;
+        // 用于延迟单击等待双击 / Coroutine delaying single-click to wait for a possible double-click
+        private Coroutine _clickDelayCoroutine;
+        // 用于提交后恢复按下态视觉 / Coroutine restoring the pressed-state visual after submit
+        private Coroutine _submitCoroutine;
 
-        private int _clickCount;                    //  连续点击计数（最多计到 2）
-        private bool _isLongPressTriggered;         //  本次按压是否已经触发了长按事件
-        private bool _isDragging;                   //  本次按压是否已经进入拖拽状态
-        private float _lastClickTime;               //  上次单击发生的时间
-        private bool _hasCancelledDelayedClick;     //  本次按下取消了上一次被延迟的单击，超时未构成双击时需补发
-        private Vector2 _pointerDownPosition;       //  按下时的屏幕坐标
-        private int _activePointerId;               //  当前正在处理的指针 ID（鼠标左键为 -1，不能用作哨兵）
-        private bool _hasActivePointer;             //  是否存在正在处理的按压指针
-        private MoveDirection _lastDragDirection;   //  上一次已上报的拖拽方向
-        private bool _hasPressStarted;              //  本次有效按压是否已上报开始
-        private bool _holdProgressDirty;            //  长按进度是否已偏离 0，中断时才需要复位
-        private ButtonProState _lastNotifiedState;  //  上一次已上报的按钮状态
-        private bool _hasNotifiedState;             //  是否已经上报过状态
+        // 连续点击计数（最多计到 2） / Consecutive click count (caps at 2)
+        private int _clickCount;
+        // 本次按压是否已经触发了长按事件 / Whether the long-press event has fired in this press
+        private bool _isLongPressTriggered;
+        // 本次按压是否已经进入拖拽状态 / Whether this press has entered the drag state
+        private bool _isDragging;
+        // 上次单击发生的时间 / Timestamp of the last click
+        private float _lastClickTime;
+        // 本次按下取消了上一次被延迟的单击，超时未构成双击时需补发 / This press cancelled a previously delayed click; reissue it if no double-click forms before timeout
+        private bool _hasCancelledDelayedClick;
+        // 按下时的屏幕坐标 / Screen position at press time
+        private Vector2 _pointerDownPosition;
+        // 当前正在处理的指针 ID（鼠标左键为 -1，不能用作哨兵） / Pointer ID currently being handled (left mouse is -1, so it cannot be a sentinel)
+        private int _activePointerId;
+        // 是否存在正在处理的按压指针 / Whether a press pointer is currently being handled
+        private bool _hasActivePointer;
+        // 上一次已上报的拖拽方向 / Last reported drag direction
+        private MoveDirection _lastDragDirection;
+        // 本次有效按压是否已上报开始 / Whether press-start has been reported for this valid press
+        private bool _hasPressStarted;
+        // 长按进度是否已偏离 0，中断时才需要复位 / Whether long-press progress has left 0; only then is a reset needed on interruption
+        private bool _holdProgressDirty;
+        // 上一次已上报的按钮状态 / Last reported button state
+        private ButtonProState _lastNotifiedState;
+        // 是否已经上报过状态 / Whether a state has been reported at least once
+        private bool _hasNotifiedState;
 
         #endregion
 
@@ -264,13 +281,13 @@ namespace EasyFramework.Ui
 
         #region IEnumerator contents - 迭代器相关
 
-        //  按压是否已结束：抬手、禁用、不可交互都会令按压协程退出
+        //  按压是否已结束：抬手、禁用、不可交互都会令按压协程退出 / Whether the press has ended; release, disable, or non-interactable state all stop the press coroutine
         private bool IsPressValid()
         {
             return _hasActivePointer && IsActive() && IsInteractable();
         }
 
-        //  长按检测：拖拽开始或按压失效时中止，期间持续上报进度
+        //  长按检测：拖拽开始或按压失效时中止，期间持续上报进度 / Long-press detection: abort on drag start or invalid press; reports progress throughout
         private IEnumerator LongPressDetect()
         {
             float duration = Mathf.Max(0f, longPressDuration);
@@ -324,7 +341,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        //  单击等待：等待期间若出现新的点击、拖拽或长按，则取消单击
+        //  单击等待：等待期间若出现新的点击、拖拽或长按，则取消单击 / Single-click delay: cancel the click if a new click, drag or long press occurs during the wait
         private IEnumerator DelayedSingleClick()
         {
             yield return new WaitForSecondsRealtime(Mathf.Max(0f, doubleClickInterval));
@@ -340,7 +357,7 @@ namespace EasyFramework.Ui
             onClick.Invoke();
         }
 
-        //  提交后按 Button 的行为恢复选中态视觉
+        //  提交后按 Button 的行为恢复选中态视觉 / Restore the selected-state visual after submit, matching Button behavior
         private IEnumerator FinishSubmit()
         {
             float elapsed = 0f;
@@ -355,7 +372,7 @@ namespace EasyFramework.Ui
             DoStateTransition(currentSelectionState, false);
         }
 
-        //  停止单击检测
+        //  停止单击检测 / Stop single-click detection
         private void StopClickDelayCoroutine(bool needStop = true)
         {
             if (_clickDelayCoroutine == null)
@@ -366,7 +383,7 @@ namespace EasyFramework.Ui
             _clickDelayCoroutine = null;
         }
 
-        //  停止长按检测
+        //  停止长按检测 / Stop long-press detection
         private void StopLongPressCoroutine()
         {
             if (_longPressCoroutine == null)
@@ -376,7 +393,7 @@ namespace EasyFramework.Ui
             _longPressCoroutine = null;
         }
 
-        //  停止持续按压循环
+        //  停止持续按压循环 / Stop the continuous-press loop
         private void StopKeepPressCoroutine()
         {
             if (_keepPressCoroutine == null)
@@ -388,7 +405,7 @@ namespace EasyFramework.Ui
 
         #endregion
 
-        //  重置一次按压相关的全部状态
+        //  重置一次按压相关的全部状态 / Reset all state related to one press
         private void ResetState()
         {
             StopLongPressCoroutine();
@@ -405,7 +422,7 @@ namespace EasyFramework.Ui
             ResetClickSequence();
         }
 
-        //  重置点击序列（双击判定用）
+        //  重置点击序列（双击判定用） / Reset the click sequence (for double-click detection)
         private void ResetClickSequence()
         {
             StopClickDelayCoroutine();
@@ -413,7 +430,7 @@ namespace EasyFramework.Ui
             _lastClickTime = 0f;
         }
 
-        //  按压开始时上报，保证与按压结束成对
+        //  按压开始时上报，保证与按压结束成对 / Report on press start to keep it paired with press end
         private void BeginPress()
         {
             if (_hasPressStarted)
@@ -423,7 +440,7 @@ namespace EasyFramework.Ui
             onPressStart.Invoke();
         }
 
-        //  按压结束时上报，不可交互或禁用导致的中断也会收尾
+        //  按压结束时上报，不可交互或禁用导致的中断也会收尾 / Report on press end; also finalizes interruptions caused by non-interactable or disabled state
         private void EndPress()
         {
             //  仅在进度上报过但长按未完成时复位，避免长按成功后抬手多触发一次 0
@@ -435,7 +452,7 @@ namespace EasyFramework.Ui
             onPressEnd.Invoke();
         }
 
-        //  上报长按进度，取值限制在 0~1；进度已上报时标记为需要复位
+        //  上报长按进度，取值限制在 0~1；进度已上报时标记为需要复位 / Report long-press progress clamped to 0~1; mark as needing reset once reported
         private void NotifyHoldProgress(float progress)
         {
             float value = Mathf.Clamp01(progress);
@@ -444,7 +461,7 @@ namespace EasyFramework.Ui
             onHoldProgress.Invoke(value);
         }
 
-        //  长按未完成就中断时复位进度到 0；已完成则保持 1，不重复触发
+        //  长按未完成就中断时复位进度到 0；已完成则保持 1，不重复触发 / Reset progress to 0 when interrupted before completion; keep 1 if completed, without re-triggering
         private void ResetHoldProgress()
         {
             if (!_holdProgressDirty)
@@ -454,7 +471,7 @@ namespace EasyFramework.Ui
             onHoldProgress.Invoke(0f);
         }
 
-        //  把 Selectable 的受保护状态映射为对外可见状态
+        //  把 Selectable 的受保护状态映射为对外可见状态 / Map Selectable's protected state to the publicly visible state
         private static ButtonProState ConvertState(SelectionState state)
         {
             return state switch
@@ -467,7 +484,7 @@ namespace EasyFramework.Ui
             };
         }
 
-        //  状态真正变化时才上报，避免 Selectable 重复转换造成刷屏
+        //  状态真正变化时才上报，避免 Selectable 重复转换造成刷屏 / Report only on real state changes to avoid spam from repeated Selectable transitions
         private void NotifyStateChanged(SelectionState state)
         {
             ButtonProState mapped = ConvertState(state);
@@ -479,7 +496,7 @@ namespace EasyFramework.Ui
             onStateChanged.Invoke(mapped);
         }
 
-        //  结束拖拽手势，保证 onDragEnd 每次手势只触发一次
+        //  结束拖拽手势，保证 onDragEnd 每次手势只触发一次 / End the drag gesture, ensuring onDragEnd fires once per gesture
         private void EndDrag()
         {
             if (!_isDragging)
@@ -490,7 +507,7 @@ namespace EasyFramework.Ui
             onDragEnd.Invoke();
         }
 
-        //  计算拖拽方向
+        //  计算拖拽方向 / Compute the drag direction
         private static MoveDirection GetDragDirection(Vector2 delta)
         {
             return Mathf.Abs(delta.x) > Mathf.Abs(delta.y)
@@ -498,7 +515,7 @@ namespace EasyFramework.Ui
                 : (delta.y > 0 ? MoveDirection.Up : MoveDirection.Down);
         }
 
-        //  处理拖拽移动；首次越过阈值或方向改变时上报事件
+        //  处理拖拽移动；首次越过阈值或方向改变时上报事件 / Handle drag movement; report on first threshold crossing or direction change
         private void OnDragTriggered(Vector2 current)
         {
             //  长按已发生时不再上报拖拽，保持两种手势互斥
@@ -529,7 +546,7 @@ namespace EasyFramework.Ui
             onDragging.Invoke(direction);
         }
 
-        //  处理单击或双击操作
+        //  处理单击或双击操作 / Handle single- or double-click
         private void HandleClickOrDoubleClick()
         {
             float currentTime = Time.realtimeSinceStartup;

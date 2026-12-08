@@ -3,8 +3,8 @@
  * Describe:      UnityEvent with runtime listener count for double-click detection.
  * Author:        Alvin8412
  * CreationTime:  2026-11-23 15:12:00
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-23 15:12:00
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -24,7 +24,8 @@ namespace EasyFramework.Ui
     [Serializable]
     public class DoubleClickUnityEvent : UnityEvent
     {
-        private readonly List<UnityAction> _runtimeListeners = new List<UnityAction>(); //  运行时监听者，与 UnityEvent 一样允许重复
+        // 运行时监听者，与 UnityEvent 一样允许重复 / Runtime listeners (duplicates allowed, as with UnityEvent)
+        private readonly List<UnityAction> _runtimeListeners = new List<UnityAction>();
 
         /// <summary>
         /// 是否存在运行时或 Inspector 监听者。

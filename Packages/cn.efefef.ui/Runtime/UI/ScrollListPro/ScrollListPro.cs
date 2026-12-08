@@ -3,8 +3,8 @@
  * Describe:        无限不规则滚动列表 — 虚拟滚动 + 对象池，支持不等高/不等宽
  * Author:          Alvin8412
  * CreationTime:    2026-06-04 19:44:18
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-04 19:44:18
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -32,13 +32,20 @@ namespace EasyFramework.Ui
     {
         #region 常量
 
-        private const float PositionEpsilon = 0.5f;          // 位置/尺寸比较容差（像素）
-        private const float UnmeasuredSizeThreshold = 0.5f;  // 小于此值视为未测量，走估算
-        private const float FallbackItemSize = 100f;         // prefab 无尺寸时的兜底高度
-        private const float ViewportEstimateFactor = 0.5f;   // 可视数量估算的视口余量系数
-        private const float SnapDebounceSeconds = 0.12f;     // 吸附触发的防抖时长
-        private const float EdgeEpsilon = 0.001f;            // 归一化边缘判定容差
-        private const float DefaultScrollDuration = 0.3f;    // 跳转动画默认时长
+        // 位置/尺寸比较容差（像素） / Position/size comparison tolerance (pixels)
+        private const float PositionEpsilon = 0.5f;
+        // 小于此值视为未测量，走估算 / Values below this are treated as unmeasured and use the estimate
+        private const float UnmeasuredSizeThreshold = 0.5f;
+        // prefab 无尺寸时的兜底高度 / Fallback height when the prefab has no size
+        private const float FallbackItemSize = 100f;
+        // 可视数量估算的视口余量系数 / Viewport margin factor for estimating the visible count
+        private const float ViewportEstimateFactor = 0.5f;
+        // 吸附触发的防抖时长 / Snap debounce duration
+        private const float SnapDebounceSeconds = 0.12f;
+        // 归一化边缘判定容差 / Tolerance for normalized edge detection
+        private const float EdgeEpsilon = 0.001f;
+        // 跳转动画默认时长 / Default jump-animation duration
+        private const float DefaultScrollDuration = 0.3f;
 
         #endregion
 
@@ -50,11 +57,16 @@ namespace EasyFramework.Ui
         /// </summary>
         private struct ActiveItem
         {
-            public int Index;                   // 数据索引
-            public float Size;                  // 当前尺寸
-            public bool JustCreated;            // 是否本帧新建，需要填充+测量
-            public GameObject Target;           // 对应的 GameObject 实例
-            public IScrollProItem ScrollItem;   // 缓存 item 契约，避免重复 GetComponent
+            // 数据索引 / Data index
+            public int Index;
+            // 当前尺寸 / Current size
+            public float Size;
+            // 是否本帧新建，需要填充+测量 / Whether newly created this frame and needs fill + measurement
+            public bool JustCreated;
+            // 对应的 GameObject 实例 / Corresponding GameObject instance
+            public GameObject Target;
+            // 缓存 item 契约，避免重复 GetComponent / Cached item contract to avoid repeated GetComponent
+            public IScrollProItem ScrollItem;
         }
 
         #endregion
@@ -184,39 +196,63 @@ namespace EasyFramework.Ui
 
         #region 私有字段
 
-        private float _viewportSize; // 视口高度 or 宽度
-        private float _prefabDefaultSize; // prefab 默认尺寸
-        private int _estimatedVisibleCount; // 估算的可视 item 数量
-        private int _batchDepth; // 批处理嵌套深度
-        private bool _batchDirty; // 批处理中是否有脏数据
-        private bool _wasAtTop; // 上一帧是否在顶部
-        private bool _wasAtBottom; // 上一帧是否在底部
-        private bool _notifyingUnderfilled; // 不足一屏补发中，防止回调内 AppendData 同步递归
-        private bool _layoutAnimSkipSizeRestore; // 结构变更取消布局动画时，catch 不回退尺寸（索引已失效）
-        private bool _refreshing; // 正在刷新中
-        private bool _scrollListenerAdded; // 是否已注册 scroll 监听
-        private bool _poolInitialized; // 是否已向 PoolManager 注册池
-        private bool _wasMoving; // 滚动中
-        private bool _animating; // 动画中，抑制 OnScrollChanged 刷新
+        // 视口高度 or 宽度 / Viewport height or width
+        private float _viewportSize;
+        // prefab 默认尺寸 / Prefab default size
+        private float _prefabDefaultSize;
+        // 估算的可视 item 数量 / Estimated visible item count
+        private int _estimatedVisibleCount;
+        // 批处理嵌套深度 / Batch nesting depth
+        private int _batchDepth;
+        // 批处理中是否有脏数据 / Whether there are dirty changes in the batch
+        private bool _batchDirty;
+        // 上一帧是否在顶部 / Whether at the top last frame
+        private bool _wasAtTop;
+        // 上一帧是否在底部 / Whether at the bottom last frame
+        private bool _wasAtBottom;
+        // 不足一屏补发中，防止回调内 AppendData 同步递归 / Reissuing for under-filled content; prevents synchronous recursion if a callback calls AppendData
+        private bool _notifyingUnderfilled;
+        // 结构变更取消布局动画时，catch 不回退尺寸（索引已失效） / On structural change cancelling the layout animation, catch does not restore size (index is stale)
+        private bool _layoutAnimSkipSizeRestore;
+        // 正在刷新中 / Refresh in progress
+        private bool _refreshing;
+        // 是否已注册 scroll 监听 / Whether the scroll listener is registered
+        private bool _scrollListenerAdded;
+        // 是否已向 PoolManager 注册池 / Whether the pool is registered with PoolManager
+        private bool _poolInitialized;
+        // 滚动中 / Scrolling
+        private bool _wasMoving;
+        // 动画中，抑制 OnScrollChanged 刷新 / Animating; suppress OnScrollChanged refresh
+        private bool _animating;
 
-        private RectTransform _contentRect; // ScrollRect 的 content
-        private RectTransform _viewportRect; // ScrollRect 的 viewport
+        // ScrollRect 的 content / The ScrollRect's content
+        private RectTransform _contentRect;
+        // ScrollRect 的 viewport / The ScrollRect's viewport
+        private RectTransform _viewportRect;
 
-        private CancellationTokenSource _scrollAnimCts; // 滚动动画取消令牌
-        private CancellationTokenSource _layoutAnimCts; // 布局动画取消令牌
-        private CancellationTokenSource _snapDebounceCts; // 吸附动画取消令牌
-        private ISnapStrategy _snapStrategy; // 用户注入的吸附策略，null 时按 snapAlignment 枚举回退默认
+        // 滚动动画取消令牌 / Scroll-animation cancellation token
+        private CancellationTokenSource _scrollAnimCts;
+        // 布局动画取消令牌 / Layout-animation cancellation token
+        private CancellationTokenSource _layoutAnimCts;
+        // 吸附动画取消令牌 / Snap-animation cancellation token
+        private CancellationTokenSource _snapDebounceCts;
+        // 用户注入的吸附策略，null 时按 snapAlignment 枚举回退默认 / User-injected snap strategy; null falls back to the default chosen by the snapAlignment enum
+        private ISnapStrategy _snapStrategy;
 
         // 用户是否正在真实拖拽（由 IBegin/IEndDragHandler 维护）。
         // 不能用 scrollRect.velocity 判断：动画自身改 anchoredPosition 也会产生速度，
-        // 长距离动画（大列表跨屏跳转）的 velocity 会超阈值，导致动画被自己的回调取消。
+        // 长距离动画（大列表跨屏跳转）的 velocity 会超阈值，导致动画被自己的回调取消。 / Long-distance animations (cross-screen jumps in large lists) can exceed the velocity threshold, causing the animation to be cancelled by its own callback
         private bool _isDragging;
 
-        private readonly List<float> _itemSizes = new List<float>(); // 每个 item 的尺寸缓存
-        private readonly List<float> _cumulativePositions = new List<float>(); // 预计算累积位置 [i]=item[i] 顶部偏移
-        private readonly List<ActiveItem> _activeItems = new List<ActiveItem>(); // 当前活跃 item 列表
-        private readonly Dictionary<int, GameObject> _activeIndexMap = new Dictionary<int, GameObject>(); // 查重
-        // 存 InstanceID 而非 GameObject 引用：池销毁 GO 后不保留强引用，避免已销毁对象泄漏
+        // 每个 item 的尺寸缓存 / Cached size of each item
+        private readonly List<float> _itemSizes = new List<float>();
+        // 预计算累积位置 [i]=item[i] 顶部偏移 / Precomputed cumulative positions; [i] = top offset of item[i]
+        private readonly List<float> _cumulativePositions = new List<float>();
+        // 当前活跃 item 列表 / List of currently active items
+        private readonly List<ActiveItem> _activeItems = new List<ActiveItem>();
+        // 查重 / Duplicate detection map
+        private readonly Dictionary<int, GameObject> _activeIndexMap = new Dictionary<int, GameObject>();
+        // 存 InstanceID 而非 GameObject 引用：池销毁 GO 后不保留强引用，避免已销毁对象泄漏 / Store InstanceID instead of a GameObject reference: no strong ref after the pool destroys the GO, avoiding leaks of destroyed objects
         private readonly HashSet<int> _onCreateCalled = new HashSet<int>();
 
         #endregion
@@ -315,7 +351,7 @@ namespace EasyFramework.Ui
 
         // 结构变更（插入/删除）前取消在飞的布局动画：动画只捕获 index，
         // 数据变更后索引语义已变，若让 catch 回退尺寸会串写到别的 item。
-        // 只 Cancel 不 Dispose，令牌清理交给动画自身的 finally（A6 归属判断）。
+        // 只 Cancel 不 Dispose，令牌清理交给动画自身的 finally（A6 归属判断）。 / Cancel only, do not Dispose; token cleanup is left to the animation's own finally (A6 ownership check)
         private void CancelLayoutAnimationForStructuralChange()
         {
             if (_layoutAnimCts == null) return;
@@ -757,7 +793,7 @@ namespace EasyFramework.Ui
             SyncEdgeBaseline();
         }
 
-        // 跳跃定位后同步边缘基线，避免 OnReachTop/OnReachBottom 因状态滞后而重复或漏发
+        // 跳跃定位后同步边缘基线，避免 OnReachTop/OnReachBottom 因状态滞后而重复或漏发 / Sync the edge baseline after a jump to avoid duplicate or missed OnReachTop/OnReachBottom due to stale state
         private void SyncEdgeBaseline()
         {
             _wasAtTop = IsAtTop();
@@ -889,7 +925,7 @@ namespace EasyFramework.Ui
 
         // 不足一屏时补发 OnReachBottom：这种状态滚不动，OnScrollChanged 永远不会触发，
         // 需在初始化/追加后主动通知业务加载更多。先提交基线再回调，避免回调内 AppendData
-        // 更新基线后被旧快照覆盖；_notifyingUnderfilled 防止同步递归。
+        // 更新基线后被旧快照覆盖；_notifyingUnderfilled 防止同步递归。 / The updated baseline could be overwritten by a stale snapshot; _notifyingUnderfilled prevents synchronous recursion
         private void NotifyUnderfilledBottom()
         {
             if (!IsInitialized || _notifyingUnderfilled) return;

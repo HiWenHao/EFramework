@@ -4,8 +4,8 @@
  *                管理自动销毁与缓存回收，并负责子面板的彻底销毁。
  * Author:        Alvin8412
  * CreationTime:  2026-11-30 20:21
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-12-03 16:00:00
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -23,10 +23,10 @@ namespace EasyFramework.Ui
 
         // 视图 prefab 句柄登记（view → handle）：Instantiate 克隆不保护 AB 内资源，
         // 句柄随 Load 即释放会让 Unload(true) 把克隆引用的贴图/材质一并卸载（表现为丢贴图/变白），
-        // 必须持有到视图销毁时再 Dispose，引用计数才能覆盖整个视图生命周期（含缓存期）。
+        // 必须持有到视图销毁时再 Dispose，引用计数才能覆盖整个视图生命周期（含缓存期）。 / Hold until view destruction before Dispose, so ref-counting covers the whole view lifetime (including the cache period)
         private readonly Dictionary<IUiView, AssetHandle<GameObject>> _prefabHandles = new();
 
-        // 释放并移除视图的 prefab 句柄登记；无登记时静默跳过（Quit 兕底清空后，异步销毁路径会走到这里）
+        // 释放并移除视图的 prefab 句柄登记；无登记时静默跳过（Quit 兕底清空后，异步销毁路径会走到这里） / Release and remove a view's prefab handle registration; silently skip when none (async destroy path may reach here after Quit clears all)
         private void ReleasePrefabHandle(IUiView uiView)
         {
             if (_prefabHandles.TryGetValue(uiView, out var handle))

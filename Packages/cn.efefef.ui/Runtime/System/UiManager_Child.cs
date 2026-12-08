@@ -4,6 +4,8 @@
  *                   子面板复用 UiBinding 强类型绑定，生命周期由父面板托管。
  * Author:          Alvin8412
  * CreationTime:    2026-11-20
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:21:01
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -21,7 +23,7 @@ namespace EasyFramework.Ui
     /// </summary>
     public partial class UiManager
     {
-        // 父面板下默认的子面板容器节点名
+        // 父面板下默认的子面板容器节点名 / Default child-view container node name under a parent view
         private const string ChildViewsNodeName = "ChildViews";
 
         #region AddChild - 添加子面板
@@ -177,8 +179,10 @@ namespace EasyFramework.Ui
 
         #region Query - 查询子面板
 
-        /// <summary> 按类型取父面板下第一个子面板 </summary>
+        /// <summary>
+        /// 按类型取父面板下第一个子面板
         /// <para>Get the first child of a given type under the parent.</para>
+        /// </summary>
         public TChild GetChild<TParent, TChild>()
             where TParent : IUiView
             where TChild : IUiChildView
@@ -186,8 +190,10 @@ namespace EasyFramework.Ui
             return GetChild<TParent, TChild>(0);
         }
 
-        /// <summary> 按类型与索引取父面板下的子面板 </summary>
+        /// <summary>
+        /// 按类型与索引取父面板下的子面板
         /// <para>Get a child of a given type by index under the parent.</para>
+        /// </summary>
         public TChild GetChild<TParent, TChild>(int index)
             where TParent : IUiView
             where TChild : IUiChildView
@@ -202,8 +208,10 @@ namespace EasyFramework.Ui
             return (TChild)list[index];
         }
 
-        /// <summary> 按类型取父面板下全部子面板（返回副本） </summary>
+        /// <summary>
+        /// 按类型取父面板下全部子面板（返回副本）
         /// <para>Get all children of a given type (returns a copy).</para>
+        /// </summary>
         public List<TChild> GetChildren<TParent, TChild>()
             where TParent : IUiView
             where TChild : IUiChildView
@@ -221,8 +229,10 @@ namespace EasyFramework.Ui
             return result;
         }
 
-        /// <summary> 取父面板下全部子面板（按添加顺序，返回副本） </summary>
+        /// <summary>
+        /// 取父面板下全部子面板（按添加顺序，返回副本）
         /// <para>Get all children under the parent in add order (returns a copy).</para>
+        /// </summary>
         public List<IUiView> GetAllChildren<TParent>() where TParent : IUiView
         {
             TParent parent = GetView<TParent>();
@@ -231,8 +241,10 @@ namespace EasyFramework.Ui
             return new List<IUiView>(collection.All);
         }
 
-        /// <summary> 按类型分组取父面板下全部子面板（返回只读视图） </summary>
+        /// <summary>
+        /// 按类型分组取父面板下全部子面板（返回只读视图）
         /// <para>Get all children grouped by type (returns a read-only view).</para>
+        /// </summary>
         public IReadOnlyDictionary<Type, List<IUiView>> GetChildrenByType<TParent>() where TParent : IUiView
         {
             TParent parent = GetView<TParent>();
@@ -241,8 +253,10 @@ namespace EasyFramework.Ui
             return collection.ByType;
         }
 
-        /// <summary> 取子面板的父 View </summary>
+        /// <summary>
+        /// 取子面板的父 View
         /// <para>Get the parent view of a child.</para>
+        /// </summary>
         public TParent GetParentOf<TParent>(IUiView child) where TParent : IUiView
         {
             if (child != null && _childParentDic.TryGetValue(child, out var parent))
@@ -254,8 +268,10 @@ namespace EasyFramework.Ui
 
         #region Remove / Refresh - 移除与刷新
 
-        /// <summary> 移除指定子面板（按 AutoDestroy 决定回缓存倒计时或立即销毁） </summary>
+        /// <summary>
+        /// 移除指定子面板（按 AutoDestroy 决定回缓存倒计时或立即销毁）
         /// <para>Remove a child view (destroy countdown in cache or immediate destroy based on AutoDestroy).</para>
+        /// </summary>
         public UniTask<bool> RemoveChild<TParent, TChild>(TChild child)
             where TParent : IUiView
             where TChild : IUiChildView
@@ -270,8 +286,10 @@ namespace EasyFramework.Ui
             return UniTask.FromResult(true);
         }
 
-        /// <summary> 移除父面板下某类型的全部子面板 </summary>
+        /// <summary>
+        /// 移除父面板下某类型的全部子面板
         /// <para>Remove all children of a given type under the parent.</para>
+        /// </summary>
         public UniTask RemoveChildren<TParent, TChild>()
             where TParent : IUiView
             where TChild : IUiChildView
@@ -290,8 +308,10 @@ namespace EasyFramework.Ui
             return UniTask.CompletedTask;
         }
 
-        /// <summary> 移除父面板下全部子面板 </summary>
+        /// <summary>
+        /// 移除父面板下全部子面板
         /// <para>Remove all children under the parent.</para>
+        /// </summary>
         public UniTask RemoveAllChild<TParent>() where TParent : IUiView
         {
             TParent parent = GetView<TParent>();
@@ -307,8 +327,10 @@ namespace EasyFramework.Ui
             return UniTask.CompletedTask;
         }
 
-        /// <summary> 子面板自行关闭（子面板 Logic 中调用） </summary>
+        /// <summary>
+        /// 子面板自行关闭（子面板 Logic 中调用）
         /// <para>Let a child view close itself (call from child Logic).</para>
+        /// </summary>
         public bool RemoveSelf(IUiView child)
         {
             if (child == null || !_childParentDic.TryGetValue(child, out var parent))
@@ -319,8 +341,10 @@ namespace EasyFramework.Ui
             return true;
         }
 
-        /// <summary> 主动刷新子面板数据（复用 IUiEnable 契约） </summary>
+        /// <summary>
+        /// 主动刷新子面板数据（复用 IUiEnable 契约）
         /// <para>Refresh child view data (reuses the IUiEnable contract).</para>
+        /// </summary>
         public void RefreshChild<TParent, TChild, TArgs1>(TChild child, TArgs1 a1)
             where TParent : IUiView
             where TChild : IUiChildView, IUiEnable<TArgs1>
@@ -337,7 +361,7 @@ namespace EasyFramework.Ui
         /// 播放退场动画后关闭子面板（供 CloseView(instance) 走子面板路径时调用）
         /// <para>Close a child after playing the exit animation (used by CloseView(instance) for child views).</para>
         /// </summary>
-        /// <returns>是否真的执行了关闭；动画被重新打开取消时返回 false</returns>
+        /// <returns>是否真的执行了关闭；动画被重新打开取消时返回 false<para>Whether the close actually ran; false when canceled by a reopen</para></returns>
         private async UniTask<bool> CloseChildWithAnim(IUiView child, bool callDisable = true)
         {
             if (child == null || child.Binding == null)
@@ -388,7 +412,7 @@ namespace EasyFramework.Ui
         /// <para>Close a child: cache with a destroy countdown or destroy immediately per AutoDestroy,
         /// then clean up registrations.</para>
         /// </summary>
-        /// <param name="callDisable">是否调用无参 Disable()。带参 CloseView 已触发带参 Disable 时为 false。</param>
+        /// <param name="callDisable">是否调用无参 Disable()。带参 CloseView 已触发带参 Disable 时为 false。<para>Whether to call the parameterless Disable(); false when a parameterized CloseView already triggered Disable</para></param>
         private void CloseChildView(IUiView child, bool callDisable = true)
         {
             if (child == null) return;
@@ -428,7 +452,7 @@ namespace EasyFramework.Ui
         /// <para>Tick the destroy countdown of cached child views and destroy expired ones.
         /// Uses unscaled time to match UI animations.</para>
         /// </summary>
-        /// <param name="unscaledElapse">真实帧间隔，与 UI 动画使用的 unscaledDeltaTime 一致</param>
+        /// <param name="unscaledElapse">真实帧间隔，与 UI 动画使用的 unscaledDeltaTime 一致<para>Real frame interval, matching the unscaledDeltaTime used by UI animations</para></param>
         private void UpdateChildCacheAutoDestroy(float unscaledElapse)
         {
             List<IUiView> expired = null;

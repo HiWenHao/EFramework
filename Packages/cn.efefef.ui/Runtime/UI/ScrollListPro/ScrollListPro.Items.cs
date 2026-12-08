@@ -3,8 +3,8 @@
  * Describe:        ScrollListPro 分部类 — 可见 item 编排、填充与定位
  * Author:          Alvin8412
  * CreationTime:    2026-11-26 15:40:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-26 15:40:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -16,7 +16,7 @@ namespace EasyFramework.Ui
 {
     public partial class ScrollListPro
     {
-        // 刷新可见 item
+        // 刷新可见 item / Refresh visible items
         private void RefreshVisibleItemsInternal(bool force)
         {
             if (!IsInitialized || _itemSizes.Count == 0) return;
@@ -168,14 +168,14 @@ namespace EasyFramework.Ui
             SyncContentSizeDelta();
         }
 
-        // 查找指定索引的 item
+        // 查找指定索引的 item / Find the item at a given index
         private GameObject FindActiveByIndex(int index)
         {
             _activeIndexMap.TryGetValue(index, out var go);
             return go;
         }
 
-        // 仅对新创建的 item 填充内容 + 测量布局。不设置位置，由统一的锚点链 pass 处理
+        // 仅对新创建的 item 填充内容 + 测量布局。不设置位置，由统一的锚点链 pass 处理 / Fill content and measure layout only for newly created items; positioning is handled by the unified anchor-chain pass
         private ActiveItem FillAndMeasureNew(ActiveItem ai)
         {
             var go = ai.Target;

@@ -4,8 +4,8 @@
  *                按 EnableSafeArea 开关即时挂载或卸载适配器。
  * Author:        Alvin8412
  * CreationTime:  2026-11-30 20:21
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-30 20:21
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -16,10 +16,12 @@ namespace EasyFramework.Ui
 {
     public partial class UiManager
     {
-        private SafeAreaFitter _safeAreaFitter; //  SafeArea 容器上的安全区适配器
-        private RectTransform _uiRootRect; //  UIRoot 下 SafeArea 容器的 RectTransform
+        // SafeArea 容器上的安全区适配器 / Safe-area fitter on the SafeArea container
+        private SafeAreaFitter _safeAreaFitter;
+        // UIRoot 下 SafeArea 容器的 RectTransform / RectTransform of the SafeArea container under UIRoot
+        private RectTransform _uiRootRect;
 
-        //  按当前开关挂载或卸载 SafeArea 容器上的安全区适配器
+        //  按当前开关挂载或卸载 SafeArea 容器上的安全区适配器 / Attach or detach the safe-area fitter on the SafeArea container per the current toggle
         private void ApplySafeArea()
         {
             if (_uiRootRect == null)

@@ -4,8 +4,8 @@
  *                并提供带动画的视图启用与关闭入口。
  * Author:        Alvin8412
  * CreationTime:  2026-11-30 20:21
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-30 20:21
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -23,7 +23,7 @@ namespace EasyFramework.Ui
         #region Animation - 动画相关
 
         // 每个视图的当前动画取消源：弱键表避免视图销毁后残留引用。
-        // 关闭视图时取消入场动画，避免开/关两个 UniTask 并发写同一 RectTransform。
+        // 关闭视图时取消入场动画，避免开/关两个 UniTask 并发写同一 RectTransform。 / Cancel the open animation on close to avoid two UniTasks writing the same RectTransform concurrently
         private static readonly ConditionalWeakTable<IUiView, CancellationTokenSource> ViewAnimationCts = new();
 
         /// <summary>
@@ -64,6 +64,8 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 关闭动画被取消时恢复关闭前记录的姿态（anchoredPosition/localScale），而不是粗暴归零。
         /// 若已有更新的动画（如重开的入场动画）正在接管该视图，则交由该动画收尾，避免同帧写冲突。
+        /// <para>When the close animation is canceled, restore the pre-close pose (anchoredPosition/localScale) instead of resetting to zero.</para>
+        /// <para>If a newer animation (e.g. a reopen's open animation) has taken over the view, let it finish to avoid same-frame write conflicts</para>
         /// </summary>
         private static void RestoreTransformIfNoActiveAnimation(IUiView uiView, Vector2 anchoredPosition,
             Vector3 localScale, CancellationTokenSource closingCts)

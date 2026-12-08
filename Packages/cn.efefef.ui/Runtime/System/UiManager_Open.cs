@@ -3,8 +3,8 @@
  * Describe:         UI视窗打开相关公开方法
  * Author:           Alvin8412
  * CreationTime:     2026-07-01 18:35:20
- * ModifyAuthor:     Alvin8412
- * ModifyTime:       2026-10-30
+ * ModifyAuthor:     Alvin5100
+ * ModifyTime:       2026-12-08 15:16:24
  * ScriptVersion:    0.3
  * ================================================
  */
@@ -220,7 +220,7 @@ namespace EasyFramework.Ui
         /// 通过标记接口在实例化前判定是否为子面板，零成本拒绝（不触发 prefab 加载）
         /// <para>Reject child views before instantiation via the marker interface, with zero prefab load.</para>
         /// </summary>
-        /// <returns>true 表示已拒绝</returns>
+        /// <returns>true 表示已拒绝<para>True if rejected</para></returns>
         private bool RejectChildType<TView>() where TView : IUiView
         {
             if (!typeof(IUiChildView).IsAssignableFrom(typeof(TView)))
@@ -233,7 +233,7 @@ namespace EasyFramework.Ui
         /// 若视窗被标记为子面板则拒绝独立打开，并销毁刚创建的实例
         /// <para>Reject independent opening of a child view and destroy the just-created instance.</para>
         /// </summary>
-        /// <returns>true 表示已拒绝</returns>
+        /// <returns>true 表示已拒绝<para>True if rejected</para></returns>
         private bool RejectIfChild(IUiView uiView, string viewName)
         {
             if (uiView.Binding == null || !uiView.Binding.IsChild)

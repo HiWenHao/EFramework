@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-04-03 22:11:13
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 22:40:33
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -18,6 +18,7 @@ namespace EasyFramework.Ui
 {
     /// <summary>
     /// 用户界面系统
+    /// <para>User interface system</para>
     /// </summary>
     [Manager(Order = 99400)]
     [Dependency(typeof(AssetsManager))]
@@ -25,6 +26,7 @@ namespace EasyFramework.Ui
     {
         /// <summary>
         /// UI相机
+        /// <para>UI camera</para>
         /// </summary>
         public Camera UICamera { get; private set; }
 
@@ -40,7 +42,8 @@ namespace EasyFramework.Ui
         /// 是否启用安全区适配（开启后 UIRoot 自动避开刘海与手势条）
         /// <para>Whether to fit UIRoot into the device safe area</para>
         /// </summary>
-        private bool _enableSafeArea = true; //  是否启用安全区适配（代码属性 EnableSafeArea 可运行时切换）
+        // 是否启用安全区适配（代码属性 EnableSafeArea 可运行时切换） / Whether safe-area fitting is enabled (toggle at runtime via the EnableSafeArea property)
+        private bool _enableSafeArea = true;
 
         /// <summary>
         /// 是否启用安全区适配；运行期修改会立即生效
@@ -59,10 +62,11 @@ namespace EasyFramework.Ui
             }
         }
 
-        private uint _serialId; // 页面序列号
+        // 页面序列号 / View serial number
+        private uint _serialId;
 
         // 场景未提供 EventSystem 时由本管理器创建并持有（挂在自身层级下，随生命周期销毁）；
-        // 场景自带的实例不接管、不设 parent，随场景卸载，避免出现双输入模块
+        // 场景自带的实例不接管、不设 parent，随场景卸载，避免出现双输入模块 / Scene-owned instances are not adopted or reparented; they unload with the scene to avoid duplicate input modules
         private GameObject _ownedEventSystem;
 
         // EventSystem 滞留检测扫描间隔（秒），FindObjectsOfType 兜底用，避免每帧全场景扫描
@@ -73,29 +77,51 @@ namespace EasyFramework.Ui
         // Last EventSystem scan time (unscaledTime domain), 0 = never scanned
         private float _eventSystemScanTime;
 
-        /// <summary> 缓存销毁倒计时（秒），主视图与子面板缓存共用 </summary>
+        /// <summary>
+        /// 缓存销毁倒计时（秒），主视图与子面板缓存共用
+        /// <para>Cache destroy countdown in seconds, shared by main views and child views</para>
+        /// </summary>
         private Dictionary<IUiView, float> _autoDestroyDic;
 
-        /// <summary> 不同视窗类型的父节点存储字典 </summary>
+        /// <summary>
+        /// 不同视窗类型的父节点存储字典
+        /// <para>Dictionary of parent nodes keyed by view type</para>
+        /// </summary>
         private Dictionary<UIViewType, Transform> _viewParentDic;
 
-        /// <summary> 内存中存在的全部UI视窗 </summary>
+        /// <summary>
+        /// 内存中存在的全部UI视窗
+        /// <para>All UI views currently in memory</para>
+        /// </summary>
         private Dictionary<UIViewType, List<IUiView>> _viewStackDic;
 
-        /// <summary> 父 View → 其全部子面板（含按类型索引） </summary>
+        /// <summary>
+        /// 父 View → 其全部子面板（含按类型索引）
+        /// <para>Parent view to all of its child views (including the by-type index)</para>
+        /// </summary>
         private Dictionary<IUiView, ChildViewCollection> _childViewDic;
 
-        /// <summary> 子 View 类型 → 可复用实例缓存 </summary>
+        /// <summary>
+        /// 子 View 类型 → 可复用实例缓存
+        /// <para>Child view type to its cache of reusable instances</para>
+        /// </summary>
         private Dictionary<Type, List<IUiView>> _childCacheDic;
 
-        /// <summary> 子 View → 挂载它的容器 Transform </summary>
+        /// <summary>
+        /// 子 View → 挂载它的容器 Transform
+        /// <para>Child view to the container Transform it is attached to</para>
+        /// </summary>
         private Dictionary<IUiView, RectTransform> _childContainerDic;
 
-        /// <summary> 子 View → 其父 View（反向引用，支持子面板自管） </summary>
+        /// <summary>
+        /// 子 View → 其父 View（反向引用，支持子面板自管）
+        /// <para>Child view to its parent view (reverse reference, enables child self-management)</para>
+        /// </summary>
         private Dictionary<IUiView, IUiView> _childParentDic;
 
         /// <summary>
         /// 视窗动画目录
+        /// <para>View animation catalog</para>
         /// </summary>
         [SerializeField, HeaderPro("UI视窗开关动画", "UI view switching animation")]
         private UiAnimationConfig animationConfig;

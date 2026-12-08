@@ -3,8 +3,8 @@
  * Describe:        ScrollListPro 分部类 — 滚动事件、吸附与边缘检测
  * Author:          Alvin8412
  * CreationTime:    2026-11-26 15:40:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-26 15:40:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -18,7 +18,7 @@ namespace EasyFramework.Ui
 {
     public partial class ScrollListPro
     {
-        // 当滚动位置改变时
+        // 当滚动位置改变时 / Called when the scroll position changes
         private void OnScrollChanged(Vector2 _)
         {
             // 用户拖动时立即终止正在运行的滚动动画，避免手势与动画叠加造成视窗漂移。
@@ -41,7 +41,7 @@ namespace EasyFramework.Ui
             CheckSnap();
         }
 
-        // 检查吸附状态
+        // 检查吸附状态 / Check snap state
         private void CheckSnap()
         {
             // 自定义策略优先：即使枚举为 None，注入策略后仍启用吸附
@@ -66,7 +66,7 @@ namespace EasyFramework.Ui
             _wasMoving = moving;
         }
 
-        // 吸附防抖
+        // 吸附防抖 / Snap debounce
         private async UniTaskVoid SnapDebounceAsync(CancellationToken ct)
         {
             try
@@ -91,7 +91,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 执行吸附：策略决定 item/视窗的对齐锚点，主类只负责找最近 item 并补偿偏移
+        // 执行吸附：策略决定 item/视窗的对齐锚点，主类只负责找最近 item 并补偿偏移 / Perform snapping: the strategy decides item/viewport anchors; the main class only finds the nearest item and compensates the offset
         private void PerformSnap()
         {
             if (!IsInitialized || _itemSizes.Count == 0) return;
@@ -142,7 +142,7 @@ namespace EasyFramework.Ui
             AnimateScrollAsync(currentOffset, clamped, snapDuration, null, cts.Token).Forget();
         }
 
-        // 检查是否已到达边缘
+        // 检查是否已到达边缘 / Check whether an edge has been reached
         private void CheckEdgeReached()
         {
             bool atTop = IsAtTop();

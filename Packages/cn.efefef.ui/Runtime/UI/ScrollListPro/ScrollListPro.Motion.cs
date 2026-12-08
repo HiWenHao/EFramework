@@ -3,8 +3,8 @@
  * Describe:        ScrollListPro 分部类 — 布局与滚动动画
  * Author:          Alvin8412
  * CreationTime:    2026-11-26 15:40:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-26 15:40:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -18,7 +18,7 @@ namespace EasyFramework.Ui
 {
     public partial class ScrollListPro
     {
-        // 异步布局动画
+        // 异步布局动画 / Async layout animation
         private async UniTaskVoid LayoutAnimationAsync(int index, float from, float to, float duration, CancellationToken ct)
         {
             try
@@ -69,7 +69,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 仅重新定位所有活跃 item + 同步 sizeDelta, 用于动画期间轻量更新
+        // 仅重新定位所有活跃 item + 同步 sizeDelta, 用于动画期间轻量更新 / Reposition all active items and sync sizeDelta only; lightweight update during animation
         private void RepositionAllActive()
         {
             SyncContentSizeDelta();
@@ -95,7 +95,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 如果在批处理中则标记脏位，否则立即应用布局+重建
+        // 如果在批处理中则标记脏位，否则立即应用布局+重建 / Mark dirty during a batch, otherwise apply layout and rebuild immediately
         private void ApplyAndRebuildOrMarkDirty()
         {
             if (_batchDepth > 0)
@@ -118,7 +118,7 @@ namespace EasyFramework.Ui
 
         // 同步内容尺寸：把真实内容尺寸写回 Content，内容小于视口时按视口兜底，
         // 保证 ScrollRect 的滚动范围与滚动条比例正确（否则可滚距离为 0，拖拽被吃掉）。
-        // 尺寸未变化时跳过赋值，避免滚动/动画期间每帧重复写引发布局抖动。
+        // 尺寸未变化时跳过赋值，避免滚动/动画期间每帧重复写引发布局抖动。 / Skip assignment when the size is unchanged, avoiding per-frame writes that cause layout jitter during scrolling/animation
         private void SyncContentSizeDelta()
         {
             if (_contentRect == null) return;
@@ -138,7 +138,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 设置 content 的 anchoredPosition
+        // 设置 content 的 anchoredPosition / Set the content's anchoredPosition
         private void SetContentScroll(float clamped)
         {
             _contentRect.anchoredPosition = direction == Direction.Vertical
@@ -146,7 +146,7 @@ namespace EasyFramework.Ui
                 : new Vector2(-clamped, _contentRect.anchoredPosition.y);
         }
 
-        // 同步滚动动画
+        // 同步滚动动画 / Sync scroll animation (async)
         private async UniTaskVoid AnimateScrollAsync(float from, float to, float duration,
             AnimationCurve curve, CancellationToken ct)
         {
@@ -203,7 +203,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 设置 content 滚动偏移
+        // 设置 content 滚动偏移 / Set the content scroll offset
         private void SetContentScrollOffset(float offset)
         {
             _contentRect.anchoredPosition = direction == Direction.Vertical

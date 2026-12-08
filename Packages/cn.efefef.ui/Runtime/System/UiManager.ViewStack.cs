@@ -4,8 +4,8 @@
  *                按类型批量关闭、缓存恢复与类型查找，并提供 GetView 查询入口。
  * Author:        Alvin8412
  * CreationTime:  2026-11-30 20:21
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-30 20:21
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -22,6 +22,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 判断是否为"排他型"视窗类型（同类型仅允许一个活跃实例）
+        /// <para>Whether the view type is exclusive (only one active instance of that type is allowed)</para>
         /// </summary>
         private static bool IsExclusiveViewType(UIViewType type) =>
             type is UIViewType.Page or UIViewType.BottomPermanent or UIViewType.TopPermanent;
@@ -63,6 +64,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 关闭某个类型的全部视窗
+        /// <para>Close all views of a given type</para>
         /// </summary>
         private void ViewCloseAllWithType(UIViewType uiViewType, bool immediateDestroy, bool keepFirstView)
         {
@@ -81,6 +83,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 判断视窗是否存在列表中
+        /// <para>Whether a view exists in the list</para>
         /// </summary>
         private bool InViewList<T>(out IUiView uiView, UIViewType viewType)
         {
@@ -100,6 +103,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 判断视窗是否存在列表中
+        /// <para>Whether a view exists in the list</para>
         /// </summary>
         private bool InViewList(IUiView uiView, UIViewType viewType)
         {
@@ -115,6 +119,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 尝试从 Cache 中恢复同类型视窗，恢复成功则从 Cache 列表移除。
+        /// <para>Try to recover a same-type view from the cache; on success, remove it from the cache list</para>
         /// </summary>
         private bool TryRecoverFromCache<T>(out IUiView uiView) where T : IUiView
         {
@@ -148,6 +153,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 遍历所有活跃类型，查找指定类型的视窗
+        /// <para>Scan all active types to find a view of the given type</para>
         /// </summary>
         private bool TryFindActive<T>(out IUiView uiView, out UIViewType foundType) where T : IUiView
         {
@@ -169,6 +175,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 获取已打开的视窗
+        /// <para>Get an already-opened view</para>
         /// </summary>
         /// <typeparam name="T">View type. <para>视窗类型</para></typeparam>
         public T GetView<T>() where T : IUiView

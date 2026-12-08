@@ -3,8 +3,8 @@
  * Describe:        循环滚动列表 - 核心控制器
  * Author:          Alvin8412
  * CreationTime:    2026-06-18 16:45:51
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-18 16:45:51
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -214,35 +214,38 @@ namespace EasyFramework.Ui
 
         #region 内部数据
 
-        // 列表项槽位：记录虚拟索引与 Item 实例的映射
+        // 列表项槽位：记录虚拟索引与 Item 实例的映射 / Item slot: maps a virtual index to an Item instance
         private struct ItemSlot
         {
             public int VirtualIndex;
             public CircularScrollItem Item;
         }
 
-        // PoolManager 对象池是否已初始化
+        // PoolManager 对象池是否已初始化 / Whether the PoolManager pool is initialized
         private bool _poolInitialized;
+        // 建池时的 prefab InstanceID，用于检测 prefab 变更 / Prefab InstanceID at pool creation, used to detect prefab changes
         private int _lastPoolPrefabId;
-        private GameObject _poolPrefab; // 创建对象池时使用的 prefab（池的 key），prefab 变更时据此销毁旧池
+        // 创建对象池时使用的 prefab（池的 key），prefab 变更时据此销毁旧池 / Prefab used when creating the pool (the pool key); used to destroy the old pool when the prefab changes
+        private GameObject _poolPrefab;
 
-        // 当前滚动动画协程
+        // 当前滚动动画协程 / Current scroll animation coroutine
         private Coroutine _snapCoroutine;
+        // ScrollToIndex 跳转动画协程 / ScrollToIndex jump animation coroutine
         private Coroutine _scrollToCoroutine;
 
-        // 拖拽松手后等待 ScrollRect 惯性减速再触发吸附
+        // 拖拽松手后等待 ScrollRect 惯性减速再触发吸附 / After drag release, wait for ScrollRect inertia to slow down before snapping
         private bool _pendingSnap;
 
-        // ScrollRect 的值变化监听
+        // ScrollRect 的值变化监听 / ScrollRect value-changed listener flag
         private bool _isScrollListenerRegistered;
 
-        // 标记：是否需要在下一帧刷新可见项（用于跳转后延迟刷新）
+        // 标记：是否需要在下一帧刷新可见项（用于跳转后延迟刷新） / Flag: whether to refresh visible items next frame (for deferred refresh after a jump)
         private bool _pendingRefresh;
 
-        // 当前活跃的 Item 槽位列表
+        // 当前活跃的 Item 槽位列表 / List of currently active item slots
         private readonly List<ItemSlot> _activeSlots = new List<ItemSlot>();
 
-        // 缓存HashSet，避免每帧GC分配（替代 UpdateVisibleItems 中的 new HashSet<int>()）
+        // 缓存HashSet，避免每帧GC分配（替代 UpdateVisibleItems 中的 new HashSet<int>()） / Cached HashSet to avoid per-frame GC allocation (replaces new HashSet<int>() in UpdateVisibleItems)
         private readonly HashSet<int> _neededIndices = new HashSet<int>();
 
         #endregion
@@ -484,6 +487,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 计算当前应显示哪些虚拟索引的 Item，回收不可见的，创建/定位可见的
+        /// <para>Compute which virtual indices should be visible, recycle the hidden ones, and create/position the visible ones</para>
         /// </summary>
         private void UpdateVisibleItems()
         {
@@ -644,6 +648,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 确保 PoolManager 中已注册当前 prefab 的对象池（首次或 prefab 变更时重建）
+        /// <para>Ensure the pool for the current prefab is registered with PoolManager (created on first use or rebuilt when the prefab changes)</para>
         /// </summary>
         private void EnsurePoolCreated()
         {
@@ -687,6 +692,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 吸附到最近的项（仅在速度已降至阈值以下时调用）
+        /// <para>Snap to the nearest item (called only after velocity has dropped below the threshold)</para>
         /// </summary>
         private void TrySnap()
         {
@@ -704,6 +710,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 找到最近的吸附目标索引
+        /// <para>Find the nearest snap-target index</para>
         /// </summary>
         private int FindNearestSnapIndex()
         {
@@ -734,6 +741,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 计算指定数据索引的吸附位置
+        /// <para>Compute the snap position for a given data index</para>
         /// </summary>
         private float CalculateSnapPosition(int dataIndex)
         {
@@ -751,6 +759,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 循环模式下找到距离当前位置最近的目标位置
+        /// <para>In loop mode, find the target position nearest to the current position</para>
         /// </summary>
         private float GetNearestLoopPosition(float currentPos, float targetPos)
         {
@@ -857,6 +866,8 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 获取标准化滚动位置（永远 >= 0，越大越靠近列表末尾）
         /// 水平模式做符号归一化：scrollPos = -content.anchoredPosition.x
+        /// <para>Get the normalized scroll position (always >= 0; larger means closer to the end)</para>
+        /// <para>In horizontal mode the sign is normalized: scrollPos = -content.anchoredPosition.x</para>
         /// </summary>
         private float GetScrollPosition()
         {
@@ -891,6 +902,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 直接设置滚动位置，无取模无钳制（用于动画中间帧）
+        /// <para>Set the scroll position directly, without wrapping or clamping (for animation intermediate frames)</para>
         /// </summary>
         private void SetScrollPositionRaw(float position)
         {
@@ -974,6 +986,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 根据当前滚动方向配置 ScrollRect 和 Content 锚点
+        /// <para>Configure the ScrollRect and Content anchors according to the current scroll direction</para>
         /// </summary>
         private void ApplyDirection()
         {
@@ -1014,6 +1027,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 非循环模式：内容是否已到边界（忽略速度直接吸附）
+        /// <para>In non-loop mode: whether the content has reached a boundary (snap immediately, ignoring velocity)</para>
         /// </summary>
         private bool IsAtScrollBoundary()
         {
@@ -1036,6 +1050,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 正数取模（C# 的 % 对负数不友好）—— 整数版本
+        /// <para>Positive modulo (C#'s % behaves poorly for negatives) - integer version</para>
         /// </summary>
         private static int ModPositive(int value, int mod)
         {
@@ -1046,6 +1061,7 @@ namespace EasyFramework.Ui
 
         /// <summary>
         /// 正数取模 —— 浮点版本
+        /// <para>Positive modulo - floating-point version</para>
         /// </summary>
         private static float ModPositiveFloat(float value, float mod)
         {

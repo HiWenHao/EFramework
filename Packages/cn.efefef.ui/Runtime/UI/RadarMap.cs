@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2023-02-06 16:08:49
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-19 19:06:59
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -29,13 +29,13 @@ namespace EasyFramework.Ui
         /// </summary>
         public const int MinVertexCount = 3;
 
-        // 一整圈的弧度，用于角度钳制与均分
+        // 一整圈的弧度，用于角度钳制与均分 / Full-circle radians, used for angle clamping and even division
         private const float FullRadian = Mathf.PI * 2f;
 
-        // 半径除数：取较短边的一半
+        // 半径除数：取较短边的一半 / Radius divisor: half of the shorter side
         private const float RadiusDivisor = 2f;
 
-        // 新增顶点的默认占比（撑满到外圈）
+        // 新增顶点的默认占比（撑满到外圈） / Default ratio for new vertices (stretch to the outer ring)
         private const float DefaultPercent = 1f;
 
         private RadarMap()
@@ -58,10 +58,10 @@ namespace EasyFramework.Ui
         [HeaderPro("起始弧度", "Initial Radian", HeaderProType.Title)] [SerializeField]
         private float _initialRadian;
 
-        // 缓存的 RectTransform，避免每次取半径都 GetComponent
+        // 缓存的 RectTransform，避免每次取半径都 GetComponent / Cached RectTransform to avoid GetComponent on every radius read
         private RectTransform _selfTransform;
 
-        // 单位方向缓存（cos/sin），仅在顶点数或起始弧度变化时重建
+        // 单位方向缓存（cos/sin），仅在顶点数或起始弧度变化时重建 / Cached unit directions (cos/sin), rebuilt only when vertex count or initial radian changes
         private Vector2[] _unitDirections;
         private int _cachedDirectionCount = -1;
         private float _cachedInitialRadian = float.NaN;

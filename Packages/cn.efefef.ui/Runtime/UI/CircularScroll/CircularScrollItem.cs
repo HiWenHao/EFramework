@@ -3,8 +3,8 @@
  * Describe:        循环滚动列表 - 列表项基类
  * Author:          Alvin8412
  * CreationTime:    2026-06-18 16:42:21
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-18 16:42:21
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -21,6 +21,7 @@ namespace EasyFramework.Ui
     [RequireComponent(typeof(RectTransform))]
     public class CircularScrollItem : MonoBehaviour, ICircularScrollItem, IPoolable
     {
+        // 缓存的 RectTransform / Cached RectTransform
         private RectTransform _rectTransform;
 
         /// <summary>
@@ -43,13 +44,13 @@ namespace EasyFramework.Ui
             }
         }
 
-        // 接口实现：由 PooledObject 组件同步，与接口约定无行为差异
+        // 接口实现：由 PooledObject 组件同步，与接口约定无行为差异 / Interface implementation: synced by the PooledObject component; no behavioral difference from the contract
         public bool IsFromPool { get; set; }
 
-        // 接口实现：默认空实现，子类按需重写，与接口约定无行为差异
+        // 接口实现：默认空实现，子类按需重写，与接口约定无行为差异 / Interface implementation: default no-op, overridable by subclasses; no behavioral difference from the contract
         public virtual void OnSpawn() { }
 
-        // 与接口约定的差异：额外委托到 OnRecycle 清理项自身的绑定状态
+        // 与接口约定的差异：额外委托到 OnRecycle 清理项自身的绑定状态 / Difference from the contract: additionally delegates to OnRecycle to clear the item's own binding state
         public virtual void OnDespawn()
         {
             OnRecycle();
@@ -61,7 +62,7 @@ namespace EasyFramework.Ui
         /// <para>Called by the list controller when the Item is assigned data<br/>
         /// Override this method in subclasses to bind business data</para>
         /// </summary>
-        /// <param name="dataIndex">数据索引</param>
+        /// <param name="dataIndex">数据索引<para>Data index</para></param>
         public virtual void OnSetup(int dataIndex)
         {
             DataIndex = dataIndex;

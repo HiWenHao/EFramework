@@ -3,8 +3,8 @@
  * Describe:        IScrollProItem 的默认实现, 可直接挂载到 prefab 上使用，子类重写 OnShowContent 即可。
  * Author:          Alvin8412
  * CreationTime:    2026-06-04 14:53:23
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-04 14:53:23
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -21,9 +21,12 @@ namespace EasyFramework.Ui
     [RequireComponent(typeof(RectTransform))]
     public class ScrollProItemBase : MonoBehaviour, IScrollProItem
     {
-        private bool _created;          // 是否已完成 OnCreate
-        private RectTransform _rt;      // 缓存 RectTransform
-        private ContentSizeFitter _csf; // 缓存 ContentSizeFitter 
+        // 是否已完成 OnCreate / Whether OnCreate has completed
+        private bool _created;
+        // 缓存 RectTransform / Cached RectTransform
+        private RectTransform _rt;
+        // 缓存 ContentSizeFitter / Cached ContentSizeFitter
+        private ContentSizeFitter _csf;
 
         float IScrollProItem.MeasuredSize { get; set; }
 

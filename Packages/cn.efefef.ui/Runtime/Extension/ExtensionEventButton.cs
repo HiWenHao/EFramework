@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-05-05 21:47:21
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-20 08:23:11
+ * ModifyTime:      2026-12-08 15:21:01
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -15,19 +15,21 @@ using UnityEngine.Events;
 namespace EasyFramework.Ui
 {
     /// <summary>
-    /// Extension button event.扩展按钮事件
+    /// 扩展按钮事件
+    /// <para>Extension button event</para>
     /// </summary>
     public static class ExtensionEventButton
     {
         #region ButtonPro
 
         /// <summary>
-        /// Register inL list and bind event.向列表注册自身，并且绑定事件
+        /// 向列表注册自身，并且绑定事件
+        /// <para>Register in a list and bind the event</para>
         /// </summary>
-        /// <param name="button">按钮</param>
-        /// <param name="events">事件</param>
-        /// <param name="list">Button list manager. 按钮列表</param>
-        /// <returns></returns>
+        /// <param name="button">按钮<para>The button</para></param>
+        /// <param name="events">事件<para>The event callback</para></param>
+        /// <param name="list">按钮列表<para>Button list manager</para></param>
+        /// <returns>按钮自身，支持链式调用<para>The button itself, for chaining</para></returns>
         public static ButtonPro RegisterInListAndBindEvent(this ButtonPro button, UnityAction events,
             ref List<ButtonPro> list)
         {
@@ -43,9 +45,10 @@ namespace EasyFramework.Ui
         #region List<ButtonPro>
 
         /// <summary>
-        /// Releases all button events and removes buttons one by one from the list.释放所有按钮事件并且从列表中逐一删除按钮
+        /// 释放所有按钮事件并且从列表中逐一删除按钮
+        /// <para>Release all button events and remove the buttons from the list one by one</para>
         /// </summary>
-        /// <param name="buttons">Button list. 按钮列表</param>
+        /// <param name="buttons">按钮列表<para>Button list</para></param>
         public static List<ButtonPro> ReleaseAndRemoveEvent(this List<ButtonPro> buttons)
         {
             if (null == buttons)

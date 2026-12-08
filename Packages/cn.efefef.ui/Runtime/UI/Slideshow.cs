@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2023-04-10 15:11:01
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-23 17:44:19
+ * ModifyTime:      2026-12-08 15:16:24
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -25,7 +25,8 @@ namespace EasyFramework.Ui
     [RequireComponent(typeof(UnityEngine.UI.Image))]
     public class Slideshow : UIBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
-        private const int LoopGuardExtra = 1; //  边界循环保护额外余量
+        // 边界循环保护额外余量 / Extra margin for the boundary-loop guard
+        private const int LoopGuardExtra = 1;
 
         [SerializeField] private UnityEvent<int> onIndexChanged = new UnityEvent<int>(); //  索引变化事件
 
@@ -45,48 +46,68 @@ namespace EasyFramework.Ui
         [HeaderPro("行为", "Behavior", HeaderProType.Title)]
         [HeaderPro("移动轴", "Move Axis", HeaderProType.Note)]
         [SerializeField]
-        private AxisType _moveAxis = AxisType.Horizontal; //  移动轴
+        // 移动轴 / Movement axis
+        private AxisType _moveAxis = AxisType.Horizontal;
 
         [HeaderPro("循环方向", "Loop Direction", HeaderProType.Note)] [SerializeField]
-        private LoopDirectionType _loopDirection = LoopDirectionType.LeftOrDown; //  循环方向
+        // 循环方向 / Loop direction
+        private LoopDirectionType _loopDirection = LoopDirectionType.LeftOrDown;
 
         [HeaderPro("允许拖拽", "Can Drag", HeaderProType.Note)] [SerializeField]
-        private bool _canDrag = false; //  是否允许拖拽
+        // 是否允许拖拽 / Whether dragging is allowed
+        private bool _canDrag = false;
 
         [HeaderPro("自动循环", "Auto Loop", HeaderProType.Note)] [SerializeField]
-        private bool _autoLoop = true; //  是否自动循环
+        // 是否自动循环 / Whether auto-loop is enabled
+        private bool _autoLoop = true;
 
         [HeaderPro("时序", "Timing", HeaderProType.Title)]
         [HeaderPro("切换间隔（帧）", "Spacing Time (frames)", HeaderProType.Note)]
         [SerializeField]
-        private int _spacingTime = 150; //  缓动帧数
+        // 缓动帧数 / Easing frame count
+        private int _spacingTime = 150;
 
         [HeaderPro("循环间隔（秒）", "Loop Space Time (s)", HeaderProType.Note)] [SerializeField]
-        private float _loopSpaceTime = 1; //  自动循环间隔
+        // 自动循环间隔 / Auto-loop interval
+        private float _loopSpaceTime = 1;
 
         [HeaderPro("布局", "Layout", HeaderProType.Title)]
         [HeaderPro("元素间距", "Spacing", HeaderProType.Note)]
         [SerializeField]
-        private Vector2 _spacing = new Vector2(10, 10); //  元素间距
+        // 元素间距 / Element spacing
+        private Vector2 _spacing = new Vector2(10, 10);
 
         [HeaderPro("元素尺寸", "Element Size", HeaderProType.Note)] [SerializeField]
-        private Vector2 _elementSize = new Vector2(100, 100); //  元素尺寸
+        // 元素尺寸 / Element size
+        private Vector2 _elementSize = new Vector2(100, 100);
 
-        private int _index = 0; //  当前索引（可能为无界计数值）
-        private int _preIndex = 0; //  上次上报的索引
-        private int _currentStep = 0; //  缓动已走帧数
-        private int _elementCount = 0; //  子元素数量
-        private float _currTimeDelta = 0; //  自动循环计时
-        private bool _dragging = false; //  是否正在拖拽
-        private bool _isNormalizing = false; //  是否正在缓动归位
-        private bool _contentCheckCache = true; //  内容是否超过视口
+        // 当前索引（可能为无界计数值） / Current index (may be an unbounded count)
+        private int _index = 0;
+        // 上次上报的索引 / Last reported index
+        private int _preIndex = 0;
+        // 缓动已走帧数 / Number of easing frames elapsed
+        private int _currentStep = 0;
+        // 子元素数量 / Child element count
+        private int _elementCount = 0;
+        // 自动循环计时 / Auto-loop timer
+        private float _currTimeDelta = 0;
+        // 是否正在拖拽 / Whether currently dragging
+        private bool _dragging = false;
+        // 是否正在缓动归位 / Whether easing back into place
+        private bool _isNormalizing = false;
+        // 内容是否超过视口 / Whether content exceeds the viewport
+        private bool _contentCheckCache = true;
 
-        private Vector2 _prePos; //  上次指针本地坐标
-        private Vector2 _currentPos; //  缓动总位移
-        private RectTransform _header; //  首元素引用
-        private RectTransform _viewRectTran; //  视口 RectTransform
+        // 上次指针本地坐标 / Last pointer position in local space
+        private Vector2 _prePos;
+        // 缓动总位移 / Total easing displacement
+        private Vector2 _currentPos;
+        // 首元素引用 / Reference to the first element
+        private RectTransform _header;
+        // 视口 RectTransform / Viewport RectTransform
+        private RectTransform _viewRectTran;
 
-        // 边界检测用的角坐标缓冲（复用，避免每次 GetWorldCorners 分配数组）
+        // 边界检测用的角坐标缓冲（复用，避免每次 GetWorldCorners 分配数组） / Corner-coordinate buffers for boundary detection (reused to avoid allocating arrays on every GetWorldCorners)
         private readonly Vector3[] _leftCorners = new Vector3[4];
         private readonly Vector3[] _rightCorners = new Vector3[4];
         private readonly Vector3[] _worldCorners = new Vector3[4];
@@ -220,7 +241,7 @@ namespace EasyFramework.Ui
 
         #region Private Function
 
-        //  按 header 累积位置反推当前居中元素索引，并取模映射到 [0, ElementCount)
+        //  按 header 累积位置反推当前居中元素索引，并取模映射到 [0, ElementCount) / Derive the centered element index from the header's accumulated position, then wrap it into [0, ElementCount)
         private void UpdateIndex()
         {
             if (_header == null)
@@ -243,7 +264,7 @@ namespace EasyFramework.Ui
             }
         }
 
-        //  单个元素在布局轴上占据的步长
+        //  单个元素在布局轴上占据的步长 / The step a single element occupies along the layout axis
         private float GetElementStep()
         {
             return _moveAxis == AxisType.Horizontal

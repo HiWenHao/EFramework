@@ -3,8 +3,8 @@
  * Describe:         UI视窗关闭相关公开方法
  * Author:           Alvin8412
  * CreationTime:     2026-07-02 13:39:11
- * ModifyAuthor:     Alvin8412
- * ModifyTime:       2026-07-02
+ * ModifyAuthor:     Alvin5100
+ * ModifyTime:       2026-12-08 15:16:24
  * ScriptVersion:    0.4
  * ================================================
  */
@@ -92,14 +92,16 @@ namespace EasyFramework.Ui
         /// 关闭视窗实例
         /// <para>Close the view instance.</para>
         /// </summary>
-        /// <param name="uiView">要被关闭的视窗</param>
-        /// <returns>是否真的执行了关闭；关闭动画被重新打开取消时返回 false</returns>
+        /// <param name="uiView">要被关闭的视窗<para>The view to close</para></param>
+        /// <returns>是否真的执行了关闭；关闭动画被重新打开取消时返回 false<para>Whether the close actually ran; false when canceled by a reopen</para></returns>
         public async UniTask<bool> CloseView(IUiView uiView)
             => await CloseViewCore(uiView, false);
 
         /// <summary>
         /// 关闭视窗的内部实现。带标志版本不公开，避免外部误传 true 却未自行调用带参 Disable
         /// 导致两个钩子都不触发。
+        /// <para>Internal implementation of view closing. The flagged overload is private to prevent callers from passing true without invoking the typed Disable,</para>
+        /// <para>which would leave both hooks unfired</para>
         /// </summary>
         private async UniTask<bool> CloseViewCore(IUiView uiView, bool disableAlreadyCalled)
         {
@@ -136,6 +138,8 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 关闭被重新打开取消时，回滚关闭前为展示而启用的前驱视图（隐藏并触发 Disable 钩子），
         /// 恢复“关闭前只有被关闭视图可见”的状态。
+        /// <para>When a close is canceled by a reopen, roll back the predecessor enabled for display (hide it and fire the Disable hook),</para>
+        /// <para>restoring the state where only the closing view was visible before the close</para>
         /// </summary>
         private static void RollbackPredecessor(IUiView predecessor)
         {
@@ -155,7 +159,7 @@ namespace EasyFramework.Ui
         /// 关闭全部视窗
         /// <para>Close all views.</para>
         /// </summary>
-        /// <param name="immediateDestroy">立即销毁被关闭的视窗</param>
+        /// <param name="immediateDestroy">立即销毁被关闭的视窗<para>Whether to destroy the closed view immediately</para></param>
         public async UniTask CloseAllView(bool immediateDestroy = false)
         {
             foreach (var uiViews in _viewStackDic)
@@ -168,7 +172,7 @@ namespace EasyFramework.Ui
         /// 某一类型视窗返回到首页
         /// <para>Returns the first view of the specified type.</para>
         /// </summary>
-        /// <param name="uiViewType">视窗类型</param>
+        /// <param name="uiViewType">视窗类型<para>The view type</para></param>
         public async UniTask BackToFirstViewWithType(UIViewType uiViewType)
         {
             ViewCloseAllWithType(uiViewType, false, true);

@@ -4,8 +4,8 @@
  *                UI View animation catalog. Matches by type name, falls back to default.
  * Author:        Alvin8412
  * CreationTime:  2026-06-22 15:45:00
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-06-22 15:45:00
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 15:16:24
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -71,10 +71,12 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 按视窗类型取动画时长与曲线；无匹配条目时回退默认值。
         /// 供已自行指定动画类型的 View 使用——动画类型/是否反播由 View 自身决定，此处仅提供时长与曲线。
+        /// <para>Get the animation duration and curve by view type; fall back to the defaults when no entry matches.</para>
+        /// <para>For views that choose their own animation type: the type and reverse-on-close are decided by the view; only duration and curve are provided here</para>
         /// </summary>
-        /// <param name="viewType">UI视窗类型</param>
-        /// <param name="duration">输出动画时长</param>
-        /// <param name="curve">输出动画曲线</param>
+        /// <param name="viewType">UI视窗类型<para>UI view type</para></param>
+        /// <param name="duration">输出动画时长<para>Output animation duration</para></param>
+        /// <param name="curve">输出动画曲线<para>Output animation curve</para></param>
         public void GetDurationAndCurve(UIViewType viewType, out float duration, out AnimationCurve curve)
         {
             foreach (var e in entries)
