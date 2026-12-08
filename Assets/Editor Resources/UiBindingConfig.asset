@@ -20,57 +20,93 @@ MonoBehaviour:
     FullName: Button
   - Prefix: BtnP
     FullName: ButtonPro
-  - Prefix: Canvas
-    FullName: Canvas
+  - Prefix: Tog
+    FullName: Toggle
+  - Prefix: TGrp
+    FullName: ToggleGroup
+  - Prefix: Sld
+    FullName: Slider
+  - Prefix: SclBar
+    FullName: Scrollbar
+  - Prefix: SclRect
+    FullName: ScrollRect
   - Prefix: Drop
     FullName: Dropdown
   - Prefix: DropTmp
     FullName: TMP_Dropdown
-  - Prefix: Group
-    FullName: CanvasGroup
-  - Prefix: GGroup
-    FullName: GridLayoutGroup
-  - Prefix: HGroup
-    FullName: HorizontalLayoutGroup
-  - Prefix: Img
-    FullName: Image
-  - Prefix: ImgP
-    FullName: ImagePro
   - Prefix: Ipt
     FullName: InputField
   - Prefix: IptTmp
     FullName: TMP_InputField
-  - Prefix: Mask
-    FullName: Mask
+  - Prefix: Img
+    FullName: Image
+  - Prefix: ImgP
+    FullName: ImagePro
+  - Prefix: RImg
+    FullName: RawImage
   - Prefix: Map
     FullName: RadarMap
+  - Prefix: Txt
+    FullName: Text
+  - Prefix: Tmp
+    FullName: TextMeshProUGUI
+  - Prefix: Tmp3D
+    FullName: TextMeshPro
+  - Prefix: L10n
+    FullName: LocalizedText
+  - Prefix: Cvs
+    FullName: Canvas
+  - Prefix: CvsGrp
+    FullName: CanvasGroup
+  - Prefix: GridGrp
+    FullName: GridLayoutGroup
+  - Prefix: HGrp
+    FullName: HorizontalLayoutGroup
+  - Prefix: VGrp
+    FullName: VerticalLayoutGroup
+  - Prefix: LElem
+    FullName: LayoutElement
+  - Prefix: Csf
+    FullName: ContentSizeFitter
+  - Prefix: Arf
+    FullName: AspectRatioFitter
+  - Prefix: Mask
+    FullName: Mask
   - Prefix: Mask2D
     FullName: RectMask2D
+  - Prefix: Csc
+    FullName: CanvasScaler
+  - Prefix: Ray
+    FullName: GraphicRaycaster
+  - Prefix: Evt
+    FullName: EventTrigger
+  - Prefix: Shadow
+    FullName: Shadow
+  - Prefix: Outline
+    FullName: Outline
+  - Prefix: UV1
+    FullName: PositionAsUV1
+  - Prefix: Rect
+    FullName: RectTransform
+  - Prefix: Tran
+    FullName: Transform
   - Prefix: NAnim
     FullName: Animator
   - Prefix: OAnim
     FullName: Animation
-  - Prefix: RImg
-    FullName: RawImage
-  - Prefix: Rect
-    FullName: RectTransform
-  - Prefix: Sld
-    FullName: Slider
-  - Prefix: Sbar
-    FullName: Scrollbar
-  - Prefix: SRct
-    FullName: ScrollRect
-  - Prefix: SRctP
-    FullName: ScrollRectPro
-  - Prefix: Tran
-    FullName: Transform
-  - Prefix: Txt
-    FullName: Text
-  - Prefix: TxtTmp
-    FullName: TextMeshProUGUI
-  - Prefix: Tog
-    FullName: Toggle
-  - Prefix: TGroup
-    FullName: ToggleGroup
-  - Prefix: VGroup
-    FullName: VerticalLayoutGroup
+  - Prefix: Show
+    FullName: Slideshow
+  - Prefix: Csl
+    FullName: CircularScrollList
+  - Prefix: Csi
+    FullName: CircularScrollItem
+  - Prefix: SclList
+    FullName: ScrollListPro
+  - Prefix: SclItem
+    FullName: ScrollProItemBase
+  - Prefix: Saf
+    FullName: SafeAreaFitter
+  - Prefix: Rdv
+    FullName: RedDotView
+  - Prefix: Rdr
+    FullName: RedDotRendererBase

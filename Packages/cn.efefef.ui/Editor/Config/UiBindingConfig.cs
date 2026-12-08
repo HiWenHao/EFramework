@@ -25,8 +25,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         {
             get
             {
-                // 统一走 ConfigManager（内部已含缓存+查找），不再自己重复 CheckAssets
-                _instance ??= ConfigManager.Get<UiBindingConfig>(ConfigManager.ConfigEditPath);
+                // 统一走 ConfigManager（内部已含缓存+查找），不再自己重复 CheckAssets。
+                if (!_instance)
+                    _instance = ConfigManager.Get<UiBindingConfig>(ConfigManager.ConfigEditPath);
                 return _instance;
             }
         }
@@ -56,37 +57,62 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         [Space]
         private List<RulePrefixes> _rulePrefixes = new List<RulePrefixes>()
         {
+            // 按钮 / 输入
             new RulePrefixes("Btn", "Button"),
             new RulePrefixes("BtnP", "ButtonPro"),
-            new RulePrefixes("Canvas", "Canvas"),
+            new RulePrefixes("Tog", "Toggle"),
+            new RulePrefixes("TGrp", "ToggleGroup"),
+            new RulePrefixes("Sld", "Slider"),
+            new RulePrefixes("SclBar", "Scrollbar"),
+            new RulePrefixes("SclRect", "ScrollRect"),
             new RulePrefixes("Drop", "Dropdown"),
             new RulePrefixes("DropTmp", "TMP_Dropdown"),
-            new RulePrefixes("Group", "CanvasGroup"),
-            new RulePrefixes("GGroup", "GridLayoutGroup"),
-            new RulePrefixes("HGroup", "HorizontalLayoutGroup"),
-            new RulePrefixes("Img", "Image"),
-            new RulePrefixes("ImgP", "ImagePro"),
             new RulePrefixes("Ipt", "InputField"),
             new RulePrefixes("IptTmp", "TMP_InputField"),
-            new RulePrefixes("Mask", "Mask"),
-            new RulePrefixes("Map", "RadarMap"),
-            new RulePrefixes("Mask2D", "RectMask2D"),
-            new RulePrefixes("NAnim", "Animator"),
-            new RulePrefixes("OAnim", "Animation"),
+
+            // 图片 / 文本
+            new RulePrefixes("Img", "Image"),
+            new RulePrefixes("ImgP", "ImagePro"),
             new RulePrefixes("RImg", "RawImage"),
-            new RulePrefixes("Rect", "RectTransform"),
-            new RulePrefixes("Sld", "Slider"),
-            new RulePrefixes("Sbar", "Scrollbar"),
-            new RulePrefixes("SRct", "ScrollRect"),
-            new RulePrefixes("Tran", "Transform"),
+            new RulePrefixes("Map", "RadarMap"),
             new RulePrefixes("Txt", "Text"),
             new RulePrefixes("Tmp", "TextMeshProUGUI"),
-            new RulePrefixes("Tog", "Toggle"),
-            new RulePrefixes("TGroup", "ToggleGroup"),
-            new RulePrefixes("VGroup", "VerticalLayoutGroup"),
-            new RulePrefixes("SldShow", "Slideshow"),
-            new RulePrefixes("CSList", "CircularScrollList"),
-            new RulePrefixes("SListPro", "ScrollListPro"),
+            new RulePrefixes("Tmp3D", "TextMeshPro"),
+            new RulePrefixes("L10n", "LocalizedText"),
+
+            // 布局 / 遮罩
+            new RulePrefixes("Cvs", "Canvas"),
+            new RulePrefixes("CvsGrp", "CanvasGroup"),
+            new RulePrefixes("GridGrp", "GridLayoutGroup"),
+            new RulePrefixes("HGrp", "HorizontalLayoutGroup"),
+            new RulePrefixes("VGrp", "VerticalLayoutGroup"),
+            new RulePrefixes("LElem", "LayoutElement"),
+            new RulePrefixes("Csf", "ContentSizeFitter"),
+            new RulePrefixes("Arf", "AspectRatioFitter"),
+            new RulePrefixes("Mask", "Mask"),
+            new RulePrefixes("Mask2D", "RectMask2D"),
+
+            // 渲染 / 其他 UGUI
+            new RulePrefixes("Csc", "CanvasScaler"),
+            new RulePrefixes("Ray", "GraphicRaycaster"),
+            new RulePrefixes("Evt", "EventTrigger"),
+            new RulePrefixes("Shadow", "Shadow"),
+            new RulePrefixes("Outline", "Outline"),
+            new RulePrefixes("UV1", "PositionAsUV1"),
+            new RulePrefixes("Rect", "RectTransform"),
+            new RulePrefixes("Tran", "Transform"),
+            new RulePrefixes("NAnim", "Animator"),
+            new RulePrefixes("OAnim", "Animation"),
+
+            // EF 扩展
+            new RulePrefixes("Show", "Slideshow"),
+            new RulePrefixes("Csl", "CircularScrollList"),
+            new RulePrefixes("Csi", "CircularScrollItem"),
+            new RulePrefixes("SclList", "ScrollListPro"),
+            new RulePrefixes("SclItem", "ScrollProItemBase"),
+            new RulePrefixes("Saf", "SafeAreaFitter"),
+            new RulePrefixes("Rdv", "RedDotView"),
+            new RulePrefixes("Rdr", "RedDotRendererBase"),
         };
 
         /// <summary> 组件的缩略名字映射 </summary>
