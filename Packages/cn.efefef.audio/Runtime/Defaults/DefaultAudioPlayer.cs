@@ -3,8 +3,8 @@
  * Describe:      默认音频播放器：AudioMixer 分组、对象池、2D/3D/循环音效、空闲回收。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 11:20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 13:45:21
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -22,19 +22,19 @@ namespace EasyFramework.Audio
     /// </summary>
     public sealed class DefaultAudioPlayer : IAudioPlayer, IAudioTickable
     {
-        // 共享运行时上下文，由门面在 Initialize 时注入
+        // 共享运行时上下文，由门面在 Initialize 时注入 / Shared context, injected by the facade during Initialize
         private AudioContext _context;
 
-        // 音效 ID 自增计数器
+        // 音效 ID 自增计数器 / Auto-incrementing effect ID counter
         private uint _autoIncrementID;
 
-        // 当前活动的音效列表，Tick 中回收播放完毕项
+        // 当前活动的音效列表，Tick 中回收播放完毕项 / Active effects, finished ones reclaimed in Tick
         private List<ActiveEffect> _activeEffects;
 
-        // 音效 ID 到活动记录的映射，供按 ID 暂停 / 停止
+        // 音效 ID 到活动记录的映射，供按 ID 暂停 / 停止 / ID-to-effect map for pausing/stopping by id
         private Dictionary<uint, ActiveEffect> _activeEffectDict;
 
-        // 音效对象池预制体
+        // 音效对象池预制体 / Effect object-pool prefab
         private GameObject _effectPrefab;
 
         public int ActiveEffectCount => _activeEffects?.Count ?? 0;
@@ -106,7 +106,7 @@ namespace EasyFramework.Audio
             _context = null;
         }
 
-        // 混音器更换后刷新全部输出组
+        // 混音器更换后刷新全部输出组 / Refresh all output groups after the mixer changes
         private void OnEffectGroupChanged()
         {
             if (_context == null) return;
@@ -120,7 +120,7 @@ namespace EasyFramework.Audio
             }
         }
 
-        // 静音变更后刷新已有播放器
+        // 静音变更后刷新已有播放器 / Refresh existing players after mute state changes
         private void OnMuteChanged()
         {
             if (_context == null) return;
@@ -136,6 +136,8 @@ namespace EasyFramework.Audio
 
         // BGM / 音效线性音量变更后刷新已有播放器，避免只有新播放的音频使用新音量。
         // AudioSource.volume 为线性 0~1，是 BGM/Effect 音量的唯一写入点；Mixer 只承担 Master 总线与静音。
+        // Refresh existing players after linear volume changes so newly started audio is not the only one updated.
+        // AudioSource.volume (linear 0~1) is the sole BGM/Effect volume write point; the mixer handles Master and mute.
         private void OnVolumeChanged()
         {
             if (_context == null) return;
@@ -181,7 +183,7 @@ namespace EasyFramework.Audio
 
         #region 对象池辅助
 
-        // 创建用于对象池的预制体
+        // 创建用于对象池的预制体 / Create the prefab used by the effect object pool
         private GameObject CreateEffectPrefab()
         {
             var go = new GameObject("EffectPrototype");
@@ -195,7 +197,7 @@ namespace EasyFramework.Audio
             return go;
         }
 
-        // 从池中获取激活的 AudioSource
+        // 从池中获取激活的 AudioSource / Spawn an active AudioSource from the pool
         private AudioSource GetEffectFromPool()
         {
             var go = PoolManager.Instance.Spawn(_effectPrefab);
@@ -215,7 +217,7 @@ namespace EasyFramework.Audio
             return fallback;
         }
 
-        // 归还音效播放器到对象池
+        // 归还音效播放器到对象池 / Return an effect player to the pool
         private void ReturnEffectToPool(AudioSource source)
         {
             if (!source || _context == null) return;
@@ -225,7 +227,7 @@ namespace EasyFramework.Audio
             PoolManager.Instance.Despawn(source.gameObject);
         }
 
-        // 重置从池中取出的 AudioSource 状态
+        // 重置从池中取出的 AudioSource 状态 / Reset the state of a pooled AudioSource
         private void ResetEffectSource(AudioSource source)
         {
             if (!source || _context == null) return;
@@ -242,7 +244,7 @@ namespace EasyFramework.Audio
             source.transform.localRotation = Quaternion.identity;
         }
 
-        // 内部音效播放实现
+        // 内部音效播放实现 / Internal effect playback implementation
         private ActiveEffect PlayEffect(AudioClip clip, bool loop, Vector3 pos, CancellationToken token,
             bool is3D, float startTime = 0f)
         {
@@ -292,7 +294,7 @@ namespace EasyFramework.Audio
             return effect;
         }
 
-        // 注册取消回调
+        // 注册取消回调 / Register the cancellation callback
         private void RegisterCancelCallback(ActiveEffect effect, CancellationToken token)
         {
             if (!token.CanBeCanceled) return;

@@ -3,8 +3,8 @@
  * Describe:      默认音频加载器：按名走 AssetsManager，按 URL 走 UnityWebRequestMultimedia。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 11:20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 13:45:21
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -24,14 +24,20 @@ namespace EasyFramework.Audio
     /// </summary>
     public sealed class DefaultAudioClipLoader : IAudioClipLoader
     {
-        // 共享运行时上下文，仅用于输出加载警告
+        // 共享运行时上下文，仅用于输出加载警告 / Shared context, used only to emit load warnings
         private AudioContext _context;
 
         // 托管的资源句柄：clip 由上层 cache 长期持有，句柄随本 loader 生命周期统一释放
+        // Managed asset handles: clips are held by the upper cache, handles are released with this loader
         private readonly Dictionary<string, System.IDisposable> _handles = new();
 
         // URL 音频缓存（含在飞任务）：同一 URL 并发只下载一次，避免重复 new AudioClip 持续泄漏
+        // URL clip cache (including in-flight tasks): one download per URL, avoiding repeated AudioClip leaks
         private readonly Dictionary<string, UniTask<AudioClip>> _urlClips = new();
+
+        // AudioPath 缺失时的兜底前缀（与 core AppConstConfig 默认值一致）
+        // Fallback prefix when AudioPath is absent (matches the core AppConstConfig default)
+        private const string DefaultAudioPath = "Sources/";
 
         public void Initialize(AudioContext context) => _context = context;
 
@@ -59,7 +65,7 @@ namespace EasyFramework.Audio
                 return;
 
             // 资源键与 LoadAsync 内部 path 对齐（AudioPath 前缀 + 按实现归一），否则释放不到句柄
-            string audioPath = EFC.Projects?.AppConst?.AudioPath ?? "Sources/";
+            string audioPath = EFC.Projects?.AppConst?.AudioPath ?? DefaultAudioPath;
             string path = AssetsManager.Instance.CurrentSystemType == AssetsSystemType.Default
                 ? $"{audioPath}{keyOrUrl}"
                 : keyOrUrl;
@@ -85,7 +91,7 @@ namespace EasyFramework.Audio
         {
             // AudioPath 来自 core 的 AppConstConfig（默认 "Sources/"），不是业务工程常量。
             // 但 EFC.Projects/AppConst 可能尚未加载，加 null 兜底避免 NRE。
-            string audioPath = EFC.Projects?.AppConst?.AudioPath ?? "Sources/";
+            string audioPath = EFC.Projects?.AppConst?.AudioPath ?? DefaultAudioPath;
             string path = AssetsManager.Instance.CurrentSystemType == AssetsSystemType.Default
                 ? $"{audioPath}{key}"
                 : key;
@@ -118,6 +124,7 @@ namespace EasyFramework.Audio
             return await task;
         }
 
+        // 下载并解码网络音频，失败 / 取消返回 null 而非抛异常 / Download and decode remote audio; failures/cancel return null
         private async UniTask<AudioClip> DownloadUrlAsync(string url, CancellationToken token)
         {
             using (var request = UnityWebRequestMultimedia.GetAudioClip(url, AudioType.UNKNOWN))

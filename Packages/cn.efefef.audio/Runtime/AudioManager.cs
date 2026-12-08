@@ -4,8 +4,8 @@
  *                加载 / 播放 / 设置由可替换的接口实现提供默认实现；缓存接口无默认实现，由业务侧注入。
  * Author:        Alvin8412
  * CreationTime:  2026-05-09 23:00
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 11:20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 13:45:21
  * ScriptVersion: 2.0
  * ================================================
  */
@@ -82,23 +82,23 @@ namespace EasyFramework.Audio
 
         #region 配置字段（序列化锚点，字段名被 AudioManagerInspector 依赖，勿改）
 
-        // 主混音器资源
+        // 主混音器资源 / Main AudioMixer asset
         [HideInInspector, SerializeField] private AudioMixer audioMixer;
 
-        // 音效对象池最大空闲数量
+        // 音效对象池最大空闲数量 / Max idle count of the effect object pool
         [HideInInspector, SerializeField] private int maxEffectPoolSize = 20;
 
-        // 音效对象池预热数量
+        // 音效对象池预热数量 / Prewarm count of the effect object pool
         [HideInInspector, SerializeField] private int prewarmCount = 1;
 
-        // 音效播放器闲置超时销毁时间（秒），≤0 不启用
+        // 音效播放器闲置超时销毁时间（秒），≤0 不启用 / Effect idle timeout in seconds; ≤0 disables it
         [HideInInspector, SerializeField] private float effectIdleTimeout = 30f;
 
-        // 默认背景音乐音量
+        // 默认背景音乐音量 / Default BGM volume
         [HideInInspector, SerializeField, Range(0f, 1f)]
         private float defaultBgmVolume = 1f;
 
-        // 默认音效音量
+        // 默认音效音量 / Default effect volume
         [HideInInspector, SerializeField, Range(0f, 1f)]
         private float defaultEffectVolume = 1f;
 
@@ -106,22 +106,23 @@ namespace EasyFramework.Audio
 
         #region 四类服务实例
 
-        // 主混音器组名称
+        // 主混音器组名称 / Main mixer group name
         private const string MasterGroupName = "Master";
 
-        // BGM 混音器组名称
+        // BGM 混音器组名称 / BGM mixer group name
         private const string BgmGroupName = "BGM";
 
-        // 音效混音器组名称
+        // 音效混音器组名称 / Effect mixer group name
         private const string EffectGroupName = "Effect";
 
-        // 共享运行时上下文，由 Init 创建、Quit 置空
+        // 共享运行时上下文，由 Init 创建、Quit 置空 / Shared context, created in Init, nulled in Quit
         private AudioContext _context;
 
-        // Init 之前到达的注入请求，Init 完成后补应用
+        // Init 之前到达的注入请求，Init 完成后补应用 / Injection requests before Init, applied once Init completes
         private AudioServices _pendingServices;
 
         // 一次性告警标记：启动早期 / 退出阶段访问音频 API 时只提示一次，避免逐帧刷日志
+        // One-shot warning flags: warn once when audio APIs are used before Init or after Quit, avoiding per-frame log spam
         private bool _playerUnavailableWarned;
         private bool _settingsUnavailableWarned;
 
@@ -193,7 +194,7 @@ namespace EasyFramework.Audio
             _pendingServices = null;
         }
 
-        // 统一警告入口，按 OpenDebug 过滤
+        // 统一警告入口，按 OpenDebug 过滤 / Shared warning sink, filtered by OpenDebug
         private void Warning(string message)
         {
             if (OpenDebug)
@@ -201,6 +202,7 @@ namespace EasyFramework.Audio
         }
 
         // 播放器未就绪（Init 之前或 Quit 之后）时返回 true，并只提示一次
+        // True when the player is unavailable (before Init or after Quit); warns only once
         private bool IsPlayerUnavailable()
         {
             if (CurrentPlayer != null) return false;
@@ -213,7 +215,7 @@ namespace EasyFramework.Audio
             return true;
         }
 
-        // 设置服务未就绪时返回 true，并只提示一次
+        // 设置服务未就绪时返回 true，并只提示一次 / True when settings are unavailable; warns only once
         private bool IsSettingsUnavailable()
         {
             if (CurrentSettings != null) return false;
@@ -333,9 +335,10 @@ namespace EasyFramework.Audio
         }
 
         // Init 之前到达的单次替换请求合并进配置包，Init 完成时统一应用
+        // Replacement requests arriving before Init merge into the bundle and are applied when Init completes
         private AudioServices EnsurePending() => _pendingServices ??= new AudioServices();
 
-        // 局部替换加载器，只释放并初始化该服务
+        // 局部替换加载器，只释放并初始化该服务 / Replace only the loader, disposing and initializing that service
         private void SwapLoader(IAudioClipLoader next)
         {
             IAudioClipLoader resolved = next ?? new DefaultAudioClipLoader();
@@ -345,7 +348,7 @@ namespace EasyFramework.Audio
             CurrentLoader.Initialize(_context);
         }
 
-        // 局部替换缓存实现，null 表示关闭缓存
+        // 局部替换缓存实现，null 表示关闭缓存 / Replace only the cache; null disables caching
         private void SwapCache(IAudioClipCache next)
         {
             if (ReferenceEquals(next, CurrentCache)) return;
@@ -354,7 +357,7 @@ namespace EasyFramework.Audio
             CurrentCache?.Initialize(_context);
         }
 
-        // 局部替换播放器，会重建场景物体与对象池
+        // 局部替换播放器，会重建场景物体与对象池 / Replace only the player, rebuilding scene objects and the pool
         private void SwapPlayer(IAudioPlayer next)
         {
             IAudioPlayer resolved = next ?? new DefaultAudioPlayer();
@@ -364,7 +367,7 @@ namespace EasyFramework.Audio
             CurrentPlayer.Initialize(_context);
         }
 
-        // 局部替换设置实现，并从偏好存储重新载入
+        // 局部替换设置实现，并从偏好存储重新载入 / Replace only the settings and reload them from preferences
         private void SwapSettings(IAudioSettings next)
         {
             IAudioSettings resolved = next ?? new DefaultAudioSettings();
@@ -400,6 +403,7 @@ namespace EasyFramework.Audio
             => ResolveClipAsync(url, AudioLoadKind.Url, token);
 
         // 门面唯一知道「加载 + 缓存」的地方；播放器与设置都不参与
+        // The only place aware of load + cache composition; player and settings take no part
         private UniTask<AudioClip> ResolveClipAsync(string key, AudioLoadKind kind, CancellationToken token)
         {
             if (string.IsNullOrWhiteSpace(key) || CurrentLoader == null)

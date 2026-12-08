@@ -3,8 +3,8 @@
  * Describe:      默认音频设置：音量、静音、混音器组、偏好持久化与淡入淡出。
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-13 11:20
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-08 13:45:21
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -23,28 +23,29 @@ namespace EasyFramework.Audio
     /// </summary>
     public sealed class DefaultAudioSettings : IAudioSettings
     {
-        // 主混音器组名称
+        // 主混音器组名称 / Main mixer group name
         private const string MasterGroupName = "Master";
 
-        // BGM 混音器组名称
+        // BGM 混音器组名称 / BGM mixer group name
         private const string BgmGroupName = "BGM";
 
-        // 音效混音器组名称
+        // 音效混音器组名称 / Effect mixer group name
         private const string EffectGroupName = "Effect";
 
         // 静音状态偏好键，与历史版本一致以保证升级不丢设置
+        // Mute preference key, kept identical to legacy versions so upgrades retain settings
         private const string MuteKey = "Audio_Muted";
 
-        // BGM 音量偏好键
+        // BGM 音量偏好键 / BGM volume preference key
         private const string BgmVolumeKey = "Audio_BGM_Volume";
 
-        // 音效音量偏好键
+        // 音效音量偏好键 / Effect volume preference key
         private const string EffectVolumeKey = "Audio_Effect_Volume";
 
-        // 主音量偏好键
+        // 主音量偏好键 / Master volume preference key
         private const string MasterVolumeKey = "Audio_Master_Volume";
 
-        // 共享运行时上下文，由门面在 Initialize 时注入
+        // 共享运行时上下文，由门面在 Initialize 时注入 / Shared context, injected by the facade during Initialize
         private AudioContext _context;
 
         public bool IsMuted => _context is { IsMuted: true };
@@ -123,7 +124,7 @@ namespace EasyFramework.Audio
             _context.NotifyEffectGroupChanged();
         }
 
-        // 设置混音器组音量（分贝）
+        // 设置混音器组音量（分贝）/ Set a mixer group's volume in decibels
         private void SetMixerVolume(AudioMixerGroup group, float db)
         {
             if (_context == null || !_context.Mixer || !group)
@@ -140,6 +141,8 @@ namespace EasyFramework.Audio
 
         // 线性值转分贝：dB = 20 * log10(linear)。仅用于 Master 总线与静音（-80dB），
         // BGM / Effect 音量保持线性直接写入 AudioSource.volume，不做二次换算。
+        // Linear to decibels: dB = 20 * log10(linear), used only for the Master bus and mute (-80dB).
+        // BGM / Effect volumes stay linear and are written straight to AudioSource.volume.
         private static float ToDecibel(float linear)
         {
             return linear <= 0.0001f ? -80f : 20f * Mathf.Log10(linear);
