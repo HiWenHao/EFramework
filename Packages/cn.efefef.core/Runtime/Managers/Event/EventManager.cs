@@ -540,8 +540,18 @@ namespace EasyFramework
                 for (int i = 0; i < eventsToPublish.Count; i++)
                 {
                     var evt = eventsToPublish[i];
-                    if (_dispatchers != null && _dispatchers.TryGetValue(evt.GetType(), out var dispatch))
+                    if (_dispatchers == null || !_dispatchers.TryGetValue(evt.GetType(), out var dispatch))
+                        continue;
+
+                    try
+                    {
                         dispatch(evt);
+                    }
+                    catch (Exception e)
+                    {
+                        // 这批事件已出队，单个分发失败若不隔离会让同批其余事件静默丢失
+                        D.Error($"[ EventManager ] Flush 分发 {evt.GetType().Name} 异常：{e}");
+                    }
                 }
             }
             finally

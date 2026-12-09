@@ -36,7 +36,24 @@ namespace EasyFramework
                 if (EqualityComparer<T>.Default.Equals(value, _value))
                     return;
                 _value = value;
-                OnValueChanged?.Invoke(_value);
+
+                // 逐个订阅者隔离：一个订阅者抛异常既不能让 set 抛给调用方，也不能让后续订阅者收不到通知
+                var handlers = OnValueChanged;
+                if (handlers == null)
+                    return;
+
+                foreach (var @delegate in handlers.GetInvocationList())
+                {
+                    var handler = (Action<T>)@delegate;
+                    try
+                    {
+                        handler(_value);
+                    }
+                    catch (Exception e)
+                    {
+                        D.Error($"[ BindableProperty<{typeof(T).Name}> ] OnValueChanged 订阅者异常：{e}");
+                    }
+                }
             }
         }
 

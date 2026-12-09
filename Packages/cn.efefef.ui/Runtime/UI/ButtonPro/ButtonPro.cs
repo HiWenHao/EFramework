@@ -9,6 +9,7 @@
  * ===============================================
  */
 
+using System;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using UnityEngine;
@@ -658,7 +659,16 @@ namespace EasyFramework.Ui
                 return;
 
             base.OnPointerUp(eventData);
-            onPointerUp.Invoke(eventData);
+            try
+            {
+                onPointerUp.Invoke(eventData);
+            }
+            catch (Exception e)
+            {
+                // 回调异常不能吞掉下面的收尾：否则按钮停在按压态、协程无限循环、_hasActivePointer 永远为 true
+                D.Error($"[ UiManager ] [ ButtonPro ] onPointerUp 回调异常 ({name}): {e}");
+            }
+
             EndPress();
 
             //  必须先停止协程，否则按钮在按压中变为不可交互时会遗留无限循环

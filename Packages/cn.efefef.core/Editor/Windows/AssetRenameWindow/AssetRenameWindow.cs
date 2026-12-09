@@ -346,7 +346,7 @@ namespace EasyFramework.Windows.AssetRename
                 var key = (dir, item.PreviewName);
                 if (nameCounts.TryGetValue(key, out int count) && count > 1)
                 {
-                    Debug.LogWarning($"{LC.Combine("Artw_RenameConflictSkip")}: {item.Name} → {item.PreviewName}");
+                    D.Warning($"{LC.Combine("Artw_RenameConflictSkip")}: {item.Name} → {item.PreviewName}");
                     failed++;
                     continue;
                 }
@@ -360,7 +360,7 @@ namespace EasyFramework.Windows.AssetRename
                 }
                 else
                 {
-                    Debug.LogError($"{LC.Combine("Artw_RenameFailed")}: {item.Name} → {item.PreviewName}, {error}");
+                    D.Error($"{LC.Combine("Artw_RenameFailed")}: {item.Name} → {item.PreviewName}, {error}");
                     failed++;
                 }
             }
@@ -370,12 +370,12 @@ namespace EasyFramework.Windows.AssetRename
 
             if (success > 0 || failed > 0)
             {
-                Debug.Log(
+                D.Log(
                     $"{LC.Combine("Rename")} {LC.Combine("Complete")}: {LC.Combine("Success")} {success}, {LC.Combine("Failed")} {failed}");
             }
             else
             {
-                Debug.Log(LC.Combine("Artw_NoNeedRename"));
+                D.Log(LC.Combine("Artw_NoNeedRename"));
             }
 
             RefreshAssetList();

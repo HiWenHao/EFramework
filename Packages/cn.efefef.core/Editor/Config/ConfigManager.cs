@@ -98,7 +98,7 @@ namespace EasyFramework.Edit
             try
             {
                 string createPath = path ?? ConfigRuntimePath;
-                var created = CreateAsset<T>(createPath);
+                var created = CreateAsset<T>(createPath, focusExisting);
                 if (created)
                 {
                     onCreated?.Invoke(created);
@@ -137,7 +137,7 @@ namespace EasyFramework.Edit
         /// 直接创建配置资产（不查缓存）。一般由 Get&lt;T&gt;() 内部调用。
         /// <para>Create a config asset without cache lookup.</para>
         /// </summary>
-        private static T CreateAsset<T>(string folderPath) where T : ScriptableObject
+        private static T CreateAsset<T>(string folderPath, bool focus) where T : ScriptableObject
         {
             string baseName = typeof(T).Name;
             string configPath = System.IO.Path.Combine(folderPath, $"{baseName}.asset").Replace('\\', '/');
@@ -159,7 +159,8 @@ namespace EasyFramework.Edit
             // 避免把即将失效的引用写进缓存。
             AssetDatabase.ImportAsset(configPath);
             T stable = AssetDatabase.LoadAssetAtPath<T>(configPath);
-            Focus(stable);
+            // 只读访问（如 ConfigManager.Project）也会走到这里，无条件 Focus 会抢走 Selection
+            if (focus) Focus(stable);
             return stable;
         }
 

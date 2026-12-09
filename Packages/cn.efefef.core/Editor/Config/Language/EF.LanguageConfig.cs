@@ -1127,7 +1127,9 @@ namespace EasyFramework.Edit
         private static List<PackageKeyList> CollectPackageKeyLists(List<string> warnings)
         {
             var results = new List<PackageKeyList>();
-            var seenKeys = new Dictionary<string, LegacyItemModel>(StringComparer.Ordinal);   // 键 -> 首个条目（跨包去重/内容对比）
+            // 比较器须与 Texts（OrdinalIgnoreCase）一致：Ordinal 会把 Core.Foo 与 Core.foo 当成两个键放行，
+            // 随后被 Texts 静默丢弃
+            var seenKeys = new Dictionary<string, LegacyItemModel>(StringComparer.OrdinalIgnoreCase);   // 键 -> 首个条目（跨包去重/内容对比）
             var packageDirs = CollectPackageDirs(warnings);
             int keyListCount = 0;
             foreach (var dirInfo in packageDirs)

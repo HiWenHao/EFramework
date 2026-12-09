@@ -128,7 +128,7 @@ namespace EasyFramework.Edit.Windows
         {
             string directory = GetCustomDirectory(mascotName);
             if (!Directory.Exists(directory))
-                return new string[0];
+                return Array.Empty<string>();
 
             var files = Directory.GetFiles(directory, "*" + FileExtension);
             var list = new System.Collections.Generic.List<string>(files.Length);
@@ -209,7 +209,7 @@ namespace EasyFramework.Edit.Windows
             }
             catch (Exception ex)
             {
-                Debug.LogWarning(LC.Tr($"[EF] 读取吉祥物素材失败 '{filePath}'：{ex.Message}",
+                D.Warning(LC.Tr($"[EF] 读取吉祥物素材失败 '{filePath}'：{ex.Message}",
                                        $"[EF] Failed to read mascot asset '{filePath}': {ex.Message}"));
                 return null;
             }

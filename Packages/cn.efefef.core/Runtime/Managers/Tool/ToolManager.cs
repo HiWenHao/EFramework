@@ -296,9 +296,10 @@ namespace EasyFramework.Managers
             ushort audioFormat = BitConverter.ToUInt16(fileBytes, 20);
             // NB: Only uncompressed PCM wav files are supported.
             string formatCode = FormatCode(audioFormat);
-            Debug.AssertFormat(audioFormat == 1 || audioFormat == 65534,
-                "Detected format code '{0}' {1}, but only PCM and WaveFormatExtensable uncompressed formats are currently supported.",
-                audioFormat, formatCode);
+            // Debug.Assert* 在非 Development 构建被剥离：非法格式会静默产出错误 AudioClip
+            if (audioFormat != 1 && audioFormat != 65534)
+                throw new Exception(
+                    $"Detected format code '{audioFormat}' {formatCode}, but only PCM and WaveFormatExtensable uncompressed formats are currently supported.");
             ushort channels = BitConverter.ToUInt16(fileBytes, 22);
             int sampleRate = BitConverter.ToInt32(fileBytes, 24);
             ushort bitDepth = BitConverter.ToUInt16(fileBytes, 34);
@@ -354,9 +355,8 @@ namespace EasyFramework.Managers
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 8);
             headerOffset += sizeof(int);
-            Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
-                "Failed to get valid 8-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
-                headerOffset);
+            if (wavSize <= 0 || wavSize != dataSize)
+                D.Error($"Failed to get valid 8-bit wav size: {wavSize} from data bytes: {dataSize} at offset: {headerOffset}");
 
             float[] data = new float[wavSize];
             // 8 位 PCM 是无符号 0~255，静音点为 128；须先减 128 再归一化到 -1~1。
@@ -379,9 +379,8 @@ namespace EasyFramework.Managers
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 16);
             headerOffset += sizeof(int);
-            Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
-                "Failed to get valid 16-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
-                headerOffset);
+            if (wavSize <= 0 || wavSize != dataSize)
+                D.Error($"Failed to get valid 16-bit wav size: {wavSize} from data bytes: {dataSize} at offset: {headerOffset}");
             int x = sizeof(Int16); // block size = 2
             int convertedSize = wavSize / x;
             float[] data = new float[convertedSize];
@@ -395,8 +394,8 @@ namespace EasyFramework.Managers
                 ++idx;
             }
 
-            Debug.AssertFormat(data.Length == convertedSize, "AudioClip .wav data is wrong size: {0} == {1}",
-                data.Length, convertedSize);
+            if (data.Length != convertedSize)
+                D.Error($"AudioClip .wav data is wrong size: {data.Length} == {convertedSize}");
             return data;
         }
 
@@ -405,9 +404,8 @@ namespace EasyFramework.Managers
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 24);
             headerOffset += sizeof(int);
-            Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
-                "Failed to get valid 24-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
-                headerOffset);
+            if (wavSize <= 0 || wavSize != dataSize)
+                D.Error($"Failed to get valid 24-bit wav size: {wavSize} from data bytes: {dataSize} at offset: {headerOffset}");
             int x = 3; // block size = 3
             int convertedSize = wavSize / x;
             int maxValue = Int32.MaxValue;
@@ -424,8 +422,8 @@ namespace EasyFramework.Managers
                 ++idx;
             }
 
-            Debug.AssertFormat(data.Length == convertedSize, "AudioClip .wav data is wrong size: {0} == {1}",
-                data.Length, convertedSize);
+            if (data.Length != convertedSize)
+                D.Error($"AudioClip .wav data is wrong size: {data.Length} == {convertedSize}");
             return data;
         }
 
@@ -434,9 +432,8 @@ namespace EasyFramework.Managers
         {
             int wavSize = ValidateWavDataSize(source, headerOffset, dataSize, 32);
             headerOffset += sizeof(int);
-            Debug.AssertFormat(wavSize > 0 && wavSize == dataSize,
-                "Failed to get valid 32-bit wav size: {0} from data bytes: {1} at offset: {2}", wavSize, dataSize,
-                headerOffset);
+            if (wavSize <= 0 || wavSize != dataSize)
+                D.Error($"Failed to get valid 32-bit wav size: {wavSize} from data bytes: {dataSize} at offset: {headerOffset}");
             int x = sizeof(float); // block size = 4
             int convertedSize = wavSize / x;
             Int32 maxValue = Int32.MaxValue;
@@ -450,8 +447,8 @@ namespace EasyFramework.Managers
                 ++idx;
             }
 
-            Debug.AssertFormat(data.Length == convertedSize, "AudioClip .wav data is wrong size: {0} == {1}",
-                data.Length, convertedSize);
+            if (data.Length != convertedSize)
+                D.Error($"AudioClip .wav data is wrong size: {data.Length} == {convertedSize}");
             return data;
         }
 
@@ -504,7 +501,8 @@ namespace EasyFramework.Managers
             byte[] wave = Encoding.ASCII.GetBytes("WAVE");
             count += WriteBytesToMemoryStream(ref stream, wave, "FORMAT");
             // Validate header
-            Debug.AssertFormat(count == total, "Unexpected wav descriptor byte count: {0} == {1}", count, total);
+            if (count != total)
+                D.Error($"Unexpected wav descriptor byte count: {count} == {total}");
             return count;
         }
 
@@ -528,7 +526,8 @@ namespace EasyFramework.Managers
             count += WriteBytesToMemoryStream(ref stream, BitConverter.GetBytes(blockAlign), "BLOCK_ALIGN");
             count += WriteBytesToMemoryStream(ref stream, BitConverter.GetBytes(bitDepth), "BITS_PER_SAMPLE");
             // Validate format
-            Debug.AssertFormat(count == total, "Unexpected wav fmt byte count: {0} == {1}", count, total);
+            if (count != total)
+                D.Error($"Unexpected wav fmt byte count: {count} == {total}");
             return count;
         }
 
@@ -547,7 +546,8 @@ namespace EasyFramework.Managers
             int subchunk2Size = checked(audioClip.samples * audioClip.channels * BlockSize_16Bit);
             count += WriteBytesToMemoryStream(ref stream, BitConverter.GetBytes(subchunk2Size), "SAMPLES");
             // Validate header
-            Debug.AssertFormat(count == total, "Unexpected wav data id byte count: {0} == {1}", count, total);
+            if (count != total)
+                D.Error($"Unexpected wav data id byte count: {count} == {total}");
             // Write bytes to stream
             count += WriteBytesToMemoryStream(ref stream, bytes, "DATA");
             // Validate audio data
@@ -570,8 +570,8 @@ namespace EasyFramework.Managers
 
             byte[] bytes = dataStream.ToArray();
             // Validate converted bytes
-            Debug.AssertFormat(data.Length * x == bytes.Length,
-                "Unexpected float[] to Int16 to byte[] size: {0} == {1}", data.Length * x, bytes.Length);
+            if (data.Length * x != bytes.Length)
+                D.Error($"Unexpected float[] to Int16 to byte[] size: {data.Length * x} == {bytes.Length}");
             dataStream.Dispose();
             return bytes;
         }

@@ -44,57 +44,57 @@ namespace EasyFramework.Ui
         }
 
         [HeaderPro("行为", "Behavior", HeaderProType.Title)]
-        [HeaderPro("移动轴", "Move Axis", HeaderProType.Note)]
+        [HeaderPro("移动轴", "Move Axis")]
         [SerializeField]
         // 移动轴 / Movement axis
-        private AxisType _moveAxis = AxisType.Horizontal;
+        private AxisType moveAxis = AxisType.Horizontal;
 
-        [HeaderPro("循环方向", "Loop Direction", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("循环方向", "Loop Direction")] [SerializeField]
         // 循环方向 / Loop direction
-        private LoopDirectionType _loopDirection = LoopDirectionType.LeftOrDown;
+        private LoopDirectionType loopDirection = LoopDirectionType.LeftOrDown;
 
-        [HeaderPro("允许拖拽", "Can Drag", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("允许拖拽", "Can Drag")] [SerializeField]
         // 是否允许拖拽 / Whether dragging is allowed
-        private bool _canDrag = false;
+        private bool canDrag;
 
-        [HeaderPro("自动循环", "Auto Loop", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("自动循环", "Auto Loop")] [SerializeField]
         // 是否自动循环 / Whether auto-loop is enabled
-        private bool _autoLoop = true;
+        private bool autoLoop = true;
 
         [HeaderPro("时序", "Timing", HeaderProType.Title)]
-        [HeaderPro("切换间隔（帧）", "Spacing Time (frames)", HeaderProType.Note)]
+        [HeaderPro("切换间隔（帧）", "Spacing Time (frames)")]
         [SerializeField]
         // 缓动帧数 / Easing frame count
-        private int _spacingTime = 150;
+        private int spacingTime = 150;
 
-        [HeaderPro("循环间隔（秒）", "Loop Space Time (s)", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("循环间隔（秒）", "Loop Space Time (s)")] [SerializeField]
         // 自动循环间隔 / Auto-loop interval
-        private float _loopSpaceTime = 1;
+        private float loopSpaceTime = 1;
 
         [HeaderPro("布局", "Layout", HeaderProType.Title)]
-        [HeaderPro("元素间距", "Spacing", HeaderProType.Note)]
+        [HeaderPro("元素间距", "Spacing")]
         [SerializeField]
         // 元素间距 / Element spacing
-        private Vector2 _spacing = new Vector2(10, 10);
+        private Vector2 spacing = new Vector2(10, 10);
 
-        [HeaderPro("元素尺寸", "Element Size", HeaderProType.Note)] [SerializeField]
+        [HeaderPro("元素尺寸", "Element Size")] [SerializeField]
         // 元素尺寸 / Element size
-        private Vector2 _elementSize = new Vector2(100, 100);
+        private Vector2 elementSize = new Vector2(100, 100);
 
         // 当前索引（可能为无界计数值） / Current index (may be an unbounded count)
-        private int _index = 0;
+        private int _index;
         // 上次上报的索引 / Last reported index
-        private int _preIndex = 0;
+        private int _preIndex;
         // 缓动已走帧数 / Number of easing frames elapsed
-        private int _currentStep = 0;
+        private int _currentStep;
         // 子元素数量 / Child element count
-        private int _elementCount = 0;
+        private int _elementCount;
         // 自动循环计时 / Auto-loop timer
-        private float _currTimeDelta = 0;
+        private float _currTimeDelta;
         // 是否正在拖拽 / Whether currently dragging
-        private bool _dragging = false;
+        private bool _dragging;
         // 是否正在缓动归位 / Whether easing back into place
-        private bool _isNormalizing = false;
+        private bool _isNormalizing;
         // 内容是否超过视口 / Whether content exceeds the viewport
         private bool _contentCheckCache = true;
 
@@ -148,7 +148,7 @@ namespace EasyFramework.Ui
             //缓动回指定位置
             if (_isNormalizing && !_dragging)
             {
-                int spacingFrames = Mathf.Max(1, _spacingTime);
+                int spacingFrames = Mathf.Max(1, spacingTime);
                 if (_currentStep >= spacingFrames)
                 {
                     _isNormalizing = false;
@@ -168,13 +168,13 @@ namespace EasyFramework.Ui
             }
 
             //自动loop
-            if (_autoLoop && !_isNormalizing && !_dragging)
+            if (autoLoop && !_isNormalizing && !_dragging)
             {
                 _currTimeDelta += Time.deltaTime;
-                if (_currTimeDelta > _loopSpaceTime)
+                if (_currTimeDelta > loopSpaceTime)
                 {
                     _currTimeDelta = 0;
-                    MoveToIndex(_index + (int)_loopDirection);
+                    MoveToIndex(_index + (int)loopDirection);
                 }
             }
 
@@ -186,7 +186,7 @@ namespace EasyFramework.Ui
 
         void IBeginDragHandler.OnBeginDrag(PointerEventData eventData)
         {
-            if (!_canDrag || !_contentCheckCache || _viewRectTran == null)
+            if (!canDrag || !_contentCheckCache || _viewRectTran == null)
                 return;
 
             if (eventData.button == PointerEventData.InputButton.Left && IsActive() &&
@@ -200,7 +200,7 @@ namespace EasyFramework.Ui
 
         void IDragHandler.OnDrag(PointerEventData eventData)
         {
-            if (!_canDrag || !_contentCheckCache || !_dragging || _viewRectTran == null)
+            if (!canDrag || !_contentCheckCache || !_dragging || _viewRectTran == null)
                 return;
 
             if (eventData.button == PointerEventData.InputButton.Left && IsActive() &&
@@ -212,7 +212,7 @@ namespace EasyFramework.Ui
                 _currentStep = 0;
 
                 Vector2 vector2 = vector - _prePos;
-                if (_moveAxis == AxisType.Horizontal)
+                if (moveAxis == AxisType.Horizontal)
                     vector2.y = 0;
                 else
                     vector2.x = 0;
@@ -228,7 +228,7 @@ namespace EasyFramework.Ui
 
         void IEndDragHandler.OnEndDrag(PointerEventData eventData)
         {
-            if (!_canDrag || !_contentCheckCache || !_dragging || _viewRectTran == null)
+            if (!canDrag || !_contentCheckCache || !_dragging || _viewRectTran == null)
                 return;
 
             _dragging = false;
@@ -251,7 +251,7 @@ namespace EasyFramework.Ui
             if (step <= 1f || ElementCount <= 0)
                 return;
 
-            float position = _moveAxis == AxisType.Horizontal ? _header.localPosition.x : _header.localPosition.y;
+            float position = moveAxis == AxisType.Horizontal ? _header.localPosition.x : _header.localPosition.y;
             //  header 每移动一个真实步长即切换一个元素；取负号是因为向正方向拖动时居中元素序号前移。
             //  RoundToInt 消除整步长附近的浮点误差，取模保证索引非负且不越界。
             int rawIndex = Mathf.RoundToInt(-position / step);
@@ -267,9 +267,9 @@ namespace EasyFramework.Ui
         //  单个元素在布局轴上占据的步长 / The step a single element occupies along the layout axis
         private float GetElementStep()
         {
-            return _moveAxis == AxisType.Horizontal
-                ? _elementSize.x + _spacing.x
-                : _elementSize.y + _spacing.y;
+            return moveAxis == AxisType.Horizontal
+                ? elementSize.x + spacing.x
+                : elementSize.y + spacing.y;
         }
 
         /// <summary>
@@ -278,9 +278,9 @@ namespace EasyFramework.Ui
         /// </summary>
         private void ResizeChildren()
         {
-            Vector2 delta = _moveAxis == AxisType.Horizontal
-                ? new Vector2(_elementSize.x + _spacing.x, 0)
-                : new Vector2(0, _elementSize.y + _spacing.y);
+            Vector2 delta = moveAxis == AxisType.Horizontal
+                ? new Vector2(elementSize.x + spacing.x, 0)
+                : new Vector2(0, elementSize.y + spacing.y);
 
             for (int i = 0; i < ElementCount; i++)
             {
@@ -288,7 +288,7 @@ namespace EasyFramework.Ui
                 if (t != null)
                 {
                     t.localPosition = delta * i;
-                    t.sizeDelta = _elementSize;
+                    t.sizeDelta = elementSize;
                 }
             }
 
@@ -307,8 +307,8 @@ namespace EasyFramework.Ui
                 return false;
 
             float step = GetElementStep();
-            float contentLen = ElementCount * step - (_moveAxis == AxisType.Horizontal ? _spacing.x : _spacing.y);
-            float rectLen = _moveAxis == AxisType.Horizontal
+            float contentLen = ElementCount * step - (moveAxis == AxisType.Horizontal ? spacing.x : spacing.y);
+            float rectLen = moveAxis == AxisType.Horizontal
                 ? _viewRectTran.rect.xMax - _viewRectTran.rect.xMin
                 : _viewRectTran.rect.yMax - _viewRectTran.rect.yMin;
 
@@ -332,7 +332,7 @@ namespace EasyFramework.Ui
             left.GetWorldCorners(leftCorners);
             right.GetWorldCorners(rightCorners);
 
-            if (_moveAxis == AxisType.Horizontal)
+            if (moveAxis == AxisType.Horizontal)
             {
                 if (leftCorners[0].x >= GetWorldCorner(0, AxisType.Horizontal))
                     return -1;
@@ -391,7 +391,7 @@ namespace EasyFramework.Ui
                 moveCell.SetSiblingIndex(0);
             }
 
-            Vector2 target = _moveAxis == AxisType.Horizontal
+            Vector2 target = moveAxis == AxisType.Horizontal
                 ? (Vector2)border.localPosition + new Vector2(GetElementStep() * dir, 0)
                 : (Vector2)border.localPosition + new Vector2(0, GetElementStep() * dir);
             moveCell.localPosition = target;
@@ -449,7 +449,7 @@ namespace EasyFramework.Ui
                 return;
 
             _isNormalizing = true;
-            Vector2 offset = _moveAxis == AxisType.Horizontal
+            Vector2 offset = moveAxis == AxisType.Horizontal
                 ? new Vector2(GetElementStep(), 0)
                 : new Vector2(0, GetElementStep());
 

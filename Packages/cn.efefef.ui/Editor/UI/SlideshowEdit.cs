@@ -42,14 +42,14 @@ namespace EasyFramework.Ui
 
         private void OnEnable()
         {
-            _canDrag = serializedObject.FindProperty("_canDrag");
-            _spacing = serializedObject.FindProperty("_spacing");
-            _autoLoop = serializedObject.FindProperty("_autoLoop");
-            _moveAxis = serializedObject.FindProperty("_moveAxis");
-            _spacingTime = serializedObject.FindProperty("_spacingTime");
-            _elementSize = serializedObject.FindProperty("_elementSize");
-            _loopSpaceTime = serializedObject.FindProperty("_loopSpaceTime");
-            _loopDirection = serializedObject.FindProperty("_loopDirection");
+            _canDrag = serializedObject.FindProperty("canDrag");
+            _spacing = serializedObject.FindProperty("spacing");
+            _autoLoop = serializedObject.FindProperty("autoLoop");
+            _moveAxis = serializedObject.FindProperty("moveAxis");
+            _spacingTime = serializedObject.FindProperty("spacingTime");
+            _elementSize = serializedObject.FindProperty("elementSize");
+            _loopSpaceTime = serializedObject.FindProperty("loopSpaceTime");
+            _loopDirection = serializedObject.FindProperty("loopDirection");
             _onIndexChanged = serializedObject.FindProperty("onIndexChanged");
         }
 
@@ -68,8 +68,10 @@ namespace EasyFramework.Ui
             _autoLoop.boolValue = EditorGUILayout.Toggle(LC.Combine("Ui.AutoLoop"), _autoLoop.boolValue);
             if (_autoLoop.boolValue)
             {
-                _loopDirection.enumValueIndex = (int)(LoopDirectionType)EditorGUILayout.EnumPopup(
-                    LC.Combine("Ui.LoopDirection"), (LoopDirectionType)_loopDirection.enumValueIndex);
+                // LoopDirectionType 的值域是 {-1, 1}，enumValueIndex 是"下标"语义，写 -1 越界；
+                // 枚举属性必须用 intValue 读写底层值
+                _loopDirection.intValue = (int)(LoopDirectionType)EditorGUILayout.EnumPopup(
+                    LC.Combine("Ui.LoopDirection"), (LoopDirectionType)_loopDirection.intValue);
                 _loopSpaceTime.floatValue = Mathf.Max(0f,
                     EditorGUILayout.FloatField(LC.Combine("Ui.LoopSpacingTime"), _loopSpaceTime.floatValue));
                 _spacingTime.intValue = EditorGUILayout.IntSlider(LC.Combine("Ui.SpacingTime"),

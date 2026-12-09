@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-04-24 20:26:01
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-06-01 15:54:00
+ * ModifyTime:    2026-12-09 16:11
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -26,29 +26,25 @@ namespace EasyFramework.Edit.MenuToolkit
         [MenuItem("Assets/EF/Open With IDE/Sublime", false, 1)]
         private static void OpenSublime()
         {
-            var args = string.Join(" ", GetPathsOfAssets(Selection.objects, false));
-            OpenIdeWithPath(ConfigManager.Path?.SublimePath, args, SublimePaths);
+            OpenIdeWithPath(ConfigManager.Path?.SublimePath, GetPathsOfAssets(Selection.objects, false), SublimePaths);
         }
 
         [MenuItem("Assets/EF/Open With IDE/Sublime *meta", false, 2)]
         private static void OpenSublimeMeta()
         {
-            var args = string.Join(" ", GetPathsOfAssets(Selection.objects, true));
-            OpenIdeWithPath(ConfigManager.Path?.SublimePath, args, SublimePaths);
+            OpenIdeWithPath(ConfigManager.Path?.SublimePath, GetPathsOfAssets(Selection.objects, true), SublimePaths);
         }
 
         [MenuItem("Assets/EF/Open With IDE/Notepad++", false, 3)]
         private static void OpenNotepad()
         {
-            var args = string.Join(" ", GetPathsOfAssets(Selection.objects, false));
-            OpenIdeWithPath(ConfigManager.Path?.NotepadPath, args, NotepadPaths);
+            OpenIdeWithPath(ConfigManager.Path?.NotepadPath, GetPathsOfAssets(Selection.objects, false), NotepadPaths);
         }
 
         [MenuItem("Assets/EF/Open With IDE/Notepad++ *meta", false, 4)]
         private static void OpenNotepadMeta()
         {
-            var args = string.Join(" ", GetPathsOfAssets(Selection.objects, true));
-            OpenIdeWithPath(ConfigManager.Path?.NotepadPath, args, NotepadPaths);
+            OpenIdeWithPath(ConfigManager.Path?.NotepadPath, GetPathsOfAssets(Selection.objects, true), NotepadPaths);
         }
 
         private static readonly string[] NotepadPaths =
@@ -94,49 +90,61 @@ namespace EasyFramework.Edit.MenuToolkit
         /// <para>Open files with the specified IDE</para>
         /// </summary>
         /// <param name="appPath">用户配置的 IDE 路径（优先）<para>User-configured IDE path (preferred)</para></param>
-        /// <param name="filePath">要打开的文件路径<para>File paths to open</para></param>
+        /// <param name="filePaths">要打开的文件路径<para>File paths to open</para></param>
         /// <param name="defaultPaths">默认搜索路径列表<para>Default search path list</para></param>
-        private static void OpenIdeWithPath(string appPath, string filePath, string[] defaultPaths)
+        private static void OpenIdeWithPath(string appPath, IEnumerable<string> filePaths, string[] defaultPaths)
         {
             string path = appPath;
-            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+                path = defaultPaths?.FirstOrDefault(File.Exists);
+
+            if (string.IsNullOrEmpty(path))
             {
-                System.Diagnostics.Process.Start(path, filePath);
+                EditorUtility.DisplayDialog(LC.Combine("Error"),
+                    LC.Combine("Core.OpenIdeNotFound"),
+                    LC.Combine("Ok"));
                 return;
             }
 
-            if (defaultPaths != null)
+            // PathConfig 是可随仓库提交的工程资产：UseShellExecute=true 时参数串会经 cmd.exe 解析，
+            // & | ; ^ 全部生效，配置成 .bat/.cmd/.lnk 即可被利用。关闭 shell 并改用 ArgumentList 逐个传参。
+            string extension = Path.GetExtension(path);
+            if (IsShellScriptExtension(extension))
             {
-                path = defaultPaths.FirstOrDefault(File.Exists);
-                if (!string.IsNullOrEmpty(path))
-                {
-                    System.Diagnostics.Process.Start(path, filePath);
-                    return;
-                }
+                D.Error(LC.Format("Core.OpenIdeScriptRejected", path));
+                return;
             }
 
-            EditorUtility.DisplayDialog("Error",
-                "The program could not be found.\n" +
-                "Please go to Settings to configure the path first.\n" +
-                "EFTools > Settings > Optimal Setting",
-                "OK");
+            var info = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = false };
+            foreach (string filePath in filePaths)
+                info.ArgumentList.Add(filePath);
+
+            using var process = System.Diagnostics.Process.Start(info);
+        }
+
+        private static bool IsShellScriptExtension(string extension)
+        {
+            return extension?.ToLowerInvariant() switch
+            {
+                ".bat" or ".cmd" or ".lnk" or ".url" or ".ps1" or ".vbs" or ".js" or ".sh" => true,
+                _ => false
+            };
         }
 
         /// <summary>
-        /// 获取选中资源的磁盘路径（已加引号）
-        /// <para>Get disk paths of selected assets (quoted)</para>
+        /// 获取选中资源的磁盘绝对路径（不加引号，由 ProcessStartInfo.ArgumentList 负责转义）
+        /// <para>Get absolute disk paths of selected assets (unquoted; ArgumentList handles escaping).</para>
         /// </summary>
         private static IEnumerable<string> GetPathsOfAssets(Object[] objects, bool metas)
         {
-            // AssetDatabase 返回的是相对工程根目录的资源路径，Process.Start 不会自动按编辑器 cwd 解析，
+            // AssetDatabase 返回的是相对工程根目录的资源路径，进程不会自动按编辑器 cwd 解析，
             // 因此必须显式拼接为磁盘绝对路径。
             string projectRoot = Path.GetDirectoryName(Application.dataPath) ?? string.Empty;
             return objects
-                    .Select(AssetDatabase.GetAssetPath)
-                    .Where(p => !string.IsNullOrEmpty(p))
-                    .Select(p => metas ? AssetDatabase.GetTextMetaFilePathFromAssetPath(p) : p)
-                    .Select(p => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(projectRoot, p)))
-                    .Select(p => '"' + p.Replace("\"", "\\\"") + '"');
+                .Select(AssetDatabase.GetAssetPath)
+                .Where(p => !string.IsNullOrEmpty(p))
+                .Select(p => metas ? AssetDatabase.GetTextMetaFilePathFromAssetPath(p) : p)
+                .Select(p => Path.GetFullPath(Path.IsPathRooted(p) ? p : Path.Combine(projectRoot, p)));
         }
     }
 }

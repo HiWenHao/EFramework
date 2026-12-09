@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2023-04-01 16:05:44
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-24 17:57:40
+ * ModifyTime:      2026-12-09 16:28
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -139,12 +139,23 @@ namespace EasyFramework.Edit.SpriteTools
 
             if (GUILayout.Button(LC.Combine("DeleteAll")))
             {
-                for (int i = _target.Atlas.Count - 1; i >= 0; i--)
-                    AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(_target.Atlas[i]));
-                ClearAllAtlas();
-                EditorUtility.SetDirty(_target);
-                serializedObject.Update();
-                EditorApplication.delayCall += AssetDatabase.Refresh;
+                bool delete = EditorUtility.DisplayDialog(LC.Combine("DeleteAll"),
+                    LC.Format("Ui.DeleteAllAtlasHint", _target.Atlas.Count),
+                    LC.Combine("Ok"), LC.Combine("Cancel"));
+                // 资产级删除不可 Ctrl+Z：必须先确认；空槽位要跳过（GetAssetPath(null) 返回空串）
+                if (delete)
+                {
+                    for (int i = _target.Atlas.Count - 1; i >= 0; i--)
+                    {
+                        if (!_target.Atlas[i]) continue;
+                        AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(_target.Atlas[i]));
+                    }
+
+                    ClearAllAtlas();
+                    EditorUtility.SetDirty(_target);
+                    serializedObject.Update();
+                    EditorApplication.delayCall += AssetDatabase.Refresh;
+                }
             }
             EditorGUILayout.EndHorizontal();
         }

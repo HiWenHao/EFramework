@@ -30,8 +30,15 @@ namespace EasyFramework.Edit.MenuToolkit
 
         public static string ToRelativeAssetPath(string s)
         {
-            int idx = s.IndexOf("Assets/", StringComparison.Ordinal);
-            return idx >= 0 ? s[idx..] : s;
+            // 不能用 IndexOf("Assets/")：工程绝对路径里任意同名目录（如 D:\Assets\proj\...）都会被误命中，
+            // 必须以 Application.dataPath 为锚
+            string normalized = s.Replace('\\', '/');
+            string dataPath = Application.dataPath.Replace('\\', '/');
+            if (normalized.StartsWith(dataPath + "/", StringComparison.OrdinalIgnoreCase))
+                return "Assets/" + normalized[(dataPath.Length + 1)..];
+            if (normalized.Equals(dataPath, StringComparison.OrdinalIgnoreCase))
+                return "Assets";
+            return normalized.StartsWith("Assets/", StringComparison.Ordinal) ? normalized : s;
         }
 
         /// <summary>

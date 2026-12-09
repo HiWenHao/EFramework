@@ -915,7 +915,9 @@ namespace EasyFramework.Packages
 
                     // 更新 ServerVersion
                     local.ServerVersion = remoteEntry.version;
-                    local.DisplayName = remoteEntry.displayName;
+                    // 远端目录缺 displayName 时不能覆盖本地值，否则 _packageFolder 的键会变空
+                    if (!string.IsNullOrEmpty(remoteEntry.displayName))
+                        local.DisplayName = remoteEntry.displayName;
 
                     // 对比版本
                     if (!string.IsNullOrEmpty(local.CurrentVersion) && local.CurrentVersion != remoteEntry.version)
@@ -937,19 +939,21 @@ namespace EasyFramework.Packages
                     break;
                 }
 
-                // 远端有但本地未安装 → 添加为 NotInstalled
                 if (found) continue;
+                string remoteDisplayName = string.IsNullOrEmpty(remoteEntry.displayName)
+                    ? remoteEntry.name
+                    : remoteEntry.displayName;
                 _config.packagesInfo.Add(new EFPackageInfo
                 {
                     Name = remoteEntry.name,
-                    DisplayName = remoteEntry.displayName,
+                    DisplayName = remoteDisplayName,
                     Description = remoteEntry.description,
                     SourceType = EFPackageSource.NotInstalled,
                     ServerVersion = remoteEntry.version,
                     CurrentVersion = "",
                     NeedUpdate = true,
                 });
-                _packageFolder.TryAdd(remoteEntry.displayName, _allUnfold);
+                _packageFolder.TryAdd(remoteDisplayName, _allUnfold);
             }
         }
 
@@ -1016,6 +1020,11 @@ namespace EasyFramework.Packages
         private void CreatePackageJson(string packageName, string packageDes, string author, string rootPath)
         {
             string frameworkPath = ServerToolkit.GetFrameworkPath(_config.serverType);
+            // 硬编码 "0.0.1" 会声明一个不存在的 core 版本；改为读本地 core 的真实版本，读不到再回退
+            if (!ServerToolkit.TryReadPackageJsonVersion("cn.efefef.core", out string coreVersion)
+                || string.IsNullOrEmpty(coreVersion))
+                coreVersion = "0.1.0";
+
             GitPackageConfig config = new GitPackageConfig()
             {
                 Name = $"cn.efefef.{packageName.ToLower()}",
@@ -1033,7 +1042,7 @@ namespace EasyFramework.Packages
                 LicensesUrl = $"{frameworkPath}?tab=MIT-1-ov-file",
                 Dependencies = new Dictionary<string, string>()
                 {
-                    { "cn.efefef.core", "0.0.1" }
+                    { "cn.efefef.core", coreVersion }
                 }
             };
 

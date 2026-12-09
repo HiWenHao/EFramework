@@ -803,6 +803,15 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 : UiBindingConfig.Instance.UICodePath;
 
             string className = _builder.name;
+            if (!IsValidIdentifier(className) || CsharpKeywords.Contains(className))
+            {
+                D.Error(LC.Tr(
+                    "[ UiManager ] [ UiBindingEditor ] 预制件名 [{0}] 不是合法的 C# 类名，已终止生成。",
+                    "[ UiManager ] [ UiBindingEditor ] Prefab name [{0}] is not a valid C# class name; generation aborted.",
+                    className));
+                return false;
+            }
+
             string viewPath = Path.Combine(codePath, "UiView", $"{className}");
             string logicPath = Path.Combine(codePath, "UiViewLogic", $"{className}");
 
@@ -887,9 +896,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
             commonSb.AppendLine();
             string rawNamespace =
-                !string.IsNullOrEmpty(_builder.Namespace) ? _builder.Namespace : EFC.Projects.ScriptNamespace;
+                !string.IsNullOrEmpty(_builder.Namespace) ? _builder.Namespace : ConfigManager.Project?.ScriptNamespace;
             string commonNamespace = FilterNamespace(rawNamespace);
-            if (commonNamespace != rawNamespace)
+            if (!string.IsNullOrEmpty(rawNamespace) && commonNamespace != rawNamespace)
                 D.Warning(LC.Tr(
                     "[ UiManager ] [ UiBindingEditor ] 命名空间 [{0}] 含不支持的字符，已自动过滤为 [{1}]",
                     "[ UiManager ] [ UiBindingEditor ] Namespace [{0}] contains unsupported characters; filtered to [{1}]",

@@ -3,8 +3,8 @@
  * Describe:        This script is used to create template script.
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2022-06-07 18:18:36
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-01 15:33:16
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-09 15:42:44
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -70,14 +70,12 @@ namespace EasyFramework.Edit.Create
                 }
 
                 // 选中文件时按工程根解析绝对路径（相对资源路径依赖编辑器 cwd 不可靠）
-                string fullPath = System.IO.Path.IsPathRooted(assetPath)
+                string fullPath = Path.IsPathRooted(assetPath)
                     ? assetPath
                     : Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? string.Empty, assetPath);
-                if (File.Exists(fullPath))
-                {
-                    path = Path.GetDirectoryName(assetPath) ?? path;
-                    break;
-                }
+                if (!File.Exists(fullPath)) continue;
+                path = Path.GetDirectoryName(assetPath) ?? path;
+                break;
             }
 
             return path;
@@ -95,7 +93,7 @@ namespace EasyFramework.Edit.Create
             public override void Action(int instanceId, string newScriptPath, string templatePath)
             {
                 Object obj = CreateTemplateScriptAsset(newScriptPath, templatePath);
-                ProjectWindowUtil.ShowCreatedAsset(obj);
+                if (obj != null) ProjectWindowUtil.ShowCreatedAsset(obj);
             }
 
             private Object CreateTemplateScriptAsset(string newScriptPath, string templatePath)
@@ -113,8 +111,19 @@ namespace EasyFramework.Edit.Create
 
                     string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(newScriptPath);
 
-                    // 用 MatchEvaluator 返回替换文本：直接作为替换串时文件名中的 $ / ${} 会被当作捕获组解析
-                    text = Regex.Replace(text, Regex.Escape(ScriptName), _ => fileNameWithoutExtension);
+                    // 文件名会直接成为类名：含空格、连字符或数字开头时生成的文件必然编译失败，此时中止而不是留下坏文件
+                    if (!Regex.IsMatch(fileNameWithoutExtension, "^[A-Za-z_][A-Za-z0-9_]*$"))
+                    {
+                        D.Error(LC.Tr(
+                            "[ CreateTemplateScript ] 文件名 '{0}' 不是合法的 C# 标识符，已放弃生成。",
+                            "[ CreateTemplateScript ] File name '{0}' is not a valid C# identifier; generation aborted.",
+                            fileNameWithoutExtension));
+                        return null;
+                    }
+
+                    // 用 MatchEvaluator 返回替换文本：直接作为替换串时文件名中的 $ / ${} 会被当作捕获组解析。
+                    // 只替换完整标识符：按纯子串替换会把 EF 模板里的 EFC.QuitGames() 变成 <NewName>C.QuitGames()，直接编译失败
+                    text = Regex.Replace(text, $@"\b{Regex.Escape(ScriptName)}\b", _ => fileNameWithoutExtension);
 
                     var encoding = new UTF8Encoding(true, false);
                     using (var writer = new StreamWriter(fullPath, false, encoding))
@@ -152,7 +161,10 @@ namespace EasyFramework.Edit.Create
                 }
                 catch (System.Exception ex)
                 {
-                    D.Error($"[ CreateTemplateScript ] Failed to create script from template '{templatePath}': {ex.Message}");
+                    D.Error(LC.Tr(
+                        "[ CreateTemplateScript ] 从模板 '{0}' 创建脚本失败：{1}",
+                        "[ CreateTemplateScript ] Failed to create script from template '{0}': {1}",
+                        templatePath, ex.Message));
                     return null;
                 }
             }

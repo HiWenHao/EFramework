@@ -61,7 +61,8 @@ namespace EasyFramework.Edit
             {
                 string dataPath = Application.dataPath.Replace('\\', '/');
                 string normalized = picked.Replace('\\', '/');
-                if (!normalized.StartsWith(dataPath, System.StringComparison.OrdinalIgnoreCase))
+                if (!normalized.StartsWith(dataPath + "/", System.StringComparison.OrdinalIgnoreCase)
+                    && !normalized.Equals(dataPath, System.StringComparison.OrdinalIgnoreCase))
                 {
                     D.Warning(LC.Tr(
                         "[ EditorGuiToolkit ] 选择的文件夹不在 Assets 目录下，已忽略：{0}",
@@ -147,7 +148,7 @@ namespace EasyFramework.Edit
                         property.stringValue = AssetsRoot + "/";
                         changed = true;
                     }
-                    else if (normalized.StartsWith(dataPath, System.StringComparison.OrdinalIgnoreCase))
+                    else if (normalized.StartsWith(dataPath + "/", System.StringComparison.OrdinalIgnoreCase))
                     {
                         property.stringValue = AssetsRoot + normalized[dataPath.Length..].TrimEnd('/') + "/";
                         changed = true;

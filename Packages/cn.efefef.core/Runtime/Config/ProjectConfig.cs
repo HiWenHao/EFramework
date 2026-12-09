@@ -71,7 +71,7 @@ namespace EasyFramework
         public string ScriptNamespace => _scriptNamespace;
 
         [SerializeField, HeaderPro("脚本命名空间", "The script namespace")]
-        private string _scriptNamespace = "PleaseModifyTheNamespace.";
+        private string _scriptNamespace = "PleaseModifyTheNamespace";
 
         [SerializeField, HeaderPro("出包资源存放地（全工程唯一的 CDN 配置）",
             "Resource location; the single CDN configuration for the whole project")]

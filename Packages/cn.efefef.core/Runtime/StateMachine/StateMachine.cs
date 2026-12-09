@@ -34,11 +34,13 @@ namespace EasyFramework
             /// <para>State name (for logs)</para>
             /// </summary>
             public readonly string Name;
+
             /// <summary>
             /// 进入回调
             /// <para>Enter callback</para>
             /// </summary>
             public readonly Action OnEnter;
+
             /// <summary>
             /// 退出回调
             /// <para>Exit callback</para>
@@ -62,14 +64,19 @@ namespace EasyFramework
 
         // 持有者名称（日志用） / Owner name (for logs)
         private readonly string _ownerName;
+
         // 状态 ID 到状态节点的映射 / State ID to state node map
         private readonly Dictionary<int, StateNode> _states;
+
         // 合法转移表（from → 目标集合） / Allowed transitions (from → target set)
         private readonly Dictionary<int, HashSet<int>> _transitions;
+
         // 当前状态 ID / Current state ID
         private int _current;
+
         // 是否已设置初始状态 / Whether the initial state is set
         private bool _initialized;
+
         // 转移中标记（防回调重入） / Transitioning flag (guards callback re-entrancy)
         private bool _transitioning;
 
@@ -224,7 +231,7 @@ namespace EasyFramework
                 InvokeCallback(_states[previous].OnExit, "OnExit", previous);
                 _current = next;
                 InvokeCallback(nextNode.OnEnter, "OnEnter", next);
-                OnStateChanged?.Invoke(previous, next);
+                InvokeStateChanged(previous, next);
                 return true;
             }
             finally
@@ -238,6 +245,26 @@ namespace EasyFramework
         private void Warn(string message)
         {
             D.Warning($"{LogPrefix} [{_ownerName}] {message}");
+        }
+
+        // 订阅者逐个隔离：状态此时已经切换完毕，任何订阅者抛异常都不能让调用方以为转移失败
+        private void InvokeStateChanged(int previous, int next)
+        {
+            var handlers = OnStateChanged;
+            if (handlers == null)
+                return;
+
+            foreach (Action<int, int> handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    handler(previous, next);
+                }
+                catch (Exception e)
+                {
+                    D.Error($"{LogPrefix} [{_ownerName}] OnStateChanged 订阅者异常（{previous} → {next}）：{e}");
+                }
+            }
         }
 
         // 回调异常只记录，不中断状态转移

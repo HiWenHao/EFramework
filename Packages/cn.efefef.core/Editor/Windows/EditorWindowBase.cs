@@ -229,6 +229,10 @@ namespace EasyFramework.Edit.Windows
         /// <returns>ESC 已消费返回 true，本次 OnGUI 结束<para>True when ESC was consumed and OnGUI should return.</para></returns>
         private bool HandleEscapeToClose()
         {
+            // 文本框聚焦时 ESC 属于输入控件：无条件关窗会丢状态，且 evt.Use() 会让文本框收不到 ESC
+            if (EditorGUIUtility.editingTextField)
+                return false;
+
             var evt = Event.current;
             if (evt is not { type: EventType.KeyDown } || evt.keyCode != KeyCode.Escape)
                 return false;

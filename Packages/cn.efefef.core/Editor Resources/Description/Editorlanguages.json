@@ -2103,6 +2103,38 @@
         "New Custom...",
         "新建自定义素材..."
       ]
+    },
+    {
+      "name": "Core.NamespaceInvalid",
+      "desc": "命名空间 \"{0}\" 非法（只允许字母、数字、下划线，点分分隔，且不能以点开头或结尾），本次输入已忽略。",
+      "array": [
+        "Namespace \"{0}\" is invalid (letters, digits and underscores only, dot-separated, and it cannot start or end with a dot). This input has been ignored.",
+        "命名空间 \"{0}\" 非法（只允许字母、数字、下划线，点分分隔，且不能以点开头或结尾），本次输入已忽略。"
+      ]
+    },
+    {
+      "name": "Core.LogoNotFound",
+      "desc": "[ EF ] 未找到 Logo：{0}",
+      "array": [
+        "[ EF ] Logo not found: {0}",
+        "[ EF ] 未找到 Logo：{0}"
+      ]
+    },
+    {
+      "name": "Core.OpenIdeNotFound",
+      "desc": "未找到该程序。\n请先在设置中配置路径。\nEFTools > Settings > Optimal Setting",
+      "array": [
+        "The program could not be found.\nPlease go to Settings to configure the path first.\nEFTools > Settings > Optimal Setting",
+        "未找到该程序。\n请先在设置中配置路径。\nEFTools > Settings > Optimal Setting"
+      ]
+    },
+    {
+      "name": "Core.OpenIdeScriptRejected",
+      "desc": "[ OpenOtherIdeToolkit ] 拒绝启动脚本或快捷方式类型的 IDE 路径：{0}",
+      "array": [
+        "[ OpenOtherIdeToolkit ] Refusing to launch an IDE path that is a script or shortcut: {0}",
+        "[ OpenOtherIdeToolkit ] 拒绝启动脚本或快捷方式类型的 IDE 路径：{0}"
+      ]
     }
   ]
 }

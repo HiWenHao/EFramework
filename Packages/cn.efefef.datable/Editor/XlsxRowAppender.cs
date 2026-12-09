@@ -981,7 +981,7 @@ namespace EasyFramework.Edit
 
                 // 目标文件不存在时（生成精简副本）不能用 File.Replace，改用直接移动
                 if (File.Exists(dest))
-                    File.Replace(tmpPath, dest, null);
+                    File.Replace(tmpPath, dest, dest + ".bak", true); // 备份参数为 null 时中断电/异常无法回滚
                 else
                     File.Move(tmpPath, dest);
 

@@ -32,7 +32,8 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         /// <summary>
         /// 筛选的文件后缀
         /// </summary>
-        internal string MatchFile;
+        // 新增规则时只有 Read 会赋值；无初始值会让 Write 里的 SetAttribute(name, null) 直接抛 ArgumentNullException
+        internal string MatchFile = string.Empty;
 
         /// <summary>
         /// 信息是否展开

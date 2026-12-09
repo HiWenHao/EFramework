@@ -318,7 +318,15 @@ namespace EasyFramework.Pool
                 return;
             }
 
-            m.OnDespawn();
+            try
+            {
+                m.OnDespawn();
+            }
+            catch (Exception e)
+            {
+                // 回调抛异常不能中断回收：否则对象永远留在 _active 里，活跃计数与空闲池都会漂移
+                D.Error($"[Pool] OnDespawn 回调异常 ({m.name}): {e}");
+            }
 
             _active.Remove(m);
             _activeCount = Mathf.Max(0, _activeCount - 1);
@@ -614,7 +622,15 @@ namespace EasyFramework.Pool
             _active.Add(m);
             _activeCount++;
 
-            m.OnSpawn();
+            try
+            {
+                m.OnSpawn();
+            }
+            catch (Exception e)
+            {
+                // 回调抛异常不能让对象停在“已激活但调用方拿不到”的状态
+                D.Error($"[Pool] OnSpawn 回调异常 ({m.name}): {e}");
+            }
         }
         
         // 彻底销毁一个 PooledObject 对应的 GameObject。

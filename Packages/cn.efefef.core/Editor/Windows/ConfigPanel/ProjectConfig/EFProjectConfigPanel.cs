@@ -4,13 +4,14 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-17 14:02:47
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-01 22:10
+ * ModifyTime:    2026-12-09 16:01
  * ScriptVersion: 0.2
  * ===============================================
  */
 
 using System;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -93,6 +94,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private SerializedProperty _resourcesArea;
         private SerializedProperty _appConstConfig;
         private SerializedProperty _scriptNamespace;
+        private string _namespaceRejected; // 最近一次被拦下的非法命名空间输入
 
         #endregion
 
@@ -173,12 +175,32 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 LocalUserSettings.SaveAuthor(_authorInput);
 
             bool configChanged;
+            bool namespaceChanged = false;
             using (var changeCheckScope = new EditorGUI.ChangeCheckScope())
             {
                 _scriptVersion.stringValue = EditorGUILayout.TextField(LC.Combine("Core.ScriptVersion"),
                     _scriptVersion.stringValue);
-                _scriptNamespace.stringValue = EditorGUILayout.TextField(LC.Combine("ScriptNamespace"),
+
+                // 非法命名空间（尾点、空段、数字开头等）会让后续所有模板脚本编译失败，必须拦在写进资产之前
+                string namespaceInput = EditorGUILayout.DelayedTextField(LC.Combine("ScriptNamespace"),
                     _scriptNamespace.stringValue);
+                if (!string.Equals(namespaceInput, _scriptNamespace.stringValue, StringComparison.Ordinal))
+                {
+                    if (IsValidNamespace(namespaceInput))
+                    {
+                        _scriptNamespace.stringValue = namespaceInput;
+                        _namespaceRejected = null;
+                        namespaceChanged = true;
+                    }
+                    else
+                    {
+                        _namespaceRejected = namespaceInput;
+                    }
+                }
+
+                if (_namespaceRejected != null)
+                    EditorGUILayout.HelpBox(LC.Format("Core.NamespaceInvalid", _namespaceRejected),
+                        MessageType.Error);
 
                 EditorGUILayout.PropertyField(_appConstConfig);
 
@@ -186,7 +208,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 EditorGUILayout.PropertyField(_resourcesArea);
                 EditorGUILayout.Space(20);
 
-                configChanged = changeCheckScope.changed;
+                configChanged = changeCheckScope.changed || namespaceChanged;
             }
 
             // 硬件信息并入同一滚动视窗：折叠时标题仍留在视窗内，不再掉到最下方
@@ -197,6 +219,12 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             EditorGUILayout.Space(EditorGUIUtility.singleLineHeight);
             ApplyConfigIfChanged(configChanged, withoutUndo: true);
         }
+
+        private static readonly Regex NamespacePattern =
+            new Regex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$");
+
+        private static bool IsValidNamespace(string value) =>
+            !string.IsNullOrEmpty(value) && NamespacePattern.IsMatch(value);
 
         /// <summary>
         /// 绘制编辑器语言选择行：下拉 + 新增语言 + 刷新，附当前语言摘要（复合语句）
@@ -238,7 +266,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             string logoPath = Utility.Path.GetEfAssetsPath() + "/" + BrandLogoPath;
             _logoTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(logoPath);
             if (!_logoTexture)
-                Debug.LogWarning($"[ EF ] Logo not found: {logoPath}");
+                D.Warning(LC.Format("Core.LogoNotFound", logoPath));
 
             _cardStyle = new GUIStyle
             {

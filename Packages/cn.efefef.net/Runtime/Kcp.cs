@@ -470,6 +470,9 @@ namespace EasyFramework.Systems.Net
         private void ParseUna(uint una)
         {
             if (Itimediff(una, _sndUna) <= 0) return;
+            // una 越过 _sndNxt 意味着对端确认了本端尚未发出的序号（伪造或对端实现错误）。照此清理会把 _sndUna
+            // 推到 _sndNxt 之后，之后 ParseAck 的区间校验会丢弃所有合法 ACK，连接将永久停摆。
+            if (Itimediff(una, _sndNxt) > 0) return;
 
             var node = _sndBuf.First;
             while (node != null)

@@ -615,6 +615,14 @@
         "When the view closes",
         "关闭视窗时"
       ]
+    },
+    {
+      "name": "Ui.DeleteAllAtlasHint",
+      "desc": "删除全部图集确认提示",
+      "array": [
+        "This will permanently delete {0} atlas assets and cannot be undone.",
+        "将永久删除 {0} 个图集资产，操作不可撤销。"
+      ]
     }
   ]
 }

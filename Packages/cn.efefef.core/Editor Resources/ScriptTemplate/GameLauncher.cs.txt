@@ -1,7 +1,6 @@
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using EasyFramework;
-using EasyFramework.Edit;
 using EasyFramework.Managers.Assets;
 using Luban;
 using SimpleJSON;
@@ -9,7 +8,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using YooAsset;
 
-namespace PleaseModify
+namespace PleaseChangeTheNamespace
 {
     /// <summary>
     /// This is a game launcher.   Don't forget to mount it to the scene
