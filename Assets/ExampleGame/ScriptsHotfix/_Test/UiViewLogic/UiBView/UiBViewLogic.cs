@@ -3,8 +3,8 @@
  * Describe:      案例音频管理器.
  * Author:        Alvin8412
  * CreationTime:  2026-04-06 23:05:26
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-07-14 15:18:29
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-09 11:02:39
  * ScriptVersion: 0.1
  * ================================================
  */
@@ -12,15 +12,14 @@
 using Cysharp.Threading.Tasks;
 using EasyFramework;
 using EasyFramework.Ui;
-using EFExample.UI.Tips;
-using UnityEngine;
 
 namespace EFExample
 {
     /// <summary>
-    /// 案例音频管理器
+    /// 案例音频管理器，同时接收单参与双参启用
+    /// <para>Audio case manager, accepts both single-argument and two-argument enable</para>
     /// </summary>
-    public partial class UiBView : IUiEnable<string>, IUiDisable<string>
+    public partial class UiBView : IUiEnable<string, int>, IUiDisable<string>
     {
         private bool _muteSource;
 
@@ -29,9 +28,9 @@ namespace EFExample
             Sld_Volum.onValueChanged.AddListener(OnVolumChanged);
         }
 
-        public void Enable(string args1)
+        public void Enable(string args1, int args2)
         {
-            D.Emphasize($"B enter  {args1}");
+            D.Emphasize($"B enter  {args1}, viewId={args2}");
         }
 
         public void Disable(string args1)

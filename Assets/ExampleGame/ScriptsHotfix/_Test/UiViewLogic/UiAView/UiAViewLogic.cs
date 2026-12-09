@@ -40,7 +40,7 @@ namespace EFExample
 
         private void OnClickBtn_ToB()
         {
-            UiManager.Instance.OpenView<UiBView, string>("向B传递参数").Forget();
+            UiManager.Instance.OpenView<UiBView, string, int>("A向B传递参数", 1).Forget();
         }
 
         private void OnClickBtn_Quit()
