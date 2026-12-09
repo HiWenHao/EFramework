@@ -38,7 +38,8 @@ namespace EasyFramework
                         if (attr.AttributeClass?.ToString() != DependencyAttributeFullName) continue;
                         // 获取特性在源代码中的位置
                         Location attrLocation = GetAttributeLocation(attr, symbolContext.CancellationToken);
-                        if (attr.ConstructorArguments.Length != 1 || attr.ConstructorArguments[0].Kind != TypedConstantKind.Type) continue;
+                        if (attr.ConstructorArguments.Length != 1 ||
+                            attr.ConstructorArguments[0].Kind != TypedConstantKind.Type) continue;
                         var typeArg = (INamedTypeSymbol)attr.ConstructorArguments[0].Value!;
                         string depFullName = typeArg.ToString();
                         string currentFullName = namedType.ToString();

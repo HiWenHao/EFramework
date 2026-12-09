@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: ad0ba6514f4b4094f88849910dd8330f
+guid: 4c6b9698ef5342e09a0324db60291696
 labels:
 - RoslynAnalyzer
 PluginImporter:
@@ -22,8 +22,10 @@ PluginImporter:
         Exclude Editor: 1
         Exclude Linux64: 1
         Exclude OSXUniversal: 1
+        Exclude WebGL: 1
         Exclude Win: 1
         Exclude Win64: 1
+        Exclude WindowsStoreApps: 1
         Exclude iOS: 1
   - first:
       Android: Android
@@ -75,6 +77,10 @@ PluginImporter:
       enabled: 0
       settings:
         CPU: AnyCPU
+        DontProcess: false
+        PlaceholderPath: 
+        SDK: AnySDK
+        ScriptingBackend: AnyScriptingBackend
   - first:
       iPhone: iOS
     second:

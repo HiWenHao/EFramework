@@ -12,6 +12,7 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
+    "cn.efefef.analyzers": "0.1.0",
     "com.code-philosophy.hybridclr": "8.6.0",
     "com.cysharp.unitask": "2.5.10",
     "com.unity.nuget.newtonsoft-json": "3.2.1"

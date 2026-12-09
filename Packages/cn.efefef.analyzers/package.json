@@ -1,0 +1,14 @@
+{
+  "name": "cn.efefef.analyzers",
+  "displayName": "EF.Analyzers",
+  "version": "0.1.0",
+  "unity": "2022.3",
+  "description": "EF\u6846\u67b6 Roslyn \u5206\u6790\u5668\uff08\u7f16\u8bd1\u671f\u89c4\u5219\uff09",
+  "author": {
+    "name": "Alvin",
+    "url": null
+  },
+  "changelogUrl": "https://github.com/HiWenHao/EFramework",
+  "documentationUrl": "https://github.com/HiWenHao/EFramework",
+  "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file"
+}

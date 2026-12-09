@@ -35,7 +35,7 @@ namespace EasyFramework
 
             context.RegisterCodeFix(
                 CodeAction.Create(
-                    title: "替换为 EF.GetType()",
+                    title: LC.Tr("替换为 EF.GetType()", "Replace with EF.GetType()"),
                     createChangedDocument: c => ReplaceWithGetType(context.Document, invocation, c),
                     equivalenceKey: "ReplaceWithGetType"),
                 diagnostic);

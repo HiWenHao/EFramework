@@ -12,6 +12,7 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
+    "cn.efefef.analyzers": "0.1.0",
     "cn.efefef.core": "0.1.0",
     "com.unity.ugui": "1.0.0",
     "com.unity.render-pipelines.universal": "14.0.9"
