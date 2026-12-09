@@ -143,6 +143,46 @@
         "Reset Config File",
         "重置配置文件"
       ]
+    },
+    {
+      "name": "Datable.OutputDirOutsideProject",
+      "desc": "输出目录不在工程内错误",
+      "array": [
+        "[ DatableConfigPanel ] Output directory [{0}] is outside the project; clearing was rejected. Check the LubanDataPath setting.",
+        "[ DatableConfigPanel ] 输出目录 [{0}] 不在工程内，已拒绝清空。请检查 LubanDataPath 配置。"
+      ]
+    },
+    {
+      "name": "Datable.ClearOutputDirTitle",
+      "desc": "清空输出目录确认框标题",
+      "array": [
+        "Clear output directory",
+        "清空输出目录"
+      ]
+    },
+    {
+      "name": "Datable.ClearOutputDirConfirm",
+      "desc": "清空输出目录确认框正文",
+      "array": [
+        "About to delete {1} files (excluding .meta) under [{0}]. This cannot be undone. Continue?\n\nThe existing content is first moved to the project Temp directory as a backup.",
+        "即将清空目录 [{0}] 下的 {1} 个文件（不含 .meta），该操作不可撤销。是否继续？\n\n原内容会先整体备份到工程 Temp 目录。"
+      ]
+    },
+    {
+      "name": "Datable.OutputDirBackupFailed",
+      "desc": "输出目录备份失败错误",
+      "array": [
+        "[ DatableConfigPanel ] Failed to back up output directory [{0}]; clearing aborted: {1}",
+        "[ DatableConfigPanel ] 备份输出目录 [{0}] 失败，已终止清空：{1}"
+      ]
+    },
+    {
+      "name": "Datable.OutputDirCleared",
+      "desc": "输出目录已清空日志",
+      "array": [
+        "[ DatableConfigPanel ] Output directory cleared; the original content is backed up at: {0}",
+        "[ DatableConfigPanel ] 已清空输出目录，原内容备份在：{0}"
+      ]
     }
   ]
 }

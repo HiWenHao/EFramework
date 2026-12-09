@@ -682,9 +682,18 @@ namespace EasyFramework.Ui
             bool wasDragging = _isDragging;
             EndDrag();
 
-            if (wasDragging || !IsActive() || !IsInteractable() || _isLongPressTriggered)
+            //  指针已滑出按钮矩形（未达拖拽阈值）时不算点击：IPointerUpHandler 会无条件投递给 pointerPress，
+            //  必须自行判定，与 UGUI Button 的语义对齐。
+            if (wasDragging || !IsActive() || !IsInteractable() || _isLongPressTriggered ||
+                !RectTransformUtility.RectangleContainsScreenPoint(
+                    (RectTransform)transform, eventData.position, eventData.pressEventCamera)
+                )
             {
+                bool needReissue = _hasCancelledDelayedClick && IsActive() && IsInteractable();
+                _hasCancelledDelayedClick = false;
                 ResetClickSequence();
+                if (needReissue)
+                    onClick.Invoke();
                 return;
             }
 

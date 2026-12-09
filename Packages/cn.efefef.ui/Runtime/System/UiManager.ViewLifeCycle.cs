@@ -48,6 +48,12 @@ namespace EasyFramework.Ui
 
             string viewName = uiView.GetType().Name;
 
+            if (!EFC.IsRunning)
+            {
+                D.Error($"[ UiManager ] 框架未运行，无法创建视图 [ {viewName} ]。请先调用 EFC.Initialize()。");
+                return null;
+            }
+
             AssetHandle<GameObject> prefabHandle = AssetsManager.Instance.Load<GameObject>(GetAssetPath(viewName));
             if (prefabHandle is not { IsValid: true })
             {

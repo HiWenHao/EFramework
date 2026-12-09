@@ -623,6 +623,46 @@
         "This will permanently delete {0} atlas assets and cannot be undone.",
         "将永久删除 {0} 个图集资产，操作不可撤销。"
       ]
+    },
+    {
+      "name": "Ui.OverwritePrefabTitle",
+      "desc": "覆盖预制件确认框标题",
+      "array": [
+        "Overwrite prefab",
+        "覆盖预制件"
+      ]
+    },
+    {
+      "name": "Ui.OverwritePrefabConfirm",
+      "desc": "覆盖预制件确认框正文",
+      "array": [
+        "Prefab [{0}] already exists. Continuing will overwrite it entirely. Continue?",
+        "预制件 [{0}] 已存在，继续将覆盖其全部内容。是否继续？"
+      ]
+    },
+    {
+      "name": "Ui.OverwriteAction",
+      "desc": "覆盖按钮",
+      "array": [
+        "Overwrite",
+        "覆盖"
+      ]
+    },
+    {
+      "name": "Ui.PrefabBackupFailed",
+      "desc": "预制件备份失败错误",
+      "array": [
+        "[ UiManager ] [ UiBindingEditor ] Failed to back up prefab [{0}]; overwrite aborted: {1}",
+        "[ UiManager ] [ UiBindingEditor ] 备份预制件 [{0}] 失败，已终止覆盖：{1}"
+      ]
+    },
+    {
+      "name": "Ui.LogicButtonEventsRegionBroken",
+      "desc": "存量 Logic 按钮事件标记区异常错误",
+      "array": [
+        "[ UiManager ] [ UiBindingEditor ] Generation aborted: the button event marker region in existing Logic [{0}] is incomplete or out of order (Start={1}, End={2}). Restore the marker lines, or delete the Logic file and regenerate.",
+        "[ UiManager ] [ UiBindingEditor ] 生成已终止：存量 Logic [{0}] 的按钮事件标记区不完整或顺序错误（Start={1}, End={2}）。请补回标记行，或删除该 Logic 文件重新生成。"
+      ]
     }
   ]
 }

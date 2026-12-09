@@ -218,7 +218,9 @@ namespace EasyFramework.Ui
 
                     if (uiViews.Key != UIViewType.Cache)
                     {
-                        uiView.Update(elapse, realElapse);
+                        // 已 SetActive(false) 但仍在栈中的视图不应再收到 Update（与 Cache 栈口径一致）
+                        if (uiView.View.gameObject.activeSelf)
+                            uiView.Update(elapse, realElapse);
                         // 槽位不变式重定位：比对“当前槽位是否还是本视图”，覆盖计数不变但内容位移的
                         // 净零变更（同帧关 N 开 N）；自身被移除则回退到栈末（for 的 i-- 推进后从新
                         // 栈顶继续处理剩余视图，栈空时自然终止）；上方已处理视图因位移跳过一次 Update
@@ -247,7 +249,11 @@ namespace EasyFramework.Ui
             }
 
             // 子面板不进全局栈，单独轮询其 Update
-            foreach (var collection in _childViewDic.Values)
+            // 外层同样必须走快照：子面板 Update 内可能 AddChild 到其他父级或 CloseView 父级，
+            // 直接枚举 Dictionary.ValueCollection 会让 MoveNext 抛 InvalidOperationException。
+            _childCollectionBuffer.Clear();
+            _childCollectionBuffer.AddRange(_childViewDic.Values);
+            foreach (var collection in _childCollectionBuffer)
             {
                 // 快照遍历：child.Update 内可能移除子面板，故遍历缓存快照（增删时由 ChildViewCollection 失效）
                 var children = collection.GetAllSnapshot();
@@ -310,6 +316,7 @@ namespace EasyFramework.Ui
 
             _childViewDic?.Clear();
             _childViewDic = null;
+            _childCollectionBuffer.Clear();
             _childCacheDic?.Clear();
             _childCacheDic = null;
             _childContainerDic?.Clear();
@@ -345,6 +352,10 @@ namespace EasyFramework.Ui
 
         private static string GetAssetPath(string viewName)
         {
+            // 框架未运行（Instance 为 null）或编辑态无工程配置（EFC.Projects 恒 null）时回退到裸视图名，避免同步 NRE
+            if (!EFC.IsRunning || EFC.Projects == null)
+                return viewName;
+
             return AssetsManager.Instance.CurrentSystemType == AssetsSystemType.Default
                 ? EFC.Projects.AppConst.UIPrefabsPath + viewName
                 : viewName;

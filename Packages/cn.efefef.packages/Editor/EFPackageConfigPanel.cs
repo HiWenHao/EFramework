@@ -92,6 +92,9 @@ namespace EasyFramework.Packages
         private PackageConfig _config;
         private EFPackageInfo _newPackageInfo;
 
+        // 本地配置存在但读取失败：本次会话禁止任何写盘，否则会把兜底空配置写回去抹掉磁盘上的真实数据
+        private bool _configLoadFailed;
+
         private AddRequest _addRequest;
         private RemoveRequest _removeRequest;
 
@@ -107,7 +110,22 @@ namespace EasyFramework.Packages
 
         public override void OnDestroy()
         {
-            if (null == _config) return;
+            // 读失败时 _config 只是绘制用的空壳，写回磁盘会永久丢失用户已填的版本/服务器/token
+            if (null == _config || _configLoadFailed) return;
+            SaveConfig();
+        }
+
+        /// <summary>
+        /// 保存本地配置；读取失败期间整体拒绝写盘并报错。
+        /// </summary>
+        private void SaveConfig()
+        {
+            if (_configLoadFailed)
+            {
+                D.Error(LC.Combine("Packages.ConfigLoadFailedNoWrite"));
+                return;
+            }
+
             ServerToolkit.SavePackageConfig(_config);
         }
 
@@ -129,7 +147,16 @@ namespace EasyFramework.Packages
 
                 _allUnfold = true;
 
-                _config = ServerToolkit.GetPackageConfig() ?? new PackageConfig();
+                PackageConfig loaded = ServerToolkit.GetPackageConfig(out _configLoadFailed);
+                if (_configLoadFailed)
+                {
+                    // 读失败：保留已有的内存配置（重开窗口场景），首次加载才用空配置仅供绘制
+                    _config ??= new PackageConfig();
+                }
+                else
+                {
+                    _config = loaded ?? new PackageConfig();
+                }
 
                 _config.packagesInfo ??= new List<EFPackageInfo>();
 
@@ -195,6 +222,9 @@ namespace EasyFramework.Packages
 
         protected override void OnPanelGUI()
         {
+            if (_configLoadFailed)
+                EditorGUILayout.HelpBox(LC.Combine("Packages.ConfigLoadFailedHelpBox"), MessageType.Error);
+
             #region GitToggle
 
             _config.serverType = (ServerType)EditorGUILayout.EnumPopup(
@@ -245,7 +275,7 @@ namespace EasyFramework.Packages
                     ServerToolkit.SaveCatalog(catalog);
                     GetLocalPackages();
                     MergeCatalogToConfig(catalog);
-                    ServerToolkit.SavePackageConfig(_config);
+                    SaveConfig();
                     // 新目录即新的"默认版本"基准，立即刷新，避免恢复按钮指向旧版本
                     RefreshCatalogVersions();
                 }
@@ -443,7 +473,7 @@ namespace EasyFramework.Packages
                 // 只改面板暂存值：真正写 package.json 放在“发布版本”时进行
                 packageInfo.CurrentVersion = nextVersion;
                 packageInfo.PendingVersion = nextVersion;
-                ServerToolkit.SavePackageConfig(_config);
+                SaveConfig();
             }
         }
 
@@ -496,7 +526,7 @@ namespace EasyFramework.Packages
 
             packageInfo.CurrentVersion = defaultVersion;
             packageInfo.PendingVersion = string.Empty;
-            ServerToolkit.SavePackageConfig(_config);
+            SaveConfig();
         }
 
         /// <summary>
@@ -517,7 +547,7 @@ namespace EasyFramework.Packages
 
             // 暂存值已落到 manifest，清掉待发布标记，当前版本保持不变
             packageInfo.PendingVersion = string.Empty;
-            ServerToolkit.SavePackageConfig(_config);
+            SaveConfig();
         }
 
         /// <summary>
@@ -890,7 +920,7 @@ namespace EasyFramework.Packages
             // 3. 更新时间戳并保存
             _config.lastUpdateTimestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             _config.RefreshSummary();
-            ServerToolkit.SavePackageConfig(_config);
+            SaveConfig();
         }
 
         /// <summary>
@@ -1007,7 +1037,7 @@ namespace EasyFramework.Packages
                 {
                     _config.packagesInfo.Add(_newPackageInfo);
                     _packageFolder.TryAdd(_newPackageInfo.DisplayName, true);
-                    ServerToolkit.SavePackageConfig(_config);
+                    SaveConfig();
 
                     Client.Resolve();
                     EditorCommands.SaveAssets();

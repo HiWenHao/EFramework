@@ -2135,6 +2135,262 @@
         "[ OpenOtherIdeToolkit ] Refusing to launch an IDE path that is a script or shortcut: {0}",
         "[ OpenOtherIdeToolkit ] 拒绝启动脚本或快捷方式类型的 IDE 路径：{0}"
       ]
+    },
+    {
+      "name": "Artw_RevertLastRename",
+      "desc": "还原上次重命名按钮",
+      "array": [
+        "Revert last rename",
+        "还原上次重命名"
+      ]
+    },
+    {
+      "name": "Artw_InvalidPreviewNames",
+      "desc": "预览名称不合规错误",
+      "array": [
+        "[ AssetRename ] {0} preview names are invalid; renaming was cancelled: {1}",
+        "[ AssetRename ] 有 {0} 个预览名称不合规，已取消重命名：{1}"
+      ]
+    },
+    {
+      "name": "Artw_NothingToRename",
+      "desc": "无可执行重命名警告",
+      "array": [
+        "[ AssetRename ] Nothing to rename ({0} conflicts).",
+        "[ AssetRename ] 没有可执行的重命名（冲突 {0} 个）。"
+      ]
+    },
+    {
+      "name": "Artw_MoreOmitted",
+      "desc": "重命名确认列表省略提示",
+      "array": [
+        "... {0} more omitted",
+        "…… 其余 {0} 项已省略"
+      ]
+    },
+    {
+      "name": "Artw_ConfirmRename",
+      "desc": "重命名确认框正文",
+      "array": [
+        "About to rename {0} assets. This cannot be undone. Continue?\n\n{1}\nSkipped due to conflicts: {2}",
+        "即将重命名 {0} 个资产，该操作不可撤销。是否继续？\n\n{1}\n冲突跳过：{2}"
+      ]
+    },
+    {
+      "name": "Artw_ConfirmRevert",
+      "desc": "还原重命名确认框正文",
+      "array": [
+        "This will rename the {0} assets from the last operation back to their original names. Continue?",
+        "将把上次重命名的 {0} 个资产改回原名。是否继续？"
+      ]
+    },
+    {
+      "name": "Artw_Revert",
+      "desc": "还原按钮",
+      "array": [
+        "Revert",
+        "还原"
+      ]
+    },
+    {
+      "name": "Artw_RevertFailed",
+      "desc": "还原失败错误",
+      "array": [
+        "[ AssetRename ] Revert failed: {0} → {1}, {2}",
+        "[ AssetRename ] 还原失败：{0} → {1}, {2}"
+      ]
+    },
+    {
+      "name": "Artw_RevertFinished",
+      "desc": "还原完成日志",
+      "array": [
+        "[ AssetRename ] Revert finished: {0} succeeded, {1} failed",
+        "[ AssetRename ] 还原完成：成功 {0}，失败 {1}"
+      ]
+    },
+    {
+      "name": "Artw_ReasonEmpty",
+      "desc": "预览名称不合规原因：为空",
+      "array": [
+        "Name is empty",
+        "名称为空"
+      ]
+    },
+    {
+      "name": "Artw_ReasonTooLong",
+      "desc": "预览名称不合规原因：过长",
+      "array": [
+        "Name is longer than 200 characters",
+        "名称长度超过 200"
+      ]
+    },
+    {
+      "name": "Artw_ReasonDotDot",
+      "desc": "预览名称不合规原因：含 ..",
+      "array": [
+        "Name contains \"..\"",
+        "名称包含 \"..\""
+      ]
+    },
+    {
+      "name": "Artw_ReasonPathSeparator",
+      "desc": "预览名称不合规原因：含路径分隔符",
+      "array": [
+        "Name contains a path separator",
+        "名称包含路径分隔符"
+      ]
+    },
+    {
+      "name": "Artw_ReasonIllegalChars",
+      "desc": "预览名称不合规原因：含非法字符",
+      "array": [
+        "Name contains invalid characters",
+        "名称包含非法字符"
+      ]
+    },
+    {
+      "name": "Core.MipMapsNoneToAlign",
+      "desc": "无贴图需对齐 MipMaps 警告",
+      "array": [
+        "[ AssetChecker ] No textures need MipMaps alignment ({0} textures under Packages/ were skipped).",
+        "[ AssetChecker ] 没有需要对齐 MipMaps 的贴图（已跳过 {0} 张 Packages/ 下的贴图）。"
+      ]
+    },
+    {
+      "name": "Core.MipMapsConfirm",
+      "desc": "对齐 MipMaps 确认框正文",
+      "array": [
+        "About to rewrite the MipMaps import setting of {0} textures and reimport them. This cannot be undone. Continue?\n\n{1} textures under Packages/ were skipped.",
+        "即将改写 {0} 张贴图的 MipMaps 导入设置并重新导入，该操作不可撤销。是否继续？\n\n已跳过 {1} 张 Packages/ 下的贴图。"
+      ]
+    },
+    {
+      "name": "Core.Continue",
+      "desc": "继续按钮",
+      "array": [
+        "Continue",
+        "继续"
+      ]
+    },
+    {
+      "name": "Core.MipMapsCancelled",
+      "desc": "对齐 MipMaps 取消警告",
+      "array": [
+        "[ AssetChecker ] MipMaps alignment was cancelled; already processed textures keep the new setting.",
+        "[ AssetChecker ] MipMaps 对齐已取消，已处理的贴图保持新设置。"
+      ]
+    },
+    {
+      "name": "Ppe_DeleteKeyTitle",
+      "desc": "删除键确认框标题",
+      "array": [
+        "Delete key",
+        "删除键"
+      ]
+    },
+    {
+      "name": "Ppe_DeleteKeyConfirm",
+      "desc": "删除键确认框正文",
+      "array": [
+        "About to delete key [{0}] (current value: {1}). This cannot be undone. Continue?",
+        "即将删除键 [{0}]（当前值：{1}），删除后无法恢复。是否继续？"
+      ]
+    },
+    {
+      "name": "Ppe_NullValue",
+      "desc": "空值占位",
+      "array": [
+        "(null)",
+        "(null)"
+      ]
+    },
+    {
+      "name": "Ppe_DeleteAllEditorPrefsHint",
+      "desc": "删除全部 EditorPrefs 确认框正文",
+      "array": [
+        "EditorPrefs are shared by every Unity project on this machine. About to delete the {0} editor preference keys listed in this window. This cannot be undone. Continue?",
+        "EditorPrefs 是本机所有 Unity 工程共享的。即将删除本窗口列出的 {0} 个编辑器首选项键，删除后无法恢复。是否继续？"
+      ]
+    },
+    {
+      "name": "Ppe_UndoDeletes",
+      "desc": "撤销本次删除按钮",
+      "array": [
+        "Undo deletions",
+        "撤销本次删除"
+      ]
+    },
+    {
+      "name": "Ppe_UndoDeletesConfirm",
+      "desc": "撤销删除确认框正文",
+      "array": [
+        "This will restore the {0} keys deleted in this session to their original values. Continue?",
+        "将把本次会话删除的 {0} 个键写回原值。是否继续？"
+      ]
+    },
+    {
+      "name": "Ppe_Restore",
+      "desc": "还原按钮",
+      "array": [
+        "Restore",
+        "还原"
+      ]
+    },
+    {
+      "name": "Ppe_ImportBackupFailed",
+      "desc": "导入前备份失败错误",
+      "array": [
+        "[PlayerPrefsEditor] Failed to back up the current PlayerPrefs; import cancelled.",
+        "[PlayerPrefsEditor] 当前 PlayerPrefs 备份失败，已取消导入。"
+      ]
+    },
+    {
+      "name": "Ppe_ImportBackupWriteFailed",
+      "desc": "备份写入失败错误",
+      "array": [
+        "[PlayerPrefsEditor] Failed to write the current PlayerPrefs backup: {0}",
+        "[PlayerPrefsEditor] 备份当前 PlayerPrefs 失败：{0}"
+      ]
+    },
+    {
+      "name": "Ppe_ImportNoDiff",
+      "desc": "导入无差异日志",
+      "array": [
+        "[PlayerPrefsEditor] The imported data is identical to the current PlayerPrefs; nothing was written.",
+        "[PlayerPrefsEditor] 导入内容与当前 PlayerPrefs 完全一致，未写入。"
+      ]
+    },
+    {
+      "name": "Ppe_ImportConfirm",
+      "desc": "导入确认框正文",
+      "array": [
+        "About to overwrite {0} existing keys and add {1} new keys. This cannot be undone. Continue?\n\nThe current PlayerPrefs were backed up to:\n{2}\n\n{3}",
+        "即将覆盖 {0} 个已存在的键并新增 {1} 个键，写入后无法撤销。是否继续？\n\n当前 PlayerPrefs 已备份到：\n{2}\n\n{3}"
+      ]
+    },
+    {
+      "name": "Ppe_DiffNone",
+      "desc": "差异表新增键占位",
+      "array": [
+        "(none)",
+        "(无)"
+      ]
+    },
+    {
+      "name": "Core.DeleteRuleTitle",
+      "desc": "删除规则确认框标题",
+      "array": [
+        "Delete rule",
+        "删除规则"
+      ]
+    },
+    {
+      "name": "Core.DeleteRuleConfirm",
+      "desc": "删除规则确认框正文",
+      "array": [
+        "Rule [{0}] will be deleted; this cannot be undone once the config file is saved. Continue?",
+        "将删除规则 [{0}]，保存配置文件后不可恢复。是否继续？"
+      ]
     }
   ]
 }

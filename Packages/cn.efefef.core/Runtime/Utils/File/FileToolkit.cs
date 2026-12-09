@@ -1,11 +1,12 @@
 /*
  * ================================================
- * Describe:      统一文件原子写入工具：临时文件 + 替换，避免写盘中断/断电截断目标文件。
+ * Describe:      统一文件原子写入工具：临时文件 + 替换，避免写盘中断/断电截断目标文件；
+ *                并提供统一的文件/目录备份入口，避免各处各写一份 .bak 逻辑。
  *                合并此前分散在 localization / preference / archive / core.Editor 的 5 份重复实现。
  * Author:        Alvin5100
  * CreationTime:  2026-12-02 10:42:28
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-09 10:00:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -109,6 +110,57 @@ namespace EasyFramework
                 File.Delete(tempPath);
             }
             // 不吞 IOException：写失败时由调用方的 catch 按策略处理临时文件，绝不删除可能完好的原文件
+        }
+
+        #endregion
+
+        #region Backup
+
+        /// <summary>
+        /// 备份已存在的文件：默认写到 <c>path + ".bak"</c>（覆盖旧备份）。
+        /// 源文件不存在时返回 null（视为无需备份）；备份失败抛异常，由调用方决定中止还是继续。
+        /// <para>Backs up an existing file, defaulting to <c>path + ".bak"</c> (overwriting the old backup).
+        /// Returns null when the source does not exist; throws on failure so the caller decides whether to abort.</para>
+        /// </summary>
+        /// <param name="path">源文件绝对路径<para>Source file absolute path</para></param>
+        /// <param name="backupPath">备份路径；null 时用 <c>path + ".bak"</c><para>Backup path; null means <c>path + ".bak"</c></para></param>
+        /// <returns>备份文件路径；源文件不存在时为 null<para>The backup path, or null when the source does not exist.</para></returns>
+        public static string BackupFile(string path, string backupPath = null)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentException("Path cannot be empty.", nameof(path));
+            if (!File.Exists(path)) return null;
+
+            string target = string.IsNullOrEmpty(backupPath) ? path + ".bak" : backupPath;
+            string dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+            File.Copy(path, target, true);
+            return target;
+        }
+
+        /// <summary>
+        /// 备份整个目录：把 <paramref name="dir"/> 整体移动到 <paramref name="destDir"/>，
+        /// 并在原路径重建同名空目录。源目录不存在时返回 null；备份失败抛异常。
+        /// <para>Backs up a whole directory by moving it to <paramref name="destDir"/> and recreating an empty
+        /// directory at the original path. Returns null when the source does not exist; throws on failure.</para>
+        /// </summary>
+        /// <param name="dir">源目录绝对路径<para>Source directory absolute path</para></param>
+        /// <param name="destDir">备份目录绝对路径（必须尚不存在）<para>Backup directory absolute path (must not exist yet)</para></param>
+        /// <returns>备份目录路径；源目录不存在时为 null<para>The backup directory path, or null when the source does not exist.</para></returns>
+        public static string BackupDirectory(string dir, string destDir)
+        {
+            if (string.IsNullOrEmpty(dir)) throw new ArgumentException("Directory cannot be empty.", nameof(dir));
+            if (string.IsNullOrEmpty(destDir))
+                throw new ArgumentException("Backup directory cannot be empty.", nameof(destDir));
+            if (!Directory.Exists(dir)) return null;
+
+            string parent = Path.GetDirectoryName(destDir);
+            if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+
+            Directory.Move(dir, destDir);
+            // 原路径重建空目录：调用方（生成/写入流程）仍会把产物写回同一位置
+            Directory.CreateDirectory(dir);
+            return destDir;
         }
 
         #endregion

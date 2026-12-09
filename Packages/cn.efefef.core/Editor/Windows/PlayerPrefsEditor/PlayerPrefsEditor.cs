@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using EasyFramework;
 using UnityEditor;
 using UnityEditor.IMGUI.Controls;
@@ -77,6 +78,9 @@ namespace Sabresaurus.PlayerPrefsEditor
         // Because of some issues with deleting from OnGUI, we defer it to OnInspectorUpdate() instead
         string _keyQueuedForDeletion = null;
 
+        // 本次会话内被删除的键与原值，供"撤销本次删除"还原
+        readonly List<PlayerPrefPair> _deletedThisSession = new List<PlayerPrefPair>();
+
         #region Adding New PlayerPref
 
         // This is the current type of PlayerPref that the user is about to create
@@ -141,7 +145,14 @@ namespace Sabresaurus.PlayerPrefsEditor
         {
             if (_showEditorPrefs)
             {
-                EditorPrefs.DeleteAll();
+                // EditorPrefs 是本机所有 Unity 工程共享的：EditorPrefs.DeleteAll() 会连带清空其它工程的
+                // 编辑器首选项。这里只删除窗口里实际列出的键，范围与用户所见一致。
+                for (int i = 0; i < _deserializedPlayerPrefs.Count; i++)
+                {
+                    string key = _deserializedPlayerPrefs[i].Key;
+                    if (!string.IsNullOrEmpty(key))
+                        EditorPrefs.DeleteKey(key);
+                }
             }
             else
             {
@@ -876,12 +887,29 @@ namespace Sabresaurus.PlayerPrefsEditor
                 // Delete button
                 if (GUI.Button(rightRect, new GUIContent((Texture2D)EditorGUIUtility.TrIconContent("winbtn_mac_close_h").image, "Delete Pref")))
                 {
-                    // Delete the key from PlayerPrefs
-                    DeleteKey(fullKey);
-                    // Tell Unity to Save PlayerPrefs
-                    Save();
-                    // Delete the cached record so the list updates immediately
-                    DeleteCachedRecord(fullKey);
+                    // 取原始存储值（加密键的原始值是密文串，不能用解密后的显示值还原）
+                    object rawValue = null;
+                    for (int k = 0; k < _deserializedPlayerPrefs.Count; k++)
+                    {
+                        if (_deserializedPlayerPrefs[k].Key != fullKey) continue;
+                        rawValue = _deserializedPlayerPrefs[k].Value;
+                        break;
+                    }
+
+                    // 单击 ✕ 即永久删除一条存档：必须确认，并保留本次会话的删除记录以便撤销
+                    if (EditorUtility.DisplayDialog(
+                            LC.Combine("Ppe_DeleteKeyTitle"),
+                            LC.Format("Ppe_DeleteKeyConfirm", fullKey, rawValue ?? LC.Combine("Ppe_NullValue")),
+                            LC.Combine("Delete"), LC.Combine("Cancel")))
+                    {
+                        _deletedThisSession.Add(new PlayerPrefPair() { Key = fullKey, Value = rawValue });
+                        // Delete the key from PlayerPrefs
+                        DeleteKey(fullKey);
+                        // Tell Unity to Save PlayerPrefs
+                        Save();
+                        // Delete the cached record so the list updates immediately
+                        DeleteCachedRecord(fullKey);
+                    }
                 }
             }
 
@@ -1129,7 +1157,12 @@ namespace Sabresaurus.PlayerPrefsEditor
                 // Delete all PlayerPrefs
                 if (GUILayout.Button(LC.Combine("DeleteAll") + LC.Combine("Preferences"), GUILayout.Width(buttonWidth)))
                 {
-                    if (EditorUtility.DisplayDialog(LC.Combine("DeleteAll"), LC.Combine("Ppe_DeleteAllHint"), LC.Combine("Yes"), LC.Combine("Cancel")))
+                    // EditorPrefs 与 PlayerPrefs 的后果完全不同：前者是本机全部工程共享的编辑器首选项
+                    string message = _showEditorPrefs
+                        ? LC.Format("Ppe_DeleteAllEditorPrefsHint", _deserializedPlayerPrefs.Count)
+                        : LC.Combine("Ppe_DeleteAllHint");
+
+                    if (EditorUtility.DisplayDialog(LC.Combine("DeleteAll"), message, LC.Combine("Yes"), LC.Combine("Cancel")))
                     {
                         DeleteAll();
                         Save();
@@ -1148,6 +1181,15 @@ namespace Sabresaurus.PlayerPrefsEditor
                 }
 
                 EditorGUILayout.EndHorizontal();
+
+                // 撤销本次会话内删除的键
+                EditorGUI.BeginDisabledGroup(_deletedThisSession.Count == 0);
+                if (GUILayout.Button(LC.Combine("Ppe_UndoDeletes") + $" ({_deletedThisSession.Count})"))
+                {
+                    UndoSessionDeletes();
+                }
+
+                EditorGUI.EndDisabledGroup();
             }
 
             EditorGUILayout.EndFoldoutHeaderGroup();
@@ -1306,10 +1348,94 @@ namespace Sabresaurus.PlayerPrefsEditor
             _inspectorUpdateFrame++;
         }
 
+        /// <summary>
+        /// 还原本次会话内被删除的键（按原始存储值写回，含加密键的密文串）。
+        /// </summary>
+        private void UndoSessionDeletes()
+        {
+            if (_deletedThisSession.Count == 0) return;
+
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("Ppe_UndoDeletes"),
+                    LC.Format("Ppe_UndoDeletesConfirm", _deletedThisSession.Count),
+                    LC.Combine("Ppe_Restore"), LC.Combine("Cancel")))
+                return;
+
+            for (int i = 0; i < _deletedThisSession.Count; i++)
+            {
+                PlayerPrefPair pair = _deletedThisSession[i];
+                if (pair.Value == null || string.IsNullOrEmpty(pair.Key)) continue;
+
+                Type type = pair.Value.GetType();
+                if (type == typeof(float))
+                    SetFloat(pair.Key, (float)pair.Value);
+                else if (type == typeof(int))
+                    SetInt(pair.Key, (int)pair.Value);
+                else if (type == typeof(string))
+                    SetString(pair.Key, (string)pair.Value);
+                else
+                    continue;
+
+                CacheRecord(pair.Key, pair.Value);
+            }
+
+            Save();
+            _deletedThisSession.Clear();
+            Repaint();
+        }
+
         public void Import(string companyName, string productName)
         {
             // Walk through all the imported PlayerPrefs and apply them to the current PlayerPrefs
             PlayerPrefPair[] importedPairs = RetrieveSavedPrefs(companyName, productName);
+            if (importedPairs.Length == 0) return;
+
+            // 导入是全量覆盖且立即落盘：先把当前 PlayerPrefs 全量备份到文件，再给出差异表由用户二次确认
+            PlayerPrefPair[] currentPairs = RetrieveSavedPrefs(PlayerSettings.companyName, PlayerSettings.productName);
+            string backupPath = WritePrefsBackup(currentPairs);
+            if (string.IsNullOrEmpty(backupPath))
+            {
+                D.Error(LC.Combine("Ppe_ImportBackupFailed"));
+                return;
+            }
+
+            var currentMap = new Dictionary<string, object>();
+            for (int i = 0; i < currentPairs.Length; i++)
+            {
+                if (string.IsNullOrEmpty(currentPairs[i].Key)) continue;
+                currentMap[currentPairs[i].Key] = currentPairs[i].Value;
+            }
+
+            var diff = new StringBuilder();
+            int changed = 0;
+            int added = 0;
+            for (int i = 0; i < importedPairs.Length; i++)
+            {
+                string key = importedPairs[i].Key;
+                if (string.IsNullOrEmpty(key) || importedPairs[i].Value == null) continue;
+
+                bool exists = currentMap.TryGetValue(key, out object currentValue);
+                if (exists && Equals(currentValue, importedPairs[i].Value)) continue;
+
+                if (changed + added < 30)
+                    diff.AppendLine($"{key}: {(exists ? currentValue : LC.Combine("Ppe_DiffNone"))}  →  {importedPairs[i].Value}");
+
+                if (exists) changed++;
+                else added++;
+            }
+
+            if (changed + added == 0)
+            {
+                D.Log(LC.Combine("Ppe_ImportNoDiff"));
+                return;
+            }
+
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("Import"),
+                    LC.Format("Ppe_ImportConfirm", changed, added, backupPath, diff),
+                    LC.Combine("Import"), LC.Combine("Cancel")))
+                return;
+
             for (int i = 0; i < importedPairs.Length; i++)
             {
                 // 导入项 Value 可能为 null，跳过避免 GetType() NRE
@@ -1328,6 +1454,36 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             // Force a save
             Save();
+        }
+
+        /// <summary>
+        /// 把当前 PlayerPrefs 全量写成文本备份（类型\t键\t值），失败返回 null。
+        /// </summary>
+        private static string WritePrefsBackup(PlayerPrefPair[] pairs)
+        {
+            try
+            {
+                string dir = Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Temp");
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir,
+                    "PlayerPrefsBackup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".txt");
+
+                var lines = new List<string>(pairs.Length);
+                for (int i = 0; i < pairs.Length; i++)
+                {
+                    if (string.IsNullOrEmpty(pairs[i].Key) || pairs[i].Value == null) continue;
+                    lines.Add($"{pairs[i].Value.GetType().Name}\t{pairs[i].Key}\t{pairs[i].Value}");
+                }
+
+                FileToolkit.WriteAllTextAtomic(path, string.Join(Environment.NewLine, lines),
+                    keepTempOnFailure: false);
+                return path;
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Format("Ppe_ImportBackupWriteFailed", e.Message));
+                return null;
+            }
         }
     }
 }

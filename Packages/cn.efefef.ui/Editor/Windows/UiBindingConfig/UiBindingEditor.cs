@@ -773,6 +773,28 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             string fullPath = Path.Combine(Application.dataPath, _builder.PrefabPath, $"{_builder.name}.prefab");
             fullPath = fullPath.Replace("Assets/Assets", "Assets");
             fullPath = fullPath.Replace("Assets\\Assets", "Assets");
+
+            // 覆盖已有预制件会丢失其上全部手动调整：先确认，再留一份 .bak 备份
+            if (File.Exists(fullPath))
+            {
+                if (!EditorUtility.DisplayDialog(
+                        LC.Combine("Ui.OverwritePrefabTitle"),
+                        LC.Format("Ui.OverwritePrefabConfirm", fullPath),
+                        LC.Combine("Ui.OverwriteAction"),
+                        LC.Combine("Cancel")))
+                    return;
+
+                try
+                {
+                    FileToolkit.BackupFile(fullPath);
+                }
+                catch (Exception e)
+                {
+                    D.Error(LC.Format("Ui.PrefabBackupFailed", fullPath, e.Message));
+                    return;
+                }
+            }
+
             string dir = Path.GetDirectoryName(fullPath);
             if (!Directory.Exists(dir) && dir != null) Directory.CreateDirectory(dir);
             PrefabUtility.SaveAsPrefabAssetAndConnect(_builder.gameObject, fullPath, InteractionMode.UserAction);
@@ -911,6 +933,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             {
                 existingLogicLines = new List<string>(File.ReadAllLines(logicPath));
                 if (!EnsureLogicHeader(existingLogicLines, commonNamespace, logicPath))
+                    return false;
+
+                // 标记区必须成对存在：View 会为每个按钮生成 onClick.AddListener(OnClickXxx)，
+                // 若 Logic 缺标记则补写逻辑会静默跳过，留下必然编译失败的半成品。
+                if (!HasButtonEventsRegion(existingLogicLines, logicPath))
                     return false;
             }
 
@@ -1140,6 +1167,26 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// 存量 Logic 的按钮事件标记区必须成对存在（Start 与 End 都在，且 End 在 Start 之后）。
+        /// 缺失或顺序颠倒时返回 false 并报错，供调用方在写 View 文件之前终止整次生成。
+        /// </summary>
+        private static bool HasButtonEventsRegion(List<string> lines, string logicPath)
+        {
+            int startIndex = -1;
+            int endIndex = -1;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (startIndex < 0 && lines[i].Contains(ButtonEventsStart)) startIndex = i;
+                if (lines[i].Contains(ButtonEventsEnd)) endIndex = i;
+            }
+
+            if (startIndex >= 0 && endIndex > startIndex) return true;
+
+            D.Error(LC.Format("Ui.LogicButtonEventsRegionBroken", logicPath, startIndex, endIndex));
+            return false;
         }
 
         private void ChangeFileHead(List<string> strList)

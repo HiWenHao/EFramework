@@ -227,6 +227,10 @@ namespace EasyFramework.Ui
         private int _lastPoolPrefabId;
         // 创建对象池时使用的 prefab（池的 key），prefab 变更时据此销毁旧池 / Prefab used when creating the pool (the pool key); used to destroy the old pool when the prefab changes
         private GameObject _poolPrefab;
+        // 预制体缺 CircularScrollItem 的错误只报一次，避免每帧刷屏 / Report a missing CircularScrollItem only once to avoid per-frame log spam
+        private static bool _missingItemComponentReported;
+        // viewport 回退只提示一次 / Report the viewport fallback only once
+        private bool _viewportFallbackReported;
 
         // 当前滚动动画协程 / Current scroll animation coroutine
         private Coroutine _snapCoroutine;
@@ -279,7 +283,8 @@ namespace EasyFramework.Ui
             if (_poolInitialized && _poolPrefab != null)
             {
                 // 用创建池时的 prefab（池 key）销毁，而非可能已变更的 _itemPrefab
-                PoolManager.Instance.DestroyGameObjectPool(_poolPrefab);
+                if (TryGetPool(out var pool))
+                    pool.DestroyGameObjectPool(_poolPrefab);
                 _poolInitialized = false;
                 _poolPrefab = null;
             }
@@ -610,13 +615,13 @@ namespace EasyFramework.Ui
             // 通过 PoolManager 回收（PooledObject 自动处理 SetActive+SetParent）
             // IPoolable.OnDespawn → CircularScrollItem.OnRecycle 自动清理业务状态
             var pooledObj = slot.Item.GetComponent<PooledObject>();
-            if (pooledObj != null)
+            if (pooledObj && TryGetPool(out var pool))
             {
-                PoolManager.Instance.Despawn(pooledObj);
+                pool.Despawn(pooledObj);
             }
             else
             {
-                // 安全回退：非池对象直接销毁
+                // 安全回退：非池对象（或框架未运行、池不可用）直接销毁
                 Destroy(itemGo);
             }
         }
@@ -634,23 +639,53 @@ namespace EasyFramework.Ui
 
         // ==================== 对象池 ====================
 
+        // 安全获取池管理器：框架未运行（未 Initialize 或正在 QuitGames）时短路返回 false，
+        // 避免 Instance getter 打错误日志后返回 null 再被解引用 / Safe pool access: short-circuits when the framework is not running
+        private static bool TryGetPool(out PoolManager pool)
+        {
+            if (!EFC.IsRunning)
+            {
+                pool = null;
+                return false;
+            }
+
+            pool = PoolManager.Instance;
+            return pool != null;
+        }
+
         private CircularScrollItem GetFromPool()
         {
             if (_itemPrefab == null) return null;
+            if (!TryGetPool(out var pool)) return null;
 
-            EnsurePoolCreated();
+            EnsurePoolCreated(pool);
 
-            var go = PoolManager.Instance.Spawn(_itemPrefab);
+            var go = pool.Spawn(_itemPrefab);
             if (go == null) return null;
 
-            return go.GetComponent<CircularScrollItem>();
+            var item = go.GetComponent<CircularScrollItem>();
+            if (item == null)
+            {
+                // 配置错误：预制体没挂 CircularScrollItem。必须把已 Spawn 的对象还回池，
+                // 否则每次刷新都会泄漏一个永不回收的池对象（池 max=-1 且无空闲回收）。
+                pool.Despawn(go);
+                if (!_missingItemComponentReported)
+                {
+                    _missingItemComponentReported = true;
+                    D.Error(
+                        $"[ UiManager ] [ CircularScrollList ] 预制体 [ {_itemPrefab.name} ] 未挂载 CircularScrollItem，无法生成列表项。");
+                }
+                return null;
+            }
+
+            return item;
         }
 
         /// <summary>
         /// 确保 PoolManager 中已注册当前 prefab 的对象池（首次或 prefab 变更时重建）
         /// <para>Ensure the pool for the current prefab is registered with PoolManager (created on first use or rebuilt when the prefab changes)</para>
         /// </summary>
-        private void EnsurePoolCreated()
+        private void EnsurePoolCreated(PoolManager pool)
         {
             int prefabId = _itemPrefab.GetInstanceID();
 
@@ -665,27 +700,25 @@ namespace EasyFramework.Ui
 
                 // 池以创建时的 prefab 为 key，必须用旧 prefab 销毁；用 _itemPrefab 会销毁错对象并泄漏旧池
                 if (_poolPrefab != null)
-                    PoolManager.Instance.DestroyGameObjectPool(_poolPrefab);
+                    pool.DestroyGameObjectPool(_poolPrefab);
                 _poolInitialized = false;
                 _poolPrefab = null;
             }
 
-            if (!_poolInitialized)
-            {
-                int visibleCount = Mathf.CeilToInt(GetViewportSize() / Mathf.Max(1f, _itemSize));
-                int initialCount = Mathf.Max(visibleCount + _bufferCount * 2 + 2, 4);
+            if (_poolInitialized) return;
+            int visibleCount = Mathf.CeilToInt(GetViewportSize() / Mathf.Max(1f, _itemSize));
+            int initialCount = Mathf.Max(visibleCount + _bufferCount * 2 + 2, 4);
 
-                PoolManager.Instance.CreateGameObjectPool(
-                    _itemPrefab,
-                    _content,
-                    initialCount,
-                    -1,
-                    -1f
-                );
-                _poolInitialized = true;
-                _lastPoolPrefabId = prefabId;
-                _poolPrefab = _itemPrefab;
-            }
+            pool.CreateGameObjectPool(
+                _itemPrefab,
+                _content,
+                initialCount,
+                -1,
+                -1f
+            );
+            _poolInitialized = true;
+            _lastPoolPrefabId = prefabId;
+            _poolPrefab = _itemPrefab;
         }
 
         // ==================== 吸附逻辑 ====================
@@ -718,22 +751,13 @@ namespace EasyFramework.Ui
             float viewportSize = GetViewportSize();
 
             // 计算视口中吸附点的内容坐标
-            float snapPointInContent;
-            switch (_snapMode)
+            float snapPointInContent = _snapMode switch
             {
-                case SnapAlignment.Top:
-                    snapPointInContent = scrollPos;
-                    break;
-                case SnapAlignment.Center:
-                    snapPointInContent = scrollPos + (viewportSize - _itemSize) * 0.5f;
-                    break;
-                case SnapAlignment.Bottom:
-                    snapPointInContent = scrollPos + viewportSize - _itemSize;
-                    break;
-                default:
-                    snapPointInContent = scrollPos;
-                    break;
-            }
+                SnapAlignment.Top => scrollPos,
+                SnapAlignment.Center => scrollPos + (viewportSize - _itemSize) * 0.5f,
+                SnapAlignment.Bottom => scrollPos + viewportSize - _itemSize,
+                _ => scrollPos
+            };
 
             int nearestIndex = Mathf.RoundToInt(snapPointInContent / _itemSize);
             return _enableLoop ? ModPositive(nearestIndex, _totalCount) : Mathf.Clamp(nearestIndex, 0, _totalCount - 1);
@@ -955,11 +979,28 @@ namespace EasyFramework.Ui
 
         private float GetViewportSize()
         {
-            if (_scrollRect != null && _scrollRect.viewport != null)
-                return _direction == Direction.Vertical
-                    ? _scrollRect.viewport.rect.height
-                    : _scrollRect.viewport.rect.width;
-            return 0f;
+            if (!_scrollRect)
+                return 0f;
+
+            RectTransform viewport = _scrollRect.viewport;
+            if (!viewport)
+            {
+                // viewport 未赋值时回退到 ScrollRect 自身的 RectTransform（对齐 ScrollListPro），
+                // 否则可视区尺寸恒为 0，一个 item 都建不出来。
+                viewport = _scrollRect.GetComponent<RectTransform>();
+                if (!_viewportFallbackReported)
+                {
+                    _viewportFallbackReported = true;
+                    D.Warning("[ UiManager ] [ CircularScrollList ] ScrollRect.viewport 未赋值，已回退使用 ScrollRect 自身的 RectTransform。");
+                }
+            }
+
+            if (!viewport)
+                return 0f;
+
+            return _direction == Direction.Vertical
+                ? viewport.rect.height
+                : viewport.rect.width;
         }
 
         // ==================== 配置应用 ====================

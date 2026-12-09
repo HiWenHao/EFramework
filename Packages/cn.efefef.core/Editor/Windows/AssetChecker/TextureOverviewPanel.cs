@@ -10,10 +10,12 @@
 */
 
 using EasyFramework.Edit;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace EasyFramework.Edit.Windows.AssetChecker
 {
@@ -215,6 +217,7 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         void SwitchMipMaps()
         {
             List<TextureInformation> _textures = new List<TextureInformation>();
+            int skippedPackages = 0;
             for (int i = 0; i < _showTextureInfo.Count; i++)
             {
                 TextureInformation info = _showTextureInfo[i];
@@ -222,23 +225,66 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 // The map may miss a key after domain reload; guard with TryGetValue
                 if (!_settingMap.TryGetValue(info.AssetDesc, out TextureSetting setting)) continue;
                 if (info.MipMaps == setting.MipMaps) continue;
+
+                // Packages/ 下的资产是只读的，改写导入设置既会失败也可能污染包缓存
+                if (!string.IsNullOrEmpty(info.FilePath) &&
+                    info.FilePath.Replace('\\', '/').StartsWith("Packages/", StringComparison.OrdinalIgnoreCase))
+                {
+                    skippedPackages++;
+                    continue;
+                }
+
                 _textures.Add(info);
             }
 
-            for (int i = 0; i < _textures.Count; i++)
+            if (_textures.Count == 0)
             {
-                EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), i / (float)_textures.Count);
-                TextureInformation info = _textures[i];
-                if (!_settingMap.TryGetValue(info.AssetDesc, out TextureSetting setting)) continue;
-                TextureImporter texImp = AssetImporter.GetAtPath(info.FilePath) as TextureImporter;
-                if (texImp == null) continue;
-                texImp.mipmapEnabled = setting.MipMaps;
-                texImp.SaveAndReimport();
-                info.MipMaps = setting.MipMaps;
+                D.Warning(LC.Format("Core.MipMapsNoneToAlign", skippedPackages));
+                return;
+            }
+
+            // 批量改写导入设置会触发逐个重新导入，且不可 Ctrl+Z：必须先让用户确认
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("AlignAt") + LC.Combine("MipMaps"),
+                    LC.Format("Core.MipMapsConfirm", _textures.Count, skippedPackages),
+                    LC.Combine("Core.Continue"),
+                    LC.Combine("Cancel")))
+                return;
+
+            bool cancelled = false;
+            try
+            {
+                // 批量包裹：避免每张贴图各自触发一次完整导入流程
+                AssetDatabase.StartAssetEditing();
+                for (int i = 0; i < _textures.Count; i++)
+                {
+                    if (EditorUtility.DisplayCancelableProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"),
+                            i / (float)_textures.Count))
+                    {
+                        cancelled = true;
+                        break;
+                    }
+
+                    TextureInformation info = _textures[i];
+                    if (!_settingMap.TryGetValue(info.AssetDesc, out TextureSetting setting)) continue;
+                    TextureImporter texImp = AssetImporter.GetAtPath(info.FilePath) as TextureImporter;
+                    if (texImp == null) continue;
+                    texImp.mipmapEnabled = setting.MipMaps;
+                    texImp.SaveAndReimport();
+                    info.MipMaps = setting.MipMaps;
+                }
+            }
+            finally
+            {
+                // 异常路径也必须成对收尾，否则 AssetDatabase 会一直处于锁定编辑状态
+                AssetDatabase.StopAssetEditing();
+                EditorUtility.ClearProgressBar();
             }
 
             _textures.Clear();
-            EditorUtility.ClearProgressBar();
+            if (cancelled)
+                D.Warning(LC.Combine("Core.MipMapsCancelled"));
+
             AssetDatabase.SaveAssets();
             EditorApplication.delayCall += AssetDatabase.Refresh;
         }

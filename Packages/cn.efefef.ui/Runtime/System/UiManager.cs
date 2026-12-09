@@ -125,5 +125,11 @@ namespace EasyFramework.Ui
         /// </summary>
         [SerializeField, HeaderPro("UI视窗开关动画", "UI view switching animation")]
         private UiAnimationConfig animationConfig;
+
+        /// <summary>
+        /// 子面板轮询的外层快照缓冲：复用避免每帧 ToArray 产生 GC.
+        /// <para>Reused outer snapshot buffer for child-view polling, avoids per-frame ToArray GC</para>
+        /// </summary>
+        private readonly List<ChildViewCollection> _childCollectionBuffer = new();
     }
 }

@@ -28,7 +28,7 @@ namespace EasyFramework
                     return existing;
 
                 // QuitGames 是完整卸载（宿主一并销毁）；只有显式 Initialize 之后才允许创建单例。
-                if (!EFC.CanCreateSingleton)
+                if (!EFC.IsRunning)
                 {
                     D.Error(EFC.LogTag + "框架未运行，拒绝创建 MonoSingleton " + typeof(T).Name +
                             "。请先调用 EFC.Initialize()。");

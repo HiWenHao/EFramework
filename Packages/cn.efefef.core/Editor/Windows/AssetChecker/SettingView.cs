@@ -25,6 +25,11 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         internal List<T> Settings;
 
+        // 点击 X 只登记待删下标，真正移除延后到下一次 Layout 事件（原因见 ApplyPendingRemove 注释）
+        private int _pendingRemoveIndex = -1;
+        private T _pendingFolderRemoveSetting;
+        private int _pendingFolderRemoveIndex = -1;
+
         public SettingView()
         {
             Settings = new List<T>();
@@ -32,6 +37,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         internal void OnGUI()
         {
+            // 必须先于任何控件绘制执行：移除条目会让控件数量变化（详见 ApplyPendingRemove 注释）
+            ApplyPendingRemove();
+
             EditorGUILayout.Separator();
             GUILayout.Label(LC.Combine("Core.ConfigQuerySettings"));
 
@@ -227,7 +235,12 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button("X", GUILayout.Width(30)))
                 {
-                    Settings.Remove(modelSetting);
+                    int index = Settings.IndexOf(modelSetting);
+                    if (index >= 0 && EditorUtility.DisplayDialog(
+                            LC.Combine("Core.DeleteRuleTitle"),
+                            LC.Format("Core.DeleteRuleConfirm", modelSetting.AssetDesc),
+                            LC.Combine("Delete"), LC.Combine("Cancel")))
+                        _pendingRemoveIndex = index;
                 }
 
                 GUILayout.EndHorizontal();
@@ -262,7 +275,8 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
                             if (GUILayout.Button("X", GUILayout.Width(30f)))
                             {
-                                modelSetting.Folder.RemoveAt(i);
+                                _pendingFolderRemoveSetting = modelSetting;
+                                _pendingFolderRemoveIndex = i;
                             }
 
                             GUILayout.EndHorizontal();
@@ -281,6 +295,40 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 }
             }
             GUILayout.EndVertical();
+        }
+
+        /// <summary>
+        /// 执行被延后的条目移除。
+        /// <para>Executes the deferred item removals.</para>
+        /// <para>
+        /// IMGUI 中 Layout 事件负责计算并缓存控件矩形，Repaint / MouseUp 复用同一份布局结果；
+        /// 在点击按钮的同一次 GUI pass 内移除条目会让控件数量变化，Unity 判定 GUILayout 不匹配
+        /// 并抛 <c>ExitGUIException</c> / <c>Mismatched LayoutGroup</c>。
+        /// 因此点击只登记下标，真正移除等到下一次 Layout 事件执行。
+        /// </para>
+        /// </summary>
+        private void ApplyPendingRemove()
+        {
+            if (_pendingRemoveIndex < 0 && _pendingFolderRemoveIndex < 0) return;
+            if (Event.current.type != EventType.Layout) return;
+
+            if (_pendingFolderRemoveIndex >= 0)
+            {
+                T setting = _pendingFolderRemoveSetting;
+                int folderIndex = _pendingFolderRemoveIndex;
+                _pendingFolderRemoveSetting = null;
+                _pendingFolderRemoveIndex = -1;
+                if (setting != null && folderIndex < setting.Folder.Count)
+                    setting.Folder.RemoveAt(folderIndex);
+            }
+
+            if (_pendingRemoveIndex >= 0)
+            {
+                int index = _pendingRemoveIndex;
+                _pendingRemoveIndex = -1;
+                if (index < Settings.Count)
+                    Settings.RemoveAt(index);
+            }
         }
     }
 }

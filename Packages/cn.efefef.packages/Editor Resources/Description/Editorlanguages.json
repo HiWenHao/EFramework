@@ -399,6 +399,46 @@
         "{0}: {1} -> {2}",
         "{0}：{1} → {2}"
       ]
+    },
+    {
+      "name": "Packages.ConfigDeserializeNull",
+      "desc": "包配置反序列化为空错误",
+      "array": [
+        "[ ServerToolkit ] Package config {0} deserialized to null.",
+        "[ ServerToolkit ] 包配置 {0} 反序列化结果为空。"
+      ]
+    },
+    {
+      "name": "Packages.ConfigReadFailed",
+      "desc": "包配置读取失败错误",
+      "array": [
+        "[ ServerToolkit ] Failed to read package config {0}: {1}",
+        "[ ServerToolkit ] 读取包配置 {0} 失败：{1}"
+      ]
+    },
+    {
+      "name": "Packages.ConfigBackupFailed",
+      "desc": "包配置备份失败警告",
+      "array": [
+        "[ ServerToolkit ] Failed to back up the package config; writing continues: {0}",
+        "[ ServerToolkit ] 备份包配置失败，仍继续写入：{0}"
+      ]
+    },
+    {
+      "name": "Packages.ConfigLoadFailedNoWrite",
+      "desc": "本地配置读取失败禁写错误",
+      "array": [
+        "[EF.Packages] The local config failed to load; nothing will be written in this session. Fix or delete ProjectSettings/EFPackageCache.json and reopen the panel.",
+        "[EF.Packages] 本地配置读取失败，本次会话不会写盘。请先修复或删除 ProjectSettings/EFPackageCache.json 后重新打开面板。"
+      ]
+    },
+    {
+      "name": "Packages.ConfigLoadFailedHelpBox",
+      "desc": "本地配置读取失败面板提示",
+      "array": [
+        "Failed to read ProjectSettings/EFPackageCache.json; nothing will be written in this session. Fix or delete the file and reopen the panel.",
+        "本地配置 ProjectSettings/EFPackageCache.json 读取失败，本次会话不会写盘。请先修复或删除该文件后重新打开面板。"
+      ]
     }
   ]
 }

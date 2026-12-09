@@ -210,7 +210,7 @@ namespace EasyFramework.GameMaster
         private static void EnsureInitialized()
         {
             // 框架未运行时不能碰 Instance：getter 会打错误日志并返回 null
-            if (!EFC.CanCreateSingleton) return;
+            if (!EFC.IsRunning) return;
             if (_initialized && _current != null) return;
 
             // 注册表是唯一真源：表中无活实例时访问 Instance 触发创建与 Init

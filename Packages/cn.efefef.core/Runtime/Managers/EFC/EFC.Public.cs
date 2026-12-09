@@ -53,25 +53,10 @@ public sealed partial class EFC
     /// <summary>
     /// 框架生命周期令牌：Initialize 时重建、QuitGames 时取消。
     /// 传给 UniTask 的等待方法，退出后等待会立刻终止，避免恢复执行时访问已卸载的单例。
-    /// <para>Framework lifetime token: renewed on Initialize, cancelled on QuitGames.
+    /// <para>Framework lifetime token: renewed on Initialize, canceled on QuitGames.
     /// Pass to UniTask waits so pending tasks abort instead of resuming after teardown.</para>
     /// </summary>
     public static CancellationToken LifetimeToken => _lifetimeCts?.Token ?? CancellationToken.None;
-
-    /// <summary>
-    /// 是否允许创建/注册单例：只有显式 Initialize 后、且未处于退出流程时才允许。
-    /// <para>Whether singleton creation is allowed: only after an explicit Initialize and not mid-teardown.</para>
-    /// </summary>
-    public static bool CanCreateSingleton
-    {
-        get
-        {
-            lock (LockObj)
-            {
-                return _inRunning && !_quitting;
-            }
-        }
-    }
 
     #endregion
 
@@ -85,10 +70,10 @@ public sealed partial class EFC
     /// <returns>已注册或新建的单例实例<para>The registered or newly created singleton</para></returns>
     public static T GetOrCreate<T>() where T : class, ISingleton, new()
     {
-        if (!CanCreateSingleton)
+        if (!IsRunning)
         {
             D.Error(LogTag + "框架未运行，拒绝创建 " + typeof(T).Name + "。请先调用 EFC.Initialize()。");
-            return default;
+            return null;
         }
 
         if (TryGetSingleton(out T existing))
@@ -103,12 +88,12 @@ public sealed partial class EFC
             if (Attribute.IsDefined(type, typeof(IgnoreAutoRegisterAttribute), true))
             {
                 object ignored = Registry.GetMonoSingletonInstance(type);
-                return ignored is T ignoredMono ? ignoredMono : default;
+                return ignored as T;
             }
 
             // 先触发 Instance 创建/获取，再以注册表为准返回
             Registry.GetMonoSingletonInstance(type);
-            return TryGetSingleton(out T mono) ? mono : default;
+            return TryGetSingleton(out T mono) ? mono : null;
         }
 
         // IgnoreAutoRegister 不进注册表，也不随 QuitGames 清除
@@ -126,7 +111,7 @@ public sealed partial class EFC
             Register(instance);
 
             // 以注册表为准：Init 失败回滚后不得把未注册的实例返回给调用方
-            return TryGetSingleton(out T registered) ? registered : default;
+            return TryGetSingleton(out T registered) ? registered : null;
         }
         finally
         {

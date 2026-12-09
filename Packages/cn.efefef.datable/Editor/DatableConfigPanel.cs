@@ -537,22 +537,48 @@ namespace EasyFramework.Dataable
             _ => "bin"
         };
 
-        // 清空 Luban 数据输出目录
-        private static void ClearOutputDirectory(string dir)
+        // 清空 Luban 数据输出目录。返回 false 表示用户取消或路径校验失败，调用方必须终止本次生成。
+        private static bool ClearOutputDirectory(string dir)
         {
-            if (!Directory.Exists(dir)) return;
-            foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+            if (!Directory.Exists(dir)) return true;
+
+            // 清空不可逆：目录必须落在工程内，避免 LubanDataPath 被误配成工程外路径时删掉用户其它数据
+            string projectRoot = Path.GetFullPath(Path.GetDirectoryName(Application.dataPath));
+            string fullDir = Path.GetFullPath(dir);
+            if (!fullDir.StartsWith(projectRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
-                if (file.EndsWith(".meta")) continue;
-                File.Delete(file);
+                D.Error(LC.Format("Datable.OutputDirOutsideProject", fullDir));
+                return false;
             }
 
-            foreach (string meta in Directory.GetFiles(dir, "*.meta", SearchOption.AllDirectories))
+            int fileCount = 0;
+            foreach (string file in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
             {
-                string sibling = meta.Substring(0, meta.Length - 5);
-                if (!File.Exists(sibling) && !Directory.Exists(sibling))
-                    File.Delete(meta);
+                if (!file.EndsWith(".meta")) fileCount++;
             }
+
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("Datable.ClearOutputDirTitle"),
+                    LC.Format("Datable.ClearOutputDirConfirm", fullDir, fileCount),
+                    LC.Combine("Clear"),
+                    LC.Combine("Cancel")))
+                return false;
+
+            // 整体移动做备份：目录自身的 .meta 留在原地，新建的空目录沿用原 GUID，资源引用不断
+            string backupDir = Path.Combine(projectRoot, "Temp",
+                "EF_Datable_Backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss"));
+            try
+            {
+                FileToolkit.BackupDirectory(dir, backupDir);
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Format("Datable.OutputDirBackupFailed", fullDir, e.Message));
+                return false;
+            }
+
+            D.Log(LC.Format("Datable.OutputDirCleared", backupDir));
+            return true;
         }
 
         // 解析输出目录绝对路径直接使用，相对路径与项目根目录组合，避免重复拼接导致路径错误。
@@ -723,8 +749,9 @@ namespace EasyFramework.Dataable
                 else
                 {
                     // 全量生成：直接使用用户原始 luban.conf，不创建临时 conf、不改写任何 dataDir。
-                    // 输出目录清理保持既有行为，避免扩大本次修复范围。
-                    ClearOutputDirectory(dataDir);
+                    // 清空失败（用户取消 / 目录在工程外 / 备份失败）时必须终止，不能带着旧数据继续生成。
+                    if (!ClearOutputDirectory(dataDir))
+                        return false;
                 }
 
                 var result = ProcessToolkit.RunCaptured("dotnet", toolDir, args.ToArray());

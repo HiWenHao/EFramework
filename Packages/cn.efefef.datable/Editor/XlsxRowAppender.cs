@@ -979,11 +979,9 @@ namespace EasyFramework.Edit
                     }
                 }
 
-                // 目标文件不存在时（生成精简副本）不能用 File.Replace，改用直接移动
-                if (File.Exists(dest))
-                    File.Replace(tmpPath, dest, dest + ".bak", true); // 备份参数为 null 时中断电/异常无法回滚
-                else
-                    File.Move(tmpPath, dest);
+                // 先留一份 .bak 备份再原子替换；目标不存在时 ReplaceTempFile 直接落位
+                FileToolkit.BackupFile(dest);
+                FileToolkit.ReplaceTempFile(tmpPath, dest);
 
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
                 return true;

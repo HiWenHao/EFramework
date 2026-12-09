@@ -22,7 +22,7 @@ namespace EasyFramework.Ui
         // （PoolManager 是 [Manager] 按需单例，TryGetSingleton 只查注册表、不会创建）。 / (PoolManager is an on-demand [Manager] singleton; TryGetSingleton only queries the registry and never creates)
         private static bool TryGetPool(out PoolManager pool)
         {
-            if (!EFC.CanCreateSingleton)
+            if (!EFC.IsRunning)
             {
                 pool = null;
                 return false;

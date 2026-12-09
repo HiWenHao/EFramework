@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using EasyFramework.Edit;
 using EasyFramework.Edit.Windows;
 using UnityEditor;
@@ -34,6 +35,8 @@ namespace EasyFramework.Windows.AssetRename
             public Type AssetType; //资产类型
             public string PreviewName; //预览名称
             public Texture2D Icon; //图标
+            public bool IsValid; //预览名称是否可用于重命名
+            public string InvalidReason; //不合规原因
         }
 
         private enum RenameMode
@@ -46,6 +49,12 @@ namespace EasyFramework.Windows.AssetRename
 
         private Vector2 _scrollPos;
         private readonly List<AssetInfo> _assetList = new();
+
+        // 点击 X 只登记待删下标，真正移除延后到下一次 Layout 事件（原因见 ApplyPendingRemove 注释）
+        private int _pendingRemoveIndex = -1;
+
+        // 上次重命名的 (新路径, 原名)，供"还原上次重命名"使用
+        private readonly List<(string path, string oldName)> _lastRenames = new();
 
         private RenameMode _mode = RenameMode.Prefix;
         private string _addText = "";
@@ -81,6 +90,9 @@ namespace EasyFramework.Windows.AssetRename
 
         protected override void OnSmartGUI()
         {
+            // 必须先于任何控件绘制执行：移除条目会让列表行数变化（详见 ApplyPendingRemove 注释）
+            ApplyPendingRemove();
+
             DrawToolbar();
             EditorGUILayout.Space(4);
             DrawRenameOptions();
@@ -214,7 +226,11 @@ namespace EasyFramework.Windows.AssetRename
                 if (item.Name != item.PreviewName)
                 {
                     GUILayout.Label("→", EditorStyles.miniLabel, GUILayout.Width(16));
-                    GUILayout.Label(item.PreviewName, GUIUtils.PreviewNameStyle(), GUILayout.Width(240));
+                    // 不合规的预览名在预览阶段就标红，并附带原因提示
+                    GUI.color = item.IsValid ? Color.white : Color.red;
+                    GUILayout.Label(new GUIContent(item.PreviewName, item.InvalidReason),
+                        GUIUtils.PreviewNameStyle(), GUILayout.Width(240));
+                    GUI.color = Color.white;
                 }
 
                 GUILayout.FlexibleSpace();
@@ -224,17 +240,41 @@ namespace EasyFramework.Windows.AssetRename
 
                 // Remove button
                 if (GUILayout.Button("X", GUIUtils.RemoveBtnStyle(), GUILayout.Width(20), GUILayout.Height(18)))
-                {
-                    _assetList.RemoveAt(i);
-                    UpdatePreviewNames();
-                    i--;
-                }
+                    _pendingRemoveIndex = i;
 
                 EditorGUILayout.EndHorizontal();
             }
 
             EditorGUILayout.EndScrollView();
             EditorGUILayout.EndVertical();
+        }
+
+        /// <summary>
+        /// 执行被延后的条目移除。
+        /// <para>Executes the deferred list-item removal.</para>
+        /// <para>
+        /// IMGUI 中 Layout 事件负责计算并缓存控件矩形，Repaint / MouseUp 复用同一份布局结果；
+        /// 在点击按钮的同一次 GUI pass 内 RemoveAt 会让控件数量变化，Unity 判定 GUILayout 不匹配
+        /// 并抛 <c>ExitGUIException</c> / <c>Mismatched LayoutGroup</c>。
+        /// 因此点击只登记下标，真正移除等到下一次 Layout 事件执行。
+        /// </para>
+        /// </summary>
+        private void ApplyPendingRemove()
+        {
+            if (_pendingRemoveIndex < 0) return;
+
+            if (Event.current.type != EventType.Layout)
+            {
+                Repaint();
+                return;
+            }
+
+            int index = _pendingRemoveIndex;
+            _pendingRemoveIndex = -1;
+            if (index >= _assetList.Count) return;
+
+            _assetList.RemoveAt(index);
+            UpdatePreviewNames();
         }
 
         private void DrawTypeTag(Type type)
@@ -311,6 +351,14 @@ namespace EasyFramework.Windows.AssetRename
 
             EditorGUI.EndDisabledGroup();
 
+            EditorGUI.BeginDisabledGroup(_lastRenames.Count == 0);
+            if (GUILayout.Button(LC.Combine("Artw_RevertLastRename"), GUILayout.Height(28)))
+            {
+                RevertLastRename();
+            }
+
+            EditorGUI.EndDisabledGroup();
+
             EditorGUILayout.EndHorizontal();
         }
 
@@ -320,9 +368,6 @@ namespace EasyFramework.Windows.AssetRename
 
         private void ApplyRename()
         {
-            int success = 0;
-            int failed = 0;
-
             // 预建字典统计 (dir, previewName) 出现次数，O(n) 替代 O(n²)
             var nameCounts = new Dictionary<(string dir, string name), int>();
             foreach (var item in _assetList)
@@ -333,37 +378,108 @@ namespace EasyFramework.Windows.AssetRename
                 nameCounts[key] = count + 1;
             }
 
-            for (int i = 0; i < _assetList.Count; i++)
+            // 1. 预览名不合规的行直接禁止执行（预览阶段已标红）
+            var invalid = new List<AssetInfo>();
+            foreach (var item in _assetList)
             {
-                var item = _assetList[i];
+                if (item.Name == item.PreviewName) continue;
+                if (!item.IsValid) invalid.Add(item);
+            }
+
+            if (invalid.Count > 0)
+            {
+                D.Error(LC.Format("Artw_InvalidPreviewNames",
+                    invalid.Count, string.Join(", ", invalid.Take(5).Select(a => a.Name))));
+                return;
+            }
+
+            // 2. 冲突检测：列表内部重名 + 磁盘上同目录已存在的资产
+            var conflicts = new List<AssetInfo>();
+            var pending = new List<AssetInfo>();
+            foreach (var item in _assetList)
+            {
                 if (item.Name == item.PreviewName) continue;
 
                 string dir = Path.GetDirectoryName(item.Path);
-                string newPath = Path.Combine(dir, item.PreviewName + item.Extension);
-                newPath = newPath.Replace("\\", "/");
-
-                // Check for duplicate names
-                var key = (dir, item.PreviewName);
-                if (nameCounts.TryGetValue(key, out int count) && count > 1)
+                if (nameCounts.TryGetValue((dir, item.PreviewName), out int count) && count > 1)
                 {
-                    D.Warning($"{LC.Combine("Artw_RenameConflictSkip")}: {item.Name} → {item.PreviewName}");
-                    failed++;
+                    conflicts.Add(item);
                     continue;
                 }
 
-                string error = AssetDatabase.RenameAsset(item.Path, item.PreviewName);
-                if (string.IsNullOrEmpty(error))
+                string newPath = (Path.Combine(dir, item.PreviewName + item.Extension)).Replace("\\", "/");
+                if (File.Exists(newPath))
                 {
-                    item.Name = item.PreviewName;
-                    item.Path = newPath;
-                    success++;
+                    conflicts.Add(item);
+                    continue;
                 }
-                else
+
+                pending.Add(item);
+            }
+
+            if (pending.Count == 0)
+            {
+                D.Warning(LC.Format("Artw_NothingToRename", conflicts.Count));
+                return;
+            }
+
+            // 3. 资产重命名不可 Ctrl+Z：执行前必须由用户确认完整映射表
+            var preview = new StringBuilder();
+            int shown = 0;
+            foreach (var item in pending)
+            {
+                if (shown++ >= 30)
                 {
-                    D.Error($"{LC.Combine("Artw_RenameFailed")}: {item.Name} → {item.PreviewName}, {error}");
-                    failed++;
+                    preview.AppendLine(LC.Format("Artw_MoreOmitted", pending.Count - 30));
+                    break;
+                }
+
+                preview.AppendLine($"{item.Name}  →  {item.PreviewName}");
+            }
+
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("Core.ApplyRename"),
+                    LC.Format("Artw_ConfirmRename", pending.Count, preview, conflicts.Count),
+                    LC.Combine("Rename"), LC.Combine("Cancel")))
+                return;
+
+            int success = 0;
+            int failed = 0;
+            _lastRenames.Clear();
+
+            try
+            {
+                // 批量包裹：避免每个资产各自触发一次完整导入流程
+                AssetDatabase.StartAssetEditing();
+
+                foreach (var item in pending)
+                {
+                    string dir = Path.GetDirectoryName(item.Path);
+                    string newPath = (Path.Combine(dir, item.PreviewName + item.Extension)).Replace("\\", "/");
+
+                    string error = AssetDatabase.RenameAsset(item.Path, item.PreviewName);
+                    if (string.IsNullOrEmpty(error))
+                    {
+                        // 记录 (新路径, 旧名) 供"还原上次重命名"使用
+                        _lastRenames.Add((newPath, item.Name));
+                        item.Name = item.PreviewName;
+                        item.Path = newPath;
+                        success++;
+                    }
+                    else
+                    {
+                        D.Error($"{LC.Combine("Artw_RenameFailed")}: {item.Name} → {item.PreviewName}, {error}");
+                        failed++;
+                    }
                 }
             }
+            finally
+            {
+                AssetDatabase.StopAssetEditing();
+            }
+
+            foreach (var item in conflicts)
+                D.Warning($"{LC.Combine("Artw_RenameConflictSkip")}: {item.Name} → {item.PreviewName}");
 
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
@@ -377,6 +493,54 @@ namespace EasyFramework.Windows.AssetRename
             {
                 D.Log(LC.Combine("Artw_NoNeedRename"));
             }
+
+            RefreshAssetList();
+        }
+
+        /// <summary>
+        /// 把上次重命名逐个改回原名；失败的条目只告警并保留记录，便于手工处理。
+        /// </summary>
+        private void RevertLastRename()
+        {
+            if (_lastRenames.Count == 0) return;
+
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("Artw_RevertLastRename"),
+                    LC.Format("Artw_ConfirmRevert", _lastRenames.Count),
+                    LC.Combine("Artw_Revert"), LC.Combine("Cancel")))
+                return;
+
+            int success = 0;
+            int failed = 0;
+            var remaining = new List<(string path, string oldName)>();
+
+            try
+            {
+                AssetDatabase.StartAssetEditing();
+                foreach (var (path, oldName) in _lastRenames)
+                {
+                    string error = AssetDatabase.RenameAsset(path, oldName);
+                    if (string.IsNullOrEmpty(error))
+                        success++;
+                    else
+                    {
+                        D.Error(LC.Format("Artw_RevertFailed", path, oldName, error));
+                        failed++;
+                        remaining.Add((path, oldName));
+                    }
+                }
+            }
+            finally
+            {
+                AssetDatabase.StopAssetEditing();
+            }
+
+            _lastRenames.Clear();
+            _lastRenames.AddRange(remaining);
+
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            D.Log(LC.Format("Artw_RevertFinished", success, failed));
 
             RefreshAssetList();
         }
@@ -446,7 +610,51 @@ namespace EasyFramework.Windows.AssetRename
                         item.PreviewName = _addText + seqNum.ToString("D" + _seqPadding);
                         break;
                 }
+
+                item.IsValid = ValidatePreviewName(item.PreviewName, out string reason);
+                item.InvalidReason = reason;
             }
+        }
+
+        /// <summary>
+        /// 预览名称合法性校验：非法字符 / 路径分隔符 / ".." / 空串 / 超长都会让重命名把资产移到
+        /// 意外位置或直接失败，因此在预览阶段就拦下并标红。
+        /// </summary>
+        private static bool ValidatePreviewName(string name, out string reason)
+        {
+            reason = null;
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                reason = LC.Combine("Artw_ReasonEmpty");
+                return false;
+            }
+
+            if (name.Length > 200)
+            {
+                reason = LC.Combine("Artw_ReasonTooLong");
+                return false;
+            }
+
+            if (name.Contains(".."))
+            {
+                reason = LC.Combine("Artw_ReasonDotDot");
+                return false;
+            }
+
+            if (name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0)
+            {
+                reason = LC.Combine("Artw_ReasonPathSeparator");
+                return false;
+            }
+
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                reason = LC.Combine("Artw_ReasonIllegalChars");
+                return false;
+            }
+
+            return true;
         }
 
         #endregion

@@ -14,6 +14,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using EasyFramework.Edit;
 using UnityEditor;
 using UnityEngine;
 
@@ -66,21 +67,39 @@ namespace EasyFramework.Packages
         /// <para>Get the package configuration data.</para>
         /// </summary>
         /// <returns>包配置数据，文件不存在时返回 null<para>The package configuration, or null if the file does not exist.</para></returns>
-        public static PackageConfig GetPackageConfig()
+        public static PackageConfig GetPackageConfig() => GetPackageConfig(out _);
+
+        /// <summary>
+        /// 获取包配置数据，并区分"文件不存在"与"读取失败"。
+        /// <para>Gets the package configuration, distinguishing "file missing" from "read failed".</para>
+        /// </summary>
+        /// <param name="readFailed">文件存在但读取/反序列化失败时为 true<para>True when the file exists but reading or deserialization failed.</para></param>
+        /// <returns>包配置数据，文件不存在或读取失败时返回 null<para>The package configuration, or null when the file is missing or unreadable.</para></returns>
+        public static PackageConfig GetPackageConfig(out bool readFailed)
         {
+            readFailed = false;
             if (!File.Exists(ConfigPath))
                 return null;
 
-            // 缓存文件损坏（写入中断/手工编辑错误）时回退 null，让调用方 ?? new PackageConfig() 兜底；
-            // 否则异常会让面板初始化中断、_config 为 null 而绘制端仍解引用，每帧 NRE 刷屏
+            // 缓存文件损坏（写入中断/手工编辑错误）时必须让调用方知道是"读失败"而不是"没有配置"：
+            // 两者都返回 null，若不区分，调用方会用空配置兜底并在关闭面板时把空配置写回磁盘，
+            // 造成用户已填的 PendingVersion / serverType / token 永久丢失。
             try
             {
                 string json = File.ReadAllText(ConfigPath);
-                return JsonUtility.FromJson<PackageConfig>(json);
+                PackageConfig config = JsonUtility.FromJson<PackageConfig>(json);
+                if (config == null)
+                {
+                    readFailed = true;
+                    D.Error(LC.Format("Packages.ConfigDeserializeNull", ConfigPath));
+                }
+
+                return config;
             }
             catch (Exception e)
             {
-                Debug.LogError($"[ServerToolkit] 读取包配置 {ConfigPath} 失败：{e.Message}");
+                readFailed = true;
+                D.Error(LC.Format("Packages.ConfigReadFailed", ConfigPath, e.Message));
                 return null;
             }
         }
@@ -93,9 +112,9 @@ namespace EasyFramework.Packages
         public static void SavePackageConfig(PackageConfig packageConfig)
         {
             string json = packageConfig.ToJson();
-            File.WriteAllText(ConfigPath,  json);
+            SavePackageConfig(json);
         }
-        
+
         /// <summary>
         /// 保存包配置 JSON 文本
         /// <para>Save the raw package configuration JSON text.</para>
@@ -103,7 +122,17 @@ namespace EasyFramework.Packages
         /// <param name="packageConfig">包配置 JSON 文本<para>The package configuration JSON text.</para></param>
         public static void SavePackageConfig(string packageConfig)
         {
-            File.WriteAllText(ConfigPath,  packageConfig);
+            // 覆写前留一份 .bak：配置被误写空时还能手工恢复
+            try
+            {
+                FileToolkit.BackupFile(ConfigPath);
+            }
+            catch (Exception e)
+            {
+                D.Warning(LC.Format("Packages.ConfigBackupFailed", e.Message));
+            }
+
+            File.WriteAllText(ConfigPath, packageConfig);
         }
 
         #region 官方包目录 (Catalog) — 提交到 Git 的文件

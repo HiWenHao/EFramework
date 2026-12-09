@@ -158,6 +158,14 @@ namespace EasyFramework.RedDot
                 return;
 
             _hasOverride = false;
+
+            if (_children.Count == 0)
+            {
+                // 叶子节点没有子节点可聚合，Refresh 的聚合分支进不去，强制值会一直残留。
+                SetNumber(0);
+                return;
+            }
+
             // 用当前聚合目标重算：标记自身为脏，下一帧 Flush 时走聚合分支
             Context.DirtySystem.MarkDirty(this);
         }
@@ -168,15 +176,15 @@ namespace EasyFramework.RedDot
         /// </summary>
         internal void Refresh()
         {
-            bool changed = false;
+            int newNumber;
+            bool apply;
 
             // 先应用暂存的数值（优先于子节点聚合）
             if (_hasPendingNumber)
             {
-                Number = _pendingNumber;
+                newNumber = _pendingNumber;
                 _hasPendingNumber = false;
-                changed = true;
-                NotifyValueChanged();
+                apply = true;
             }
             else if (!_hasOverride && _children.Count > 0)
             {
@@ -189,20 +197,27 @@ namespace EasyFramework.RedDot
                         total += child.Number;
                 }
 
-                int newNumber = total;
+                newNumber = total;
                 if (DisplayType == RedDotDisplayType.Dot)
                     newNumber = newNumber > 0 ? 1 : 0;
-                if (Number != newNumber)
-                {
-                    Number = newNumber;
-                    changed = true;
-                    NotifyValueChanged();
-                }
+                apply = Number != newNumber;
+            }
+            else
+            {
+                return;
             }
 
-            // 只有值真正变化时才标记父节点为脏，避免不必要的级联刷新
-            if (changed && Parent != null)
+            if (!apply)
+                return;
+
+            Number = newNumber;
+
+            // 只有值真正变化时才标记父节点为脏；且必须先标记再派发通知：
+            // 监听者在回调里可能触发手动 Flush 或读取父节点，届时父节点必须已在脏集合中。
+            if (Parent != null)
                 Context.DirtySystem.MarkDirty(Parent);
+
+            NotifyValueChanged();
         }
 
         /// <summary>
@@ -235,7 +250,13 @@ namespace EasyFramework.RedDot
 
             // 标记旧父和新父为脏，使下次 Flush 时重新聚合子节点数值
             if (oldParent != null)
+            {
                 Context.DirtySystem.MarkDirty(oldParent);
+                // 与 RemoveFromParent 一致：旧父失去最后一个子节点且非强制态时，Refresh 的聚合分支进不去，
+                // 旧的聚合值会永久残留，需要主动清零。
+                if (!oldParent._hasOverride && oldParent._children.Count == 0 && oldParent.Number != 0)
+                    oldParent.SetNumber(0);
+            }
             if (parent != null)
                 Context.DirtySystem.MarkDirty(parent);
         }
@@ -280,14 +301,12 @@ namespace EasyFramework.RedDot
 
             // 对齐 SetParent：标记旧父为脏，使下次 Flush 重新聚合。
             // 原实现漏了这一步，删除最后一个子节点后父节点数值永不归零。
-            if (oldParent != null)
-            {
-                Context.DirtySystem.MarkDirty(oldParent);
-                // 父节点已无子节点且非强制态时，主动清零旧的聚合值。
-                // 不改 Refresh 的通用逻辑，避免误伤用 SetNumber 设值的叶子节点。
-                if (!oldParent._hasOverride && oldParent._children.Count == 0 && oldParent.Number != 0)
-                    oldParent.SetNumber(0);
-            }
+            if (oldParent == null) return;
+            Context.DirtySystem.MarkDirty(oldParent);
+            // 父节点已无子节点且非强制态时，主动清零旧的聚合值。
+            // 不改 Refresh 的通用逻辑，避免误伤用 SetNumber 设值的叶子节点。
+            if (!oldParent._hasOverride && oldParent._children.Count == 0 && oldParent.Number != 0)
+                oldParent.SetNumber(0);
         }
 
         // 通知数值变更 / Notify a value change
@@ -311,8 +330,7 @@ namespace EasyFramework.RedDot
             // 从脏集合移除自身：否则已释放节点会残留在 DirtySystem 中，下次 Flush 仍持有其引用（即使 Flush 有 IsDisposed 防御，
             // 也不应长期持有）。Quit 流程中 Context 仍指向有效门面，安全。
             var dirty = Context?.DirtySystem;
-            if (dirty != null)
-                dirty.UnmarkDirty(this);
+            dirty?.UnmarkDirty(this);
 
             RemoveFromParent();
             if (_children != null)

@@ -348,6 +348,12 @@ namespace EasyFramework.Ui
             if (!string.IsNullOrEmpty(oldAddress) && oldAddress != key)
                 ClearCurrentSprite(oldWasHttp);
 
+            if (!EFC.IsRunning)
+            {
+                D.Error("[ UiManager ] [ ImagePro ] 框架未运行，无法加载图集。请先调用 EFC.Initialize()。");
+                return null;
+            }
+
             AssetHandle<SpriteAtlas> atlasHandle = await AssetsManager.Instance.LoadAsync<SpriteAtlas>(atlasName);
             if (atlasHandle is not { IsValid: true })
             {
@@ -493,6 +499,12 @@ namespace EasyFramework.Ui
                 _isHttpSprite = true;
                 _isAtlasSprite = false;
                 return sprite;
+            }
+
+            if (!EFC.IsRunning)
+            {
+                D.Error("[ UiManager ] [ ImagePro ] 框架未运行，无法加载精灵。请先调用 EFC.Initialize()。");
+                return null;
             }
 
             AssetHandle<Sprite> spriteHandle = await AssetsManager.Instance.LoadAsync<Sprite>(url);
