@@ -6,7 +6,6 @@ using Luban;
 using SimpleJSON;
 using UnityEngine;
 using UnityEngine.UI;
-using YooAsset;
 
 namespace PleaseChangeTheNamespace
 {
@@ -16,9 +15,6 @@ namespace PleaseChangeTheNamespace
     /// </summary>
     public class GameLauncher : MonoBehaviour
     {
-        [HeaderPro("使用哪种更新模式进入游戏", "Which update mode to use to enter the game.")]
-        public EPlayMode HotfixMode;
-
         public bool StartWebSocket;
         private void Start()
         {
@@ -34,29 +30,11 @@ namespace PleaseChangeTheNamespace
             #endregion
 
             D.Log("======================Initialize======================");
-            CheckUpdate(PlayMode).Forget();
-        }
-
-        // 检查更新
-        private async UniTask CheckUpdate(EPlayMode playMode)
-        {
-            bool needUpdate = await EF.Patch.CheckForUpdatePatches(playMode);
-            if (!EF.Patch.IsChecked)
-            {
-                // 检查失败（版本/Manifest 请求失败）——不能当作"无需更新"带残缺资源启动
-                D.Error("资源更新检查失败, 请检查网络后重试。");
-                return;
-            }
-            if (!needUpdate)
-            {
-                D.Log("没有需要更新的资源, 直接启动");
-                OnStartDownloadFile().Forget();
-                return;
-            }
-
-            // 可以在这里打开你的更新面板 - You can open your update panel here.
-            await EF.Patch.StartUpdatePatches(OnStartDownloadFileFunction,
-                OnDownloadProgressUpdateFunction, OnDownloadOverFunction, OnDownloadErrorFunction);
+            // 最小启动流程：确认资源系统 → 加载 AOT 元数据 → 运行热更代码。
+            // 如需热更下载流程，请在 EF.cs 中启用 Patch 访问器后自行接入 PatchManager。
+            // Minimal startup: confirm the asset system → load AOT metadata → run hotfix code.
+            // For the patch download flow, enable the Patch accessor in EF.cs and wire up PatchManager yourself.
+            OnStartDownloadFile().Forget();
         }
 
         private async UniTask OnStartDownloadFile()
@@ -64,35 +42,6 @@ namespace PleaseChangeTheNamespace
             await EF.Assets.ConfirmAssetsManagerType(AssetsSystemType.YooAsset);
             LoadMetadataForAOTAssemblies();
         }
-
-        #region YooAsset
-
-        private void OnStartDownloadFileFunction(DownloadFileData fileData)
-        {
-            D.Log($"当前下载：{fileData.FileName}, 大小为：{fileData.FileSize}");
-        }
-
-        private void OnDownloadProgressUpdateFunction(DownloadUpdateData downloadData)
-        {
-            string currentSizeMb = (downloadData.CurrentDownloadBytes / 1048576f).ToString("f1");
-            string totalSizeMb = (downloadData.TotalDownloadBytes / 1048576f).ToString("f1");
-            // downloadData.CurrentDownloadCount/downloadData.TotalDownloadCount
-
-            // 进度条和进度显示可以在这里设置 - The progress bar and progress display can be set here.
-        }
-
-        private void OnDownloadOverFunction(DownloaderFinishData finishData)
-        {
-            D.Log($"{finishData.PackageName}下载完成，结果为：{finishData.Succeed}");
-            OnStartDownloadFile().Forget();
-        }
-
-        private void OnDownloadErrorFunction(DownloadErrorData errorData)
-        {
-            D.Error($"Download the file failed. The file name is {errorData.FileName} ,  Error info is {errorData.ErrorInfo}");
-        }
-
-        #endregion
 
         #region HybirdCLR
 

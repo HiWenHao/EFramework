@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 18:49:57
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:59:51
+ * ModifyTime:      2026-12-10 14:46:44
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -50,7 +50,26 @@ namespace EasyFramework
         private SemaphoreSlim _switchLock;  // Switch 异步互斥：防止两次并发 Switch 交错产生双根流程
         private Stack<ProcedureInstance> _instanceStack;            // 流程实例栈（栈顶为当前活动流程）
         private Dictionary<Type, Func<IProcedure>> _factories;      // 类型 -> 工厂方法
-        private ConcurrentQueue<ProcedureInstance> _pendingExits;   // 待退出的流程队列
+        // 待退出的流程队列（项带入队时的 Uid / RuntimeVersion 快照，出队时用于识别陈旧项）
+        // Pending-exit queue (each item carries the Uid / RuntimeVersion snapshot taken at enqueue time)
+        private ConcurrentQueue<PendingExit> _pendingExits;
+
+        // 待退出队列项：实例引用 + 入队时的身份快照。引用相等无法识别"同一对象被 Reset 回池后复用"，必须靠快照判断。
+        // Pending-exit queue item: instance reference plus the identity snapshot taken at enqueue time.
+        // Reference equality cannot detect "the same object was reset, pooled and reused"; the snapshot can.
+        private readonly struct PendingExit
+        {
+            public readonly ProcedureInstance Inst;
+            public readonly long Uid;
+            public readonly uint RuntimeVersion;
+
+            public PendingExit(ProcedureInstance inst)
+            {
+                Inst = inst;
+                Uid = inst.Uid;
+                RuntimeVersion = inst.RuntimeVersion;
+            }
+        }
 
         /// <summary>
         /// 是否开启调试日志（流程异常提示）
@@ -74,7 +93,7 @@ namespace EasyFramework
         {
             _instanceStack = new Stack<ProcedureInstance>();
             _factories = new Dictionary<Type, Func<IProcedure>>();
-            _pendingExits = new ConcurrentQueue<ProcedureInstance>();
+            _pendingExits = new ConcurrentQueue<PendingExit>();
             _switchLock = new SemaphoreSlim(1, 1);
 
             // 4096 远超实际并发流程数（受 maxDepth 100 限制），常驻内存浪费；128 足够覆盖极端嵌套
@@ -506,6 +525,11 @@ namespace EasyFramework
         private void RequestExit(ProcedureInstance inst, ProcedureExitType reason = ProcedureExitType.Completed, Exception exception = null)
         {
             if (inst == null) return;
+            // Switch 正在清空全栈，期间入队没有意义：这些实例马上会被 Pop / Reset / 回池，残留的队列项会在对象被复用后被误消费（栈顶校验是引用相等，挡不住复用）。
+            // While Switch is draining the whole stack, enqueueing is pointless: those instances are about to be
+            // popped / reset / pooled, and a leftover item would be consumed after the object is reused
+            // (the stack-top check is reference equality and cannot detect reuse).
+            if (_isClearing) return;
             if (inst.ExitState != 0) return;
             if (Interlocked.Exchange(ref inst.ExitQueued, 1) == 1) return;
 
@@ -522,7 +546,7 @@ namespace EasyFramework
 
             try { inst.LifecycleCts?.Cancel(); } catch { /* ignore */ }
 
-            _pendingExits.Enqueue(inst);
+            _pendingExits.Enqueue(new PendingExit(inst));
 
             if (Interlocked.CompareExchange(ref _processingExit, 1, 0) == 0)
                 ProcessPendingExits().Forget(Exception);
@@ -535,9 +559,21 @@ namespace EasyFramework
             // _processingExit 已在调用前设置为 1
             try
             {
-                while (_pendingExits.TryDequeue(out var inst))
+                while (_pendingExits.TryDequeue(out var pending))
                 {
+                    var inst = pending.Inst;
                     if (inst == null) continue;
+                    // 出队时校验身份快照：await 期间实例可能已被 Switch / Quit 清栈并 Reset 回池，
+                    // 复用后栈顶的引用相等校验会误通过，必须在这里丢弃陈旧项（降为 Warning，避免日志噪音）。
+                    // Validate the snapshot on dequeue: while awaiting, the instance may have been reset / pooled
+                    // by Switch or Quit, and after reuse the reference-equality stack check would wrongly pass.
+                    // Drop stale items here (Warning instead of Error to avoid log noise).
+                    if (IsStaleInstance(inst, pending.Uid, pending.RuntimeVersion))
+                    {
+                        D.Warning($"[ ProcedureSystem ] Dropping stale pending exit Uid={pending.Uid}, Type={inst.ProcedureType?.Name}.");
+                        continue;
+                    }
+
                     try
                     {
                         await PopAndResumeInternal(inst);
@@ -752,9 +788,13 @@ namespace EasyFramework
         }
 
         // 内部异常日志 / Internal exception log
+        // 收尾/后台任务的异常处理必须不可抛：D.Exception 在 SetThrowOnException(true) 时会抛，
+        // 从 .Forget 的异常回调里逃逸会变成未处理异常。统一改用不可抛的 D.Error。
+        // Exception handlers of fire-and-forget tasks must never throw: D.Exception throws when
+        // SetThrowOnException(true), and escaping from a .Forget callback becomes an unhandled exception.
         private void Exception(object message)
         {
-            D.Exception($"[ ProcedureSystem ] {message}");
+            D.Error($"[ ProcedureSystem ] {message}");
         }
 
         #endregion

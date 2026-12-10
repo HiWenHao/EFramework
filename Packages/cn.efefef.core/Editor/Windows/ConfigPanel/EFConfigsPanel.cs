@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-10 14:39:19
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-10 11:26:30
+ * ModifyTime:    2026-12-10 15:40:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -75,6 +75,13 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             _assetsPath = projectRoot != null
                 ? Path.Combine(projectRoot.FullName, "Packages", "cn.efefef.core", "Editor Resources")
                 : Path.Combine("Packages", "cn.efefef.core", "Editor Resources");
+
+            // 包实体不在 Packages/ 下（Git UPM / registry 安装）时，依赖该目录读写的子面板会整体失效。
+            // 这里只提示，不改落点。
+            // When the package is not physically under Packages/ (Git UPM / registry install), sub-panels that
+            // read or write this directory fail entirely. Only warn here; the location itself is unchanged.
+            if (!Directory.Exists(_assetsPath))
+                D.Warning(LC.Format("Core.ConfigsPanelPathMissing", _assetsPath));
 
             _settings = new List<EFConfigPanelBase>();
             _priorityCache = new Dictionary<Type, int>();

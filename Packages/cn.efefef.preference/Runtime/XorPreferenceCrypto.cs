@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-11-03 16:35:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-05 13:36:33
+ * ModifyTime:      2026-12-10 14:46:44
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -45,8 +45,8 @@ namespace EasyFramework.Preference
         private static string ToBase64(byte[] bytes) => Convert.ToBase64String(bytes);
 
         /// <summary>
-        /// 创建简单加密器，密钥为 UTF8 字节序列循环使用
-        /// <para>Creates the crypto with the UTF8 bytes of the key used cyclically</para>
+        /// 创建简单混淆器，密钥为 UTF8 字节序列循环使用
+        /// <para>Creates the obfuscator with the UTF8 bytes of the key used cyclically</para>
         /// </summary>
         /// <param name="key">任意非空字符串密钥<para>Any non-empty key string</para></param>
         public XorPreferenceCrypto(string key)

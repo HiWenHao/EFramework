@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-29 16:20:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-06 01:18:54
+ * ModifyTime:    2026-12-10 14:46:44
  * ScriptVersion: 0.2
  * ================================================
  */
@@ -41,6 +41,13 @@ namespace EasyFramework.Managers.Assets
 
         // 资源句柄缓存（键 = 规范化包名 + 资源路径 + 类型）/ Asset handle cache (key = normalized package name + path + type)
         private Dictionary<HandleKey, AssetHandle> _assetHandles;
+
+        // 当前存活的实例：供同包的 PatchManager 在 YooAssets.Destroy() 前确认句柄是否已全部释放
+        // The currently live instance, so PatchManager (same package) can verify handles are released before YooAssets.Destroy()
+        internal static YooAssetsSystem Active { get; private set; }
+
+        // 尚未释放的句柄数量（0 = 已全部释放）/ Number of handles not yet released (0 = all released)
+        internal int UnreleasedHandleCount => _assetHandles?.Count ?? 0;
 
         // 句柄缓存键：包名 + 路径 + 类型 / Handle cache key: package + path + type
         private readonly struct HandleKey : IEquatable<HandleKey>
@@ -123,6 +130,7 @@ namespace EasyFramework.Managers.Assets
         {
             await UniTask.CompletedTask;
             _assetHandles = new Dictionary<HandleKey, AssetHandle>();
+            Active = this;
             Log("YooAssetsSystem initialized.");
         }
 
@@ -131,6 +139,7 @@ namespace EasyFramework.Managers.Assets
         {
             await ReleaseAll();
             _assetHandles = null;
+            if (Active == this) Active = null;
             Log("YooAssetsSystem destroyed.");
         }
 

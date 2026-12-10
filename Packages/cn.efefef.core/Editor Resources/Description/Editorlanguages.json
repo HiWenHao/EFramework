@@ -314,10 +314,10 @@
     },
     {
       "name": "Core.AutoDecryption",
-      "desc": "自动解密",
+      "desc": "自动解混淆",
       "array": [
-        "Auto Decryption",
-        "自动解密"
+        "Auto De-obfuscation",
+        "自动解混淆"
       ]
     },
     {
@@ -1708,8 +1708,8 @@
       "name": "Ppe_CreateCustomHint",
       "desc": "存档数据 - 创建自定义提示",
       "array": [
-        "Generate a script file in your project specifying a unique key to use.",
-        "在项目中生成一个脚本文件，指定要使用的唯一密钥。"
+        "Generate a script file in your project specifying a unique key to use (obfuscation only, not a security boundary).",
+        "在项目中生成一个脚本文件，指定要使用的唯一密钥（仅用于混淆，不构成安全边界）。"
       ]
     },
     {
@@ -2426,7 +2426,7 @@
     },
     {
       "name": "Ppe_TypeUnknown",
-      "desc": "无法识别的加密类型列显示",
+      "desc": "无法识别的混淆类型列显示",
       "array": [
         "unknown",
         "未知"
@@ -2550,6 +2550,54 @@
       "array": [
         "[ PlayerPrefsEditor ] Skipped {0} imported key(s) whose type could not be determined: {1}",
         "[ PlayerPrefsEditor ] 已跳过 {0} 个类型无法判定的导入键：{1}"
+      ]
+    },
+    {
+      "name": "Ptk_BatchScriptRejected",
+      "desc": "拒绝直接启动 .bat/.cmd 批处理脚本",
+      "array": [
+        "[ ProcessToolkit ] Launching batch scripts directly is no longer supported: {0}. Pass cmd.exe explicitly and make sure the arguments are safe.",
+        "[ ProcessToolkit ] 不再支持直接启动批处理脚本：{0}。请显式传 cmd.exe 并自行保证参数安全。"
+      ]
+    },
+    {
+      "name": "Dnk_DotNetTimeoutTitle",
+      "desc": "dotnet CLI 检测超时弹窗标题",
+      "array": [
+        "dotnet CLI check timed out",
+        "dotnet CLI 检测超时"
+      ]
+    },
+    {
+      "name": "Dnk_DotNetTimeoutMessage",
+      "desc": "dotnet CLI 检测超时弹窗正文",
+      "array": [
+        "Checking the dotnet CLI timed out. Please make sure .NET SDK {0}.0 or later is installed and responsive, then retry.",
+        "检测 dotnet CLI 超时。请确认已安装 .NET SDK {0}.0 或更高版本且可正常响应后重试。"
+      ]
+    },
+    {
+      "name": "Core.AssetsSwitchDirMissing",
+      "desc": "资源开关面板：配置目录不存在",
+      "array": [
+        "[AssetsSwitch] Config directory not found: {0}. The package may be installed via Git UPM / registry, so Packages/cn.efefef.core does not exist physically; saving is skipped.",
+        "[AssetsSwitch] 配置目录不存在：{0}。包可能以 Git UPM / registry 方式安装，Packages/cn.efefef.core 物理路径不存在；已跳过保存。"
+      ]
+    },
+    {
+      "name": "Core.AssetsSwitchSaveFailed",
+      "desc": "资源开关面板：保存配置失败",
+      "array": [
+        "[AssetsSwitch] Failed to save {0}: {1}",
+        "[AssetsSwitch] 保存 {0} 失败：{1}"
+      ]
+    },
+    {
+      "name": "Core.ConfigsPanelPathMissing",
+      "desc": "配置面板：包内资源目录不存在",
+      "array": [
+        "[EFConfigsPanel] Package directory not found: {0}. Sub-panels that read or write user configs inside the package will fail.",
+        "[EFConfigsPanel] 包内目录不存在：{0}。依赖该目录读写用户配置的子面板将失效。"
       ]
     },
     {

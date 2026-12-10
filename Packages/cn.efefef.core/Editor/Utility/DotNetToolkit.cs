@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-10-19 14:27:37
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-10-19 14:45:00
+ * ModifyTime:      2026-12-10 15:34:53
  * ScriptVersion:   0.2
  * ================================================
  */
@@ -35,7 +35,20 @@ namespace EasyFramework.Edit
         public static bool EnsureDotNetVersion(int minMajor, string toolSourceDir)
         {
             bool isEn = LC.IsEnglish;
-            var result = ProcessToolkit.RunCaptured("dotnet", toolSourceDir, new[] { "--version" });
+            // 显式传超时（默认 -1 为无限等待，会同步阻塞主线程）；dotnet --version 正常在数秒内返回。
+            // Explicit timeout (the default -1 waits forever and blocks the main thread); `dotnet --version` returns within seconds.
+            var result = ProcessToolkit.RunCaptured("dotnet", toolSourceDir, new[] { "--version" }, 60000);
+            if (result.TimedOut)
+            {
+                // 超时与"未安装"必须区分，否则用户会去重装 SDK。
+                // A timeout must be distinguished from "not installed", otherwise users would reinstall the SDK.
+                EditorUtility.DisplayDialog(
+                    LC.Combine("Dnk_DotNetTimeoutTitle"),
+                    LC.Format("Dnk_DotNetTimeoutMessage", minMajor),
+                    LC.Combine("Ok"));
+                return false;
+            }
+
             if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.Output))
             {
                 EditorUtility.DisplayDialog(

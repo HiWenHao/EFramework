@@ -5,9 +5,14 @@
  * Author:        Alvin5100
  * CreationTime:  2026-06-24 22:25:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:18:57
- * ScriptVersion: 0.1.3
+ * ModifyTime:    2026-12-10 14:35:19
+ * ScriptVersion: 0.1.4
  * Changelog:
+ *   0.1.4  修复存档往返被字段初始化器静默改写数据（F-203 / F-304 实测确认）：
+ *          - _jsonSettings 的 NullValueHandling / DefaultValueHandling 由 Ignore 改为 Include；
+ *          - 原因：Ignore 会省略（写侧）/ 跳过赋值（读侧）"值等于类型默认值"的字段，
+ *            数据类只要用了字段初始化器（public int level = 1;），读回就被初始化器覆盖；
+ *          - 代价：存档体积上升；旧档已缺失的默认值字段无法恢复（当时未落盘）。
  *   0.1.3  终审数据安全回修：
  *          - Quit 先 WaitForPendingWrites 再同步刷盘；刷盘失败用 Error 汇总并抛 IOException 上报；
  *          - LoadOrCreate 遇到存在但不可读（损坏/JSON 无效）时明确失败并保留文件，不再重建默认档；
@@ -64,6 +69,9 @@ namespace EasyFramework
         private const int MaxCachedEntries = 50;
         // 自动保存取消令牌 / Auto-save cancellation token source
         private CancellationTokenSource _autoSaveCts;
+        // 自动保存"本轮无脏数据可写"是否已提示过（避免每个间隔刷屏）
+        // Whether the "no dirty keys this round" auto-save notice was already logged (avoids spamming every interval)
+        private bool _autoSaveIdleLogged;
         // JSON 序列化设置（循环引用处理、字段忽略策略）/ JSON settings (loop handling, field-ignore policy)
         private JsonSerializerSettings _jsonSettings;
 
@@ -95,14 +103,20 @@ namespace EasyFramework
             ValidateSettingsOrThrow();
 
             _provider = CreateProvider();
+            // 序列化与反序列化必须共用"全量落盘"设置：DefaultValueHandling / NullValueHandling 用 Ignore 时，
+            // 值等于类型默认值的字段会被整体省略（写侧）或跳过赋值（读侧）；数据类只要用了字段初始化器
+            // （如 public int level = 1;），读回就会被初始化器的值覆盖 —— 存档数据被静默改写。
+            // 只有两侧都用 Include 才能保证往返无损；代价是存档体积上升。
+            // Both sides must use Include: with Ignore, members equal to the type default are omitted on write
+            // and skipped on read, so any data class using field initializers would be silently rewritten on load.
             _jsonSettings = new JsonSerializerSettings
             {
                 ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
                 MissingMemberHandling = Settings.warnOnUnknownFields
                     ? MissingMemberHandling.Error
                     : MissingMemberHandling.Ignore,
-                NullValueHandling = NullValueHandling.Ignore,
-                DefaultValueHandling = DefaultValueHandling.Ignore
+                NullValueHandling = NullValueHandling.Include,
+                DefaultValueHandling = DefaultValueHandling.Include
             };
 
             StartAutoSave();
@@ -141,7 +155,7 @@ namespace EasyFramework
             if (failedCount > 0)
             {
                 throw new IOException(
-                    $"[ArchiveManager] Shutdown sync flush failed for {failedCount} key(s). " +
+                    $"[ ArchiveManager ] Shutdown sync flush failed for {failedCount} key(s). " +
                     "The latest in-memory data could not be persisted and will be lost when the process exits.");
             }
         }
@@ -158,7 +172,7 @@ namespace EasyFramework
             }
             catch (Exception ex)
             {
-                LogWarning($"[ArchiveManager] Failed to dispose archive provider: {ex.Message}");
+                LogWarning($"[ ArchiveManager ] Failed to dispose archive provider: {ex.Message}");
             }
             finally
             {
@@ -172,6 +186,8 @@ namespace EasyFramework
 
         // 日志统一走 ArchiveLog：受 ArchiveConfig.enableLog 开关控制
         // All logs go through ArchiveLog, gated by ArchiveConfig.enableLog.
+        private static void Log(string msg) => ArchiveLog.Log(msg, Instance?.Settings);
+
         private static void LogWarning(string msg) => ArchiveLog.Warning(msg, Instance?.Settings);
 
         // 错误级日志（不受 enableLog 开关影响）/ Error log (not gated by enableLog)
@@ -184,7 +200,7 @@ namespace EasyFramework
             Settings = Resources.Load<ArchiveConfig>("Configs/" + nameof(ArchiveConfig));
             if (Settings != null) return;
             Settings = ScriptableObject.CreateInstance<ArchiveConfig>();
-            LogWarning("[ArchiveManager] ArchiveConfig not found at Resources/Configs/ArchiveConfig. Using defaults.");
+            LogWarning("[ ArchiveManager ] ArchiveConfig not found at Resources/Configs/ArchiveConfig. Using defaults.");
         }
 
         // 校验 Settings 的关键字段。无效值抛异常，防止后续静默错误。
@@ -193,14 +209,14 @@ namespace EasyFramework
         {
             if (Settings == null)
             {
-                throw new InvalidOperationException("[ArchiveManager] Settings is null after LoadSettings.");
+                throw new InvalidOperationException("[ ArchiveManager ] Settings is null after LoadSettings.");
             }
 
             if (string.IsNullOrEmpty(Settings.fileStorageRoot))
-                throw new InvalidOperationException("[ArchiveManager] fileStorageRoot cannot be empty.");
+                throw new InvalidOperationException("[ ArchiveManager ] fileStorageRoot cannot be empty.");
 
             if (string.IsNullOrEmpty(Settings.encryptionSalt))
-                throw new InvalidOperationException("[ArchiveManager] encryptionSalt cannot be empty.");
+                throw new InvalidOperationException("[ ArchiveManager ] encryptionSalt cannot be empty.");
         }
 
         // 根据配置创建存储后端（默认 FileArchiveProvider，可通过 providerTypeName 反射创建自定义后端）
@@ -255,7 +271,7 @@ namespace EasyFramework
                 }
                 catch (Exception ex)
                 {
-                    LogWarning($"[ArchiveManager] Failed to scan physical slot directories: {ex.Message}. Falling back to metadata-only allocation.");
+                    LogWarning($"[ ArchiveManager ] Failed to scan physical slot directories: {ex.Message}. Falling back to metadata-only allocation.");
                 }
             }
 
@@ -272,13 +288,13 @@ namespace EasyFramework
         {
             if (Settings == null)
             {
-                LogError($"[ArchiveManager] {operation} rejected: archive settings are not initialized (slot id {slotId}).");
+                LogError($"[ ArchiveManager ] {operation} rejected: archive settings are not initialized (slot id {slotId}).");
                 return false;
             }
 
             if (slotId < 0 || slotId >= Settings.maxSlots)
             {
-                LogError($"[ArchiveManager] {operation} rejected: slot id {slotId} is outside the valid range [0, {Settings.maxSlots}).");
+                LogError($"[ ArchiveManager ] {operation} rejected: slot id {slotId} is outside the valid range [0, {Settings.maxSlots}).");
                 return false;
             }
 
@@ -381,13 +397,13 @@ namespace EasyFramework
                                 byte[] raw = Encoding.UTF8.GetBytes(json);
                                 _provider.SaveRawSync(slotId, oldestKey, raw);
                                 MarkClean(slotId, oldestKey);
-                                LogWarning($"[ArchiveManager] Cache eviction for dirty key '{oldestKey}' in slot {slotId} triggered a synchronous flush. Consider raising MaxCachedEntries to avoid this.");
+                                LogWarning($"[ ArchiveManager ] Cache eviction for dirty key '{oldestKey}' in slot {slotId} triggered a synchronous flush. Consider raising MaxCachedEntries to avoid this.");
                             }
                         }
                         catch (Exception ex)
                         {
                             // 刷盘失败：绝不能移除缓存中的 dirty 数据，宁可保留并警告
-                            LogError($"[ArchiveManager] Failed to flush dirty key '{oldestKey}' in slot {slotId} during cache eviction: {ex.Message}. Keeping in cache to avoid data loss.");
+                            LogError($"[ ArchiveManager ] Failed to flush dirty key '{oldestKey}' in slot {slotId} during cache eviction: {ex.Message}. Keeping in cache to avoid data loss.");
                             // 跳出淘汰循环，让缓存略微超限
                             return;
                         }
@@ -435,7 +451,26 @@ namespace EasyFramework
                     return; // 正常停止
                 }
 
-                if (Settings.autoSaveOnlyDirty && _dirtyKeys.Count == 0)
+                // 脏集合为空时本轮不会写盘（autoSaveOnlyDirty 开启时直接跳过，关闭时 FlushDirtyKeysAsync 也立即返回）。
+                // 静默不写盘容易被误判成"自动保存失效"，因此进入空闲态时提示一次，有脏数据后复位。
+                // Nothing is written when the dirty set is empty (skipped when autoSaveOnlyDirty is on; with it off
+                // FlushDirtyKeysAsync also returns immediately). A silent no-op is easily mistaken for "auto-save is broken",
+                // so log once when entering the idle state and reset it once there is dirty data again.
+                bool nothingToWrite = _dirtyKeys.Count == 0;
+                if (nothingToWrite)
+                {
+                    if (!_autoSaveIdleLogged)
+                    {
+                        _autoSaveIdleLogged = true;
+                        Log($"[ ArchiveManager ] Auto-save idle: no dirty keys, nothing written this round (autoSaveOnlyDirty={Settings.autoSaveOnlyDirty}).");
+                    }
+                }
+                else
+                {
+                    _autoSaveIdleLogged = false;
+                }
+
+                if (Settings.autoSaveOnlyDirty && nothingToWrite)
                     continue;
 
                 // 先快照脏 key 列表，防止枚举过程中外部 MarkDirty 修改字典
@@ -449,7 +484,7 @@ namespace EasyFramework
                 }
                 catch (Exception ex)
                 {
-                    LogError($"[ArchiveManager] Auto-save loop iteration failed: {ex.Message}");
+                    LogError($"[ ArchiveManager ] Auto-save loop iteration failed: {ex.Message}");
                 }
             }
         }
@@ -476,7 +511,7 @@ namespace EasyFramework
                     // 关键修复：保留 dirty 标记，绝不静默 MarkClean。
                     foreach (var key in keys)
                     {
-                        LogError($"[ArchiveManager] Slot {slotId} key '{key}' marked dirty but slot cache is empty. Auto-save SKIPPED and dirty flag PRESERVED to prevent data loss. Use SaveToSlotAsync to provide data, or MarkDirtyWithData to provide current data.");
+                        LogError($"[ ArchiveManager ] Slot {slotId} key '{key}' marked dirty but slot cache is empty. Auto-save SKIPPED and dirty flag PRESERVED to prevent data loss. Use SaveToSlotAsync to provide data, or MarkDirtyWithData to provide current data.");
                     }
 
                     continue;
@@ -489,7 +524,7 @@ namespace EasyFramework
                     if (!slotCache.TryGetValue(key, out var cached))
                     {
                         // 关键修复：保留 dirty 标记，绝不静默 MarkClean。
-                        LogError($"[ArchiveManager] Key '{key}' in slot {slotId} marked dirty but not in cache. Auto-save SKIPPED and dirty flag PRESERVED to prevent data loss. Use MarkDirtyWithData to provide current data.");
+                        LogError($"[ ArchiveManager ] Key '{key}' in slot {slotId} marked dirty but not in cache. Auto-save SKIPPED and dirty flag PRESERVED to prevent data loss. Use MarkDirtyWithData to provide current data.");
                         continue;
                     }
 
@@ -509,7 +544,7 @@ namespace EasyFramework
                     catch (Exception ex)
                     {
                         // 写入失败：保留 dirty 标记，下次循环重试
-                        LogError($"[ArchiveManager] Auto-save of key '{key}' in slot {slotId} failed: {ex.Message}. Dirty flag preserved for retry.");
+                        LogError($"[ ArchiveManager ] Auto-save of key '{key}' in slot {slotId} failed: {ex.Message}. Dirty flag preserved for retry.");
                     }
                 }
             }
@@ -547,7 +582,7 @@ namespace EasyFramework
                 {
                     // 缓存缺失:保留 dirty 标记,等下次进程启动时用户补救
                     failedCount++;
-                    LogError($"[ArchiveManager] Sync flush: key '{key}' in slot {slotId} not in cache. Dirty flag preserved.");
+                    LogError($"[ ArchiveManager ] Sync flush: key '{key}' in slot {slotId} not in cache. Dirty flag preserved.");
                     continue;
                 }
 
@@ -562,7 +597,7 @@ namespace EasyFramework
                 catch (Exception ex)
                 {
                     failedCount++;
-                    LogError($"[ArchiveManager] Sync flush of key '{key}' in slot {slotId} failed: {ex.Message}. Dirty flag preserved for next session.");
+                    LogError($"[ ArchiveManager ] Sync flush of key '{key}' in slot {slotId} failed: {ex.Message}. Dirty flag preserved for next session.");
                 }
             }
 
@@ -570,13 +605,13 @@ namespace EasyFramework
             {
                 // 退出刷盘失败必须用 Error 上报（enableLog 关闭时错误仍会输出）
                 ArchiveLog.Error(
-                    $"[ArchiveManager] Shutdown sync flush: {flushedCount} keys saved, {failedCount} FAILED. " +
+                    $"[ ArchiveManager ] Shutdown sync flush: {flushedCount} keys saved, {failedCount} FAILED. " +
                     "Dirty data remains only in memory and cannot be retried after quit.",
                     Settings);
             }
             else if (flushedCount > 0)
             {
-                ArchiveLog.Log($"[ArchiveManager] Shutdown sync flush: {flushedCount} keys saved.", Settings);
+                ArchiveLog.Log($"[ ArchiveManager ] Shutdown sync flush: {flushedCount} keys saved.", Settings);
             }
 
             // 注意:不在 finally 里清 _dataCache —— FlushAsync 公开 API 也用它,
@@ -611,7 +646,7 @@ namespace EasyFramework
                 }
                 catch (Exception ex)
                 {
-                    LogWarning($"[ArchiveManager] Failed to dispose old archive provider: {ex.Message}");
+                    LogWarning($"[ ArchiveManager ] Failed to dispose old archive provider: {ex.Message}");
                 }
             }
 
@@ -672,7 +707,7 @@ namespace EasyFramework
             }
             catch (Exception ex)
             {
-                LogWarning($"[ArchiveManager] Failed to clean residual slot {slotId} before creation: {ex.Message}");
+                LogWarning($"[ ArchiveManager ] Failed to clean residual slot {slotId} before creation: {ex.Message}");
             }
 
             var meta = new ArchiveSlotMeta
@@ -715,7 +750,7 @@ namespace EasyFramework
                 // 这里必须过滤，避免上层拿越界 slotId 去设置 ActiveSlot 或标脏。
                 if (slot.slotId < 0 || slot.slotId >= Settings.maxSlots)
                 {
-                    LogWarning($"[ArchiveManager] Ignoring out-of-range slot metadata: slotId={slot.slotId}, valid range [0, {Settings.maxSlots}).");
+                    LogWarning($"[ ArchiveManager ] Ignoring out-of-range slot metadata: slotId={slot.slotId}, valid range [0, {Settings.maxSlots}).");
                     continue;
                 }
 
@@ -800,7 +835,7 @@ namespace EasyFramework
             }
             catch (Exception ex)
             {
-                LogWarning($"[ArchiveManager] Meta update for '{key}' in slot {slotId} failed: {ex.Message}. Data is safe, meta will be corrected on next save.");
+                LogWarning($"[ ArchiveManager ] Meta update for '{key}' in slot {slotId} failed: {ex.Message}. Data is safe, meta will be corrected on next save.");
             }
 
             // 保存成功后清除脏标记，避免用户既 Save 又 MarkDirty 时自动保存重复写一次
@@ -899,12 +934,12 @@ namespace EasyFramework
             catch (ArchiveCorruptedException ex)
             {
                 // 存档损坏（含备份也不可用）时按"安全加载"契约返回默认值，不让崩溃向上冒
-                LogWarning($"[ArchiveManager] Corrupted archive for key '{key}' in slot {slotId}: {ex.Message}. Returning default.");
+                LogWarning($"[ ArchiveManager ] Corrupted archive for key '{key}' in slot {slotId}: {ex.Message}. Returning default.");
                 return default;
             }
             catch (JsonException ex)
             {
-                LogWarning($"[ArchiveManager] Invalid JSON for key '{key}' in slot {slotId}: {ex.Message}. Returning default.");
+                LogWarning($"[ ArchiveManager ] Invalid JSON for key '{key}' in slot {slotId}: {ex.Message}. Returning default.");
                 return default;
             }
         }
@@ -940,7 +975,7 @@ namespace EasyFramework
                 // B-01：条目存在但不可读时绝不静默重建默认档，明确失败并保留原文件。
                 // 只有 KeyNotFoundException（确实不存在）才允许创建默认值。
                 ArchiveLog.Error(
-                    $"[ArchiveManager] Refusing to recreate unreadable archive for key '{key}' in slot {slotId}: " +
+                    $"[ ArchiveManager ] Refusing to recreate unreadable archive for key '{key}' in slot {slotId}: " +
                     $"{ex.Message}. The existing file is preserved; repair or delete it explicitly.",
                     Settings);
                 throw;
@@ -949,7 +984,7 @@ namespace EasyFramework
             {
                 // B-01：能解密但内容无法反序列化，同样视为“存在但不可读”，不覆盖原文件。
                 ArchiveLog.Error(
-                    $"[ArchiveManager] Refusing to recreate archive with invalid JSON for key '{key}' in slot {slotId}: " +
+                    $"[ ArchiveManager ] Refusing to recreate archive with invalid JSON for key '{key}' in slot {slotId}: " +
                     $"{ex.Message}. The existing file is preserved; repair or delete it explicitly.",
                     Settings);
                 throw;

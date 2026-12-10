@@ -7,7 +7,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-07-07 14:42:57
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-10 10:33:06
+ * ModifyTime:      2026-12-10 15:34:53
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -19,6 +19,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
 using Path = System.IO.Path;
@@ -45,26 +46,29 @@ namespace EasyFramework.Edit
             /// <summary>标准错误内容<para>Standard error text.</para></summary>
             public string Error = string.Empty;
 
-            /// <summary>是否因超时被终止<para>True if the process was killed due to timeout.</para></summary>
+            /// <summary>是否因超时或取消被终止<para>True if the process was killed due to timeout or cancellation.</para></summary>
             public bool TimedOut;
         }
 
         /// <summary>
-        /// 非阻塞启动外部进程（脚本自动包裹 shell）。进程在后台线程等待退出并捕获输出，
+        /// 非阻塞启动外部进程（.sh 脚本自动包裹 shell；.bat/.cmd 直接拒绝）。进程在后台线程等待退出并捕获输出，
         /// 退出后回到主线程调用 <paramref name="onExited"/> 回调（主线程轮询 <see cref="EditorApplication.update"/>，
         /// 注册与注销都在主线程完成），因此回调内可安全调用 <c>AssetDatabase.Refresh()</c> 等必须在主线程执行的 Unity API。
-        /// <para>Launch a process without blocking the editor. Waits and drains output on a background thread,
-        /// then invokes <paramref name="onExited"/> on the main thread (polled via EditorApplication.update;
-        /// registration and removal both happen on the main thread),
+        /// <para>Launch a process without blocking the editor (.sh scripts are wrapped in a shell; .bat/.cmd are rejected).
+        /// Waits and drains output on a background thread, then invokes <paramref name="onExited"/> on the main thread
+        /// (polled via EditorApplication.update; registration and removal both happen on the main thread),
         /// so it is safe to call Unity APIs such as AssetDatabase.Refresh inside the callback.</para>
         /// </summary>
-        /// <param name="command">可执行文件或脚本（.bat/.cmd/.sh）路径<para>Executable or script (.bat/.cmd/.sh) path.</para></param>
-        /// <param name="workingDirectory">工作目录，默认当前目录 "."；当目标是 .bat/.cmd/.sh 且使用默认 "." 时，自动回退到脚本自身所在目录<para>Working directory, "." by default; for script targets using default ".", auto-falls back to the script's own directory.</para></param>
+        /// <param name="command">可执行文件或 .sh 脚本路径；.bat/.cmd 会被拒绝<para>Executable or .sh script path; .bat/.cmd are rejected.</para></param>
+        /// <param name="workingDirectory">工作目录，默认当前目录 "."；当目标是脚本且使用默认 "." 时，自动回退到脚本自身所在目录<para>Working directory, "." by default; for script targets using default ".", auto-falls back to the script's own directory.</para></param>
         /// <param name="arguments">命令行参数列表<para>Command-line arguments.</para></param>
         /// <param name="onExited">退出后的回调（在主线程执行，参数为 <see cref="ProcessResult"/>）<para>Callback invoked on the main thread after exit (receives the <see cref="ProcessResult"/>).</para></param>
         /// <param name="showWindow">是否显示命令窗口（仅 Windows 生效；非 Windows 始终隐藏）<para>Show the command window (Windows only; always hidden on other platforms).</para></param>
+        /// <param name="timeoutMs">超时毫秒数，-1 表示无限等待；超时后终止整棵进程树<para>Timeout in ms, -1 for infinite wait; the whole process tree is killed on timeout.</para></param>
+        /// <param name="cancellationToken">取消令牌；取消时终止整棵进程树，结果的 <see cref="ProcessResult.TimedOut"/> 置 true<para>Cancellation token; cancelling kills the whole process tree and sets <see cref="ProcessResult.TimedOut"/> to true.</para></param>
         public static void RunAsync(string command, string workingDirectory = ".", string[] arguments = null,
-            Action<ProcessResult> onExited = null, bool showWindow = false)
+            Action<ProcessResult> onExited = null, bool showWindow = false, int timeoutMs = -1,
+            CancellationToken cancellationToken = default)
         {
             string message = $"cmd:\n{command}\nargs:\n{string.Join("\n", arguments ?? Array.Empty<string>())}\nwd:\n{workingDirectory}";
             D.Log(LC.Tr(
@@ -74,38 +78,35 @@ namespace EasyFramework.Edit
             try
             {
                 bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-                bool useShell = showWindow && isWindows;
+                // showWindow 只控制窗口是否可见：始终 UseShellExecute=false，不再走 Shell。
+                // 手工拼 Arguments 的路径整条删除 —— cmd.exe 会解释 & | > < ^ ( )，拼串防不住注入。
+                // showWindow only controls window visibility: always UseShellExecute=false, never a shell.
+                // The manual argument-string path is gone entirely: cmd.exe interprets & | > < ^ ( ),
+                // so string concatenation cannot prevent injection.
+                bool showConsoleWindow = showWindow && isWindows;
 
-                string fileName = NormalizeScriptLaunch(command, isWindows, workingDirectory, useShell,
+                string fileName = NormalizeScriptLaunch(command, isWindows, workingDirectory,
                     out List<string> effectiveArgs, out string effectiveWorkingDir, arguments);
 
                 var info = new ProcessStartInfo
                 {
                     FileName = fileName,
                     WorkingDirectory = effectiveWorkingDir,
-                    UseShellExecute = useShell,
-                    CreateNoWindow = !useShell,
-                    RedirectStandardOutput = !useShell,
-                    RedirectStandardError = !useShell,
-                    // 显示窗口分支（Shell 执行）显式 Normal；隐藏分支 Hidden（CreateNoWindow 也会兜底）。
-                    WindowStyle = useShell ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden,
+                    UseShellExecute = false,
+                    CreateNoWindow = !showConsoleWindow,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    // 显示窗口分支显式 Normal；隐藏分支 Hidden（CreateNoWindow 也会兜底）。
+                    WindowStyle = showConsoleWindow ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden,
                 };
 
-                if (!useShell)
-                {
-                    // 隐藏/捕获模式需要重定向，统一用 UTF-8 读取，避免中文乱码。
-                    info.StandardOutputEncoding = Encoding.UTF8;
-                    info.StandardErrorEncoding = Encoding.UTF8;
+                // 始终重定向，统一用 UTF-8 读取，避免中文乱码。
+                info.StandardOutputEncoding = Encoding.UTF8;
+                info.StandardErrorEncoding = Encoding.UTF8;
 
-                    foreach (string argument in effectiveArgs)
-                    {
-                        info.ArgumentList.Add(argument);
-                    }
-                }
-                else
+                foreach (string argument in effectiveArgs)
                 {
-                    // Shell 执行模式下 ArgumentList 在 Windows 上被忽略/抛异常，必须写入 Arguments 字符串。
-                    info.Arguments = BuildArgumentString(effectiveArgs);
+                    info.ArgumentList.Add(argument);
                 }
 
                 Process process = Process.Start(info);
@@ -130,22 +131,23 @@ namespace EasyFramework.Edit
                     string stderr = string.Empty;
                     bool timedOut = false;
 
+                    // 取消令牌：取消时终止整棵进程树（与超时同一套终止逻辑）；注册必须释放，否则会泄漏回调。
+                    // Cancellation token: killing the whole tree on cancel (same path as timeout);
+                    // the registration must be disposed or the callback leaks.
+                    CancellationTokenRegistration registration = cancellationToken.CanBeCanceled
+                        ? cancellationToken.Register(() => KillProcessTree(process))
+                        : default(CancellationTokenRegistration);
+
                     try
                     {
-                        if (info.RedirectStandardOutput)
-                        {
-                            ReadOutput(process, timeoutMs: -1, out stdout, out stderr, out timedOut);
-                            exitCode = process.ExitCode;
-                        }
-                        else
-                        {
-                            // 显示窗口（Shell 执行）模式不重定向，仅等待退出。
-                            process.WaitForExit();
-                            exitCode = process.ExitCode;
-                        }
+                        // 始终重定向输出，统一走 ReadOutput（支持超时整树终止）。
+                        // Output is always redirected, so always go through ReadOutput (timeout kills the tree).
+                        ReadOutput(process, timeoutMs, out stdout, out stderr, out timedOut);
+                        exitCode = process.ExitCode;
                     }
                     finally
                     {
+                        registration.Dispose();
                         process.Dispose();
                     }
 
@@ -154,7 +156,7 @@ namespace EasyFramework.Edit
                         ExitCode = exitCode,
                         Output = stdout,
                         Error = stderr,
-                        TimedOut = timedOut,
+                        TimedOut = timedOut || cancellationToken.IsCancellationRequested,
                     };
                 });
 
@@ -187,7 +189,7 @@ namespace EasyFramework.Edit
         /// 跨平台启动外部进程并捕获标准输出/错误，支持超时。
         /// <para>Cross-platform launcher that captures stdout/stderr and supports timeout.</para>
         /// </summary>
-        /// <param name="command">可执行文件路径或命令<para>Executable path or command.</para></param>
+        /// <param name="command">可执行文件路径或命令；.bat/.cmd 会被拒绝<para>Executable path or command; .bat/.cmd are rejected.</para></param>
         /// <param name="workingDirectory">工作目录，默认当前目录 "."<para>Working directory, "." by default.</para></param>
         /// <param name="arguments">命令行参数列表<para>Command-line arguments.</para></param>
         /// <param name="timeoutMs">超时毫秒数，-1 表示无限等待<para>Timeout in ms, -1 for infinite wait.</para></param>
@@ -203,7 +205,7 @@ namespace EasyFramework.Edit
             try
             {
                 bool isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
-                string fileName = NormalizeScriptLaunch(command, isWindows, workingDirectory, false,
+                string fileName = NormalizeScriptLaunch(command, isWindows, workingDirectory,
                     out List<string> effectiveArgs, out string effectiveWorkingDir, arguments);
 
                 var info = new ProcessStartInfo
@@ -354,6 +356,10 @@ namespace EasyFramework.Edit
             {
                 // 超时：终止整棵进程树（含派生的子命令），避免僵尸进程。
                 KillProcessTree(process);
+                // 终止后必须再等一次：调用方随后会读 process.ExitCode，进程尚未退出时会抛 InvalidOperationException。
+                // Wait once more after killing: callers read process.ExitCode afterwards, which throws
+                // InvalidOperationException while the process has not exited yet.
+                try { process.WaitForExit(2000); } catch { /* 进程已消失 / 句柄不可用时忽略 */ }
             }
 
             try
@@ -401,27 +407,6 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
-        /// 将参数列表拼为命令行字符串（供 UseShellExecute=true 的 Arguments 使用）。
-        /// 含空格的参数自动加引号，避免被 Shell 错误切分。
-        /// <para>Join arguments into a command-line string for UseShellExecute=true. Args containing spaces are quoted.</para>
-        /// </summary>
-        private static string BuildArgumentString(List<string> args)
-        {
-            if (args == null || args.Count == 0) return string.Empty;
-
-            var sb = new StringBuilder();
-            foreach (string arg in args)
-            {
-                if (sb.Length > 0) sb.Append(' ');
-                // 含空格的参数加引号，避免被 Shell 错误切分。
-                if (arg.IndexOf(' ') >= 0) sb.Append('"').Append(arg).Append('"');
-                else sb.Append(arg);
-            }
-
-            return sb.ToString();
-        }
-
-        /// <summary>
         /// 将单个参数用单引号包裹供 *nix shell 解析；内部的单引号用 '\'' 形式转义
         /// <para>Quote one argument with single quotes for a *nix shell; inner quotes are escaped as '\''.</para>
         /// </summary>
@@ -433,33 +418,51 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
-        /// 若目标是批处理/Shell 脚本（.bat/.cmd/.sh），且需要以 UseShellExecute=false 启动（等待/捕获/跨平台模式），
-        /// 则包裹为 cmd.exe /c（Windows）或 bash -c（*nix），使脚本在两种模式下均可运行。
-        /// 对普通可执行文件完全无影响（原样返回）。
-        /// <para>If the target is a batch/shell script (.bat/.cmd/.sh) and must be launched with UseShellExecute=false
-        /// (wait/capture/cross-platform), wrap it as cmd.exe /c (Windows) or bash -c (*nix) so it runs in both modes.
+        /// 若目标是 Shell 脚本（.sh），包裹为 bash -c（*nix）；Windows 上沿用历史的 cmd.exe /c 包裹。
+        /// .bat/.cmd 直接拒绝（调用方必须显式传 cmd.exe 并自行保证参数安全）。对普通可执行文件完全无影响（原样返回）。
+        /// <para>Shell scripts (.sh) are wrapped as bash -c (*nix); on Windows the historical cmd.exe /c wrap is kept.
+        /// .bat/.cmd are rejected (callers must pass cmd.exe explicitly and ensure argument safety).
         /// Plain executables are returned unchanged.</para>
         /// </summary>
         /// <param name="command">原始可执行文件或脚本路径<para>Original executable or script path.</para></param>
         /// <param name="isWindows">是否 Windows 平台<para>Whether running on Windows.</para></param>
         /// <param name="workingDirectory">调用方传入的工作目录（用于脚本模式下的回退判断）<para>Caller-supplied working directory (used to decide script-dir fallback).</para></param>
-        /// <param name="useShellExecute">使用shell窗口执行<para>Use the shell windows execute.</para></param>
         /// <param name="effectiveArgs">处理后的参数列表（脚本模式下为 /c、-c 等包裹参数）<para>Resolved argument list (wrapped args in script mode).</para></param>
         /// <param name="effectiveWorkingDirectory">实际用于启动的工作目录（脚本 + 默认 "." 时回退到脚本所在目录）<para>Effective working directory (falls back to the script's own dir for scripts using default ".").</para></param>
         /// <param name="arguments">原始附加参数<para>Original extra arguments.</para></param>
         /// <returns>实际用于启动的 FileName（脚本模式为 cmd.exe / bash）<para>Effective FileName to launch (cmd.exe / bash in script mode).</para></returns>
         private static string NormalizeScriptLaunch(string command, bool isWindows, string workingDirectory,
-            bool useShellExecute, out List<string> effectiveArgs, out string effectiveWorkingDirectory,
+            out List<string> effectiveArgs, out string effectiveWorkingDirectory,
             string[] arguments)
         {
             effectiveWorkingDirectory = workingDirectory;
 
             if (!IsBatchOrShellScript(command))
             {
-                effectiveArgs = arguments == null ? new List<string>() : new List<string>(arguments);
                 // UseShellExecute=false 时 WorkingDirectory 不参与定位可执行文件（CreateProcess 只在调用方目录 / CWD / PATH 查找），
                 // 因此裸名必须先按 workingDirectory 解析为完整路径，否则报“系统找不到指定的文件”。
-                return ResolveExecutablePath(command, workingDirectory);
+                string resolvedExecutable = ResolveExecutablePath(command, workingDirectory);
+                // 裸名可能被 FindExecutable 按 PATHEXT 补成 .bat/.cmd，必须对解析结果再判一次，否则会绕过下方的拒绝。
+                // A bare name may be resolved to .bat/.cmd by FindExecutable via PATHEXT; re-check the resolved
+                // path, otherwise it bypasses the rejection below.
+                if (IsWindowsBatchScript(resolvedExecutable))
+                {
+                    throw new ArgumentException(LC.Format("Ptk_BatchScriptRejected", resolvedExecutable), nameof(command));
+                }
+
+                effectiveArgs = arguments == null ? new List<string>() : new List<string>(arguments);
+                return resolvedExecutable;
+            }
+
+            // .bat/.cmd 直接拒绝：它们不是 PE 文件，只能经 cmd.exe /c 执行，而 cmd.exe 会解释
+            // & | > < ^ ( ) 等元字符 —— ArgumentList 只保护"目标程序如何切分参数"，保护不了
+            // cmd.exe 如何解释整条命令行。调用方必须显式传 cmd.exe 并自行保证参数安全。
+            // Reject .bat/.cmd: they are not PE files and can only run through cmd.exe /c, which interprets
+            // metacharacters (& | > < ^ ( )); ArgumentList only protects how the target splits arguments,
+            // not how cmd.exe interprets the whole command line. Callers must pass cmd.exe explicitly.
+            if (IsWindowsBatchScript(command))
+            {
+                throw new ArgumentException(LC.Format("Ptk_BatchScriptRejected", command), nameof(command));
             }
 
             // 脚本目标：若调用方使用默认工作目录 "."，回退到脚本自身所在目录。
@@ -475,16 +478,10 @@ namespace EasyFramework.Edit
             // 解析为完整路径：UseShellExecute=false 时 WorkingDirectory 不参与定位，裸名必须解析（见非脚本分支说明）。
             string resolvedCommand = ResolveExecutablePath(command, effectiveWorkingDirectory);
 
-            if (useShellExecute)
-            {
-                effectiveArgs = arguments == null ? new List<string>() : new List<string>(arguments);
-                return resolvedCommand;
-            }
-
             if (isWindows)
             {
-                // .bat/.cmd 不是 PE 文件，无法在 UseShellExecute=false（等待/捕获）模式下被 CreateProcess 直接执行。
-                // 统一包裹为 cmd.exe /c "<script> <args>"，Shell 与等待模式均可正常启动。
+                // .bat/.cmd 已在上方拒绝；这里只剩 .sh 在 Windows 上的历史行为（沿用 cmd.exe /c 包裹，未改）。
+                // .bat/.cmd are rejected above; only .sh on Windows reaches here (pre-existing cmd.exe /c wrap, unchanged).
                 effectiveArgs = new List<string> { "/c", resolvedCommand };
                 if (arguments != null) effectiveArgs.AddRange(arguments);
                 return FindExecutable("cmd.exe") ?? "cmd.exe";
@@ -504,6 +501,17 @@ namespace EasyFramework.Edit
 
             effectiveArgs = new List<string> { "-c", sb.ToString() };
             return FindExecutable("bash") ?? FindExecutable("sh") ?? "sh";
+        }
+
+        /// <summary>
+        /// 是否为 Windows 批处理脚本（.bat / .cmd）。
+        /// <para>Whether the path is a Windows batch script (.bat / .cmd).</para>
+        /// </summary>
+        private static bool IsWindowsBatchScript(string path)
+        {
+            string extension = Path.GetExtension(path);
+            return extension.Equals(".bat", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-16 10:16:59
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-04-01 16:47:08
+ * ModifyTime:    2026-12-10 15:40:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -515,10 +515,29 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             if (string.IsNullOrEmpty(_assetsPath) || _assets == null)
                 return; // 配置未成功加载时不得用 null 覆盖写回
 
+            // 落点仍是包内目录：Git UPM / registry 安装时该物理路径不存在，embedded 安装时可能只读，
+            // 两者都会让写入抛异常（DirectoryNotFoundException / UnauthorizedAccessException）。
+            // 这里只做校验与兜底，不改落点（改落点 + 用户覆盖合并属 F-218 方案①，另行决策）。
+            // The target is still inside the package: with Git UPM / registry installs the physical path does not
+            // exist, and with embedded installs it may be read-only; both make the write throw. This only validates
+            // and guards; changing the location (option ①) is a separate decision.
+            if (!Directory.Exists(_assetsPath))
+            {
+                D.Error(LC.Format("Core.AssetsSwitchDirMissing", _assetsPath));
+                return;
+            }
+
             string configPath = Path.Combine(_assetsPath, ASSETSINFO);
-            // 与项目其它语言/配置文件一致，写无 BOM 的 UTF-8
-            File.WriteAllText(configPath, JsonUtility.ToJson(_assets), new System.Text.UTF8Encoding(false));
-            AssetDatabase.Refresh();
+            try
+            {
+                // 与项目其它语言/配置文件一致，写无 BOM 的 UTF-8
+                File.WriteAllText(configPath, JsonUtility.ToJson(_assets), new System.Text.UTF8Encoding(false));
+                AssetDatabase.Refresh();
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Format("Core.AssetsSwitchSaveFailed", configPath, e.Message));
+            }
         }
     }
 }

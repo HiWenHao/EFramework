@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-05-07 15:29:18
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-10 14:41:10
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -68,7 +68,9 @@ namespace EasyFramework.Procedure
                 }
                 catch (Exception e)
                 {
-                    EasyFramework.D.Exception(e);
+                    // 收尾路径必须不可抛：D.Exception 在 SetThrowOnException(true) 时会从 catch 里逃逸。
+                    // Finalization path must never throw: D.Exception would escape from this catch block.
+                    D.Error(e);
                 }
 
                 Context = null;

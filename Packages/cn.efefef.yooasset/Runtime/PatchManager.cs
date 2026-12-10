@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:04
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-06 01:18:54
+ * ModifyTime:      2026-12-10 14:46:44
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -122,6 +122,17 @@ namespace EasyFramework.Managers.Assets
 
             // 本管理器 Order(99650) 晚于 AssetsManager(99600)，此前 YooAssetsSystem 已随
             // AssetsManager.Quit 完成 ReleaseAll（句柄全部释放），此处销毁 YooAssets 才不会作用在已销毁对象上。
+            // 兜底：若退出顺序被破坏（直接调用本 Quit），先释放残留句柄再销毁，
+            // 否则随后的 Release 会作用在已销毁的包 / 已卸载的 AB 上。
+            // Fallback: if the quit order is broken (this Quit is called directly), release leftover handles first,
+            // otherwise a later Release would act on an already destroyed package / unloaded bundle.
+            var assetsSystem = YooAssetsSystem.Active;
+            if (assetsSystem != null && assetsSystem.UnreleasedHandleCount > 0)
+            {
+                D.Warning($"{LogTag} 销毁 YooAssets 前仍有 {assetsSystem.UnreleasedHandleCount} 个句柄未释放，先释放再销毁");
+                assetsSystem.ReleaseAll().Forget();
+            }
+
             YooAssets.Destroy();
         }
 
@@ -469,7 +480,15 @@ namespace EasyFramework.Managers.Assets
                         return false;
                 }
 
-                if (!info.NeedUpdate) continue;
+                if (!info.NeedUpdate)
+                {
+                    // 同版本跳过下载是预期行为，但必须留痕：否则"检查成功且无需更新"与"下载被静默跳过"
+                    // 在日志里无法区分，排查缺包问题时无从下手。
+                    // Skipping the download on an identical version is expected, but it must leave a trace:
+                    // otherwise "checked with no update" and "download silently skipped" are indistinguishable in logs.
+                    D.Log($"{LogTag} {cfg.PackageName} 已是最新（{info.LocalVersion}），跳过下载");
+                    continue;
+                }
 
                 bool success = await DownloadSubPackage(info, onStart, onProgress, onFinish, onError);
                 if (!success)
@@ -528,7 +547,12 @@ namespace EasyFramework.Managers.Assets
                 if (!info.Checked) return false; // 检查失败不能当成"无需更新"
             }
 
-            if (!info.NeedUpdate) return true;
+            if (!info.NeedUpdate)
+            {
+                // 同上：无需更新时留痕 / Same as above: leave a trace when no update is needed
+                D.Log($"{LogTag} {packageName} 已是最新（{info.LocalVersion}），无需下载");
+                return true;
+            }
 
             // 部分下载（tags 非空）：按 tag 组合去重，且绝不提交整个包版本——
             // 否则其它 tag 的资源会因 NeedUpdate 变 false 而永不下载。
