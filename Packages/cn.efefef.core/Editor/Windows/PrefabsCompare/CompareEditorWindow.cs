@@ -9,6 +9,7 @@
  * ===============================================
  */
 
+using System;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -66,9 +67,25 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
         static CompareEditorWindow ComparePrefab(GameObject left, GameObject right)
         {
             CompareEditorWindow window = GetWindow<CompareEditorWindow>(false, "Prefabs Compare");
-            window.Focus();
-            window.Repaint();
-            window.Compare(left, right);
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            // （不能留给下面的 catch：catch 里还要 window.Close()，那会二次 NRE）
+            if (window == null)
+                return null;
+
+            try
+            {
+                window.Focus();
+                window.Repaint();
+                window.Compare(left, right);
+            }
+            catch (Exception e)
+            {
+                // 菜单入口在 OnGUI 的异常兜底之外：失败时不能把半初始化的窗口留在屏幕上
+                D.Error(LC.Format("Ppc_CompareFailed", e.Message));
+                window.Close();
+                return null;
+            }
+
             return window;
         }
 
@@ -353,6 +370,19 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
             CompareData.LeftPrefabPath = AssetDatabase.GetAssetPath(_leftView.GameObjects);
             CompareData.RightPrefabPath = AssetDatabase.GetAssetPath(_rightView.GameObjects);
+
+            // 场景对象等非资源对象的 GetAssetPath 返回空串，LoadPrefabContents("") 会直接抛异常
+            if (string.IsNullOrEmpty(CompareData.LeftPrefabPath) ||
+                string.IsNullOrEmpty(CompareData.RightPrefabPath))
+            {
+                CompareData.RootInfo = null;
+                _leftView.Reload();
+                _rightView.Reload();
+
+                EditorUtility.DisplayDialog(LC.Combine("Ppc_NotPrefabAssetTitle"),
+                    LC.Combine("Ppc_NotPrefabAssetMessage"), LC.Combine("Ok"));
+                return;
+            }
 
             CompareData.LeftPrefabContent = PrefabUtility.LoadPrefabContents(CompareData.LeftPrefabPath);
             CompareData.RightPrefabContent = PrefabUtility.LoadPrefabContents(CompareData.RightPrefabPath);

@@ -58,6 +58,10 @@ namespace EasyFramework.Edit
         private static void OpenWindow()
         {
             var window = GetWindow<EFLanguageEntryWindow>(LC.Tr("语言词条", "Language Entries"));
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            if (window == null)
+                return;
+
             window.minSize = new Vector2(760f, 420f);
         }
 

@@ -78,6 +78,10 @@ namespace EasyFramework.Windows.AssetRename
         private static void OpenWindow()
         {
             var window = GetWindow<AssetRenameWindow>(false, LC.Combine("Core.AssetsRenameTool"));
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            if (window == null)
+                return;
+
             window.minSize = new Vector2(560, 350);
             window.Show();
         }
@@ -100,6 +104,13 @@ namespace EasyFramework.Windows.AssetRename
             DrawAssetList();
             EditorGUILayout.Space(4);
             DrawBottomButtons();
+        }
+
+        protected override void ResetWindowState()
+        {
+            // 错误覆盖层重试：丢弃可能已损坏的列表与待处理下标，按当前选中项重建
+            _pendingRemoveIndex = -1;
+            RefreshAssetList();
         }
 
         #region Toolbar

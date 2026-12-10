@@ -49,9 +49,15 @@ namespace EasyFramework.Edit.EditorExpand
         private Editor _editorInstanceMultiTargets;
         private Editor _editorInstanceSingleTarget;
 
+        // 创建失败后每帧都会重新走到 getter，只报一次错误避免刷屏
+        private bool _multiTargetsErrorLogged;
+        private bool _singleTargetErrorLogged;
+
         #endregion
 
         private static Dictionary<string, System.Type> _decoratedEditorTypes = new Dictionary<string, System.Type>();
+        // 已报告过解析失败的编辑器名：同一类型只报一次
+        private static readonly HashSet<string> _unresolvedEditorTypes = new HashSet<string>();
         // 复合键 (装饰编辑器类型, 方法名)：同名方法在不同编辑器上对应不同 MethodInfo，单用方法名会串台
         // <para>Composite key (decorated editor type, method name): the same method name may map to
         // different MethodInfo across editors.</para>
@@ -68,9 +74,10 @@ namespace EasyFramework.Edit.EditorExpand
                     _editorInstanceMultiTargets = Editor.CreateEditor(targets, _decoratedEditorType);
                 }
 
-                if (_editorInstanceMultiTargets == null)
+                if (_editorInstanceMultiTargets == null && !_multiTargetsErrorLogged)
                 {
-                    Debug.LogError("Could not create editor!");
+                    _multiTargetsErrorLogged = true;
+                    Debug.LogError(LC.Format("Core.DecoratorEditorCreateFailed", GetType().Name));
                 }
 
                 return _editorInstanceMultiTargets;
@@ -110,9 +117,10 @@ namespace EasyFramework.Edit.EditorExpand
                     }
                 }
 
-                if (_editorInstanceSingleTarget == null)
+                if (_editorInstanceSingleTarget == null && !_singleTargetErrorLogged)
                 {
-                    Debug.LogError("Could not create editor!");
+                    _singleTargetErrorLogged = true;
+                    Debug.LogError(LC.Format("Core.DecoratorEditorCreateFailed", GetType().Name));
                 }
 
                 return _editorInstanceSingleTarget;
@@ -123,9 +131,14 @@ namespace EasyFramework.Edit.EditorExpand
         {
             if (!_decoratedEditorTypes.TryGetValue(editorTypeName, out this._decoratedEditorType))
             {
-                this._decoratedEditorType =
-                    _editorAssembly.GetTypes().Where(t => t.Name == editorTypeName).FirstOrDefault();
+                this._decoratedEditorType = ResolveDecoratedEditorType(editorTypeName);
                 _decoratedEditorTypes.Add(editorTypeName, this._decoratedEditorType);
+            }
+
+            // 解析失败时一次性报错，派生编辑器随后的调用全部降级到 base，不再逐帧刷屏
+            if (this._decoratedEditorType == null && _unresolvedEditorTypes.Add(editorTypeName))
+            {
+                Debug.LogError(LC.Format("Core.DecoratorEditorTypeUnresolved", editorTypeName));
             }
 
             Init();
@@ -139,6 +152,26 @@ namespace EasyFramework.Edit.EditorExpand
                     string.Format("GunsType {0} does not match the editor {1} type {2}",
                         _editedObjectType, editorTypeName, originalEditedType));
             }
+        }
+
+        /// <summary>
+        /// 按名字解析 Unity 内置编辑器类型；程序集部分类型加载失败时退化为只取已加载成功的类型
+        /// <para>Resolves a built-in editor type by name; falls back to the successfully loaded types
+        /// when the assembly fails to load some of them.</para>
+        /// </summary>
+        private static System.Type ResolveDecoratedEditorType(string editorTypeName)
+        {
+            System.Type[] types;
+            try
+            {
+                types = _editorAssembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException e)
+            {
+                types = e.Types.Where(t => t != null).ToArray();
+            }
+
+            return types.FirstOrDefault(t => t.Name == editorTypeName);
         }
 
         /// <summary>
@@ -181,15 +214,15 @@ namespace EasyFramework.Edit.EditorExpand
         /// <summary>
         /// Delegates a method call with the given name to the decorated editor instance.
         /// </summary>
-        protected void CallInspectorMethod(string methodName, bool multiTargets = true)
-        {
-            CallInspectorMethodWithParams(multiTargets ? EditorInstanceMultiTargets : EditorInstanceSingleTarget,
-                methodName, EMPTY_ARRAY);
-        }
-
         protected void CallInspectorMethodWithParams(Editor decoratedEditorInstance, string methodName,
             params object[] args)
         {
+            if (decoratedEditorInstance == null)
+            {
+                // 创建失败的错误已由 EditorInstance* getter 报过一次，这里直接降级
+                return;
+            }
+
             if (_decoratedEditorType == null)
             {
                 Debug.LogError(string.Format("Could not resolve decorated editor type for method {0}", methodName));
@@ -219,7 +252,7 @@ namespace EasyFramework.Edit.EditorExpand
         // Copy this method if your desired editor supports it.
         //public virtual void OnSceneGUI()
         //{
-        //	CallInspectorMethod("OnSceneGUI", false);
+        //	CallInspectorMethodWithParams(EditorInstanceSingleTarget, "OnSceneGUI", EMPTY_ARRAY);
         //}
 
         public virtual void OnSceneDrag(SceneView sceneView)
@@ -229,67 +262,124 @@ namespace EasyFramework.Edit.EditorExpand
 
         protected override void OnHeaderGUI()
         {
-            CallInspectorMethod("OnHeaderGUI");
+            var editor = EditorInstanceMultiTargets;
+            if (editor == null)
+            {
+                base.OnHeaderGUI();
+                return;
+            }
+
+            CallInspectorMethodWithParams(editor, "OnHeaderGUI", EMPTY_ARRAY);
         }
 
         public override void OnInspectorGUI()
         {
-            EditorInstanceMultiTargets.OnInspectorGUI();
+            var editor = EditorInstanceMultiTargets;
+            if (editor == null)
+            {
+                base.OnInspectorGUI();
+                return;
+            }
+
+            editor.OnInspectorGUI();
         }
 
         public override void DrawPreview(Rect previewArea)
         {
-            EditorInstanceMultiTargets.DrawPreview(previewArea);
+            var editor = EditorInstanceMultiTargets;
+            if (editor == null)
+            {
+                base.DrawPreview(previewArea);
+                return;
+            }
+
+            editor.DrawPreview(previewArea);
         }
 
         public override string GetInfoString()
         {
-            return EditorInstanceMultiTargets.GetInfoString();
+            var editor = EditorInstanceMultiTargets;
+            return editor == null ? base.GetInfoString() : editor.GetInfoString();
         }
 
         public override GUIContent GetPreviewTitle()
         {
-            return EditorInstanceMultiTargets.GetPreviewTitle();
+            var editor = EditorInstanceMultiTargets;
+            return editor == null ? base.GetPreviewTitle() : editor.GetPreviewTitle();
         }
 
         public override bool HasPreviewGUI()
         {
-            return EditorInstanceMultiTargets.HasPreviewGUI();
+            var editor = EditorInstanceMultiTargets;
+            return editor == null ? base.HasPreviewGUI() : editor.HasPreviewGUI();
         }
 
         public override void OnInteractivePreviewGUI(Rect r, GUIStyle background)
         {
-            EditorInstanceMultiTargets.OnInteractivePreviewGUI(r, background);
+            var editor = EditorInstanceMultiTargets;
+            if (editor == null)
+            {
+                base.OnInteractivePreviewGUI(r, background);
+                return;
+            }
+
+            editor.OnInteractivePreviewGUI(r, background);
         }
 
         public override void OnPreviewGUI(Rect r, GUIStyle background)
         {
-            EditorInstanceSingleTarget.OnPreviewGUI(r, background);
+            var editor = EditorInstanceSingleTarget;
+            if (editor == null)
+            {
+                base.OnPreviewGUI(r, background);
+                return;
+            }
+
+            editor.OnPreviewGUI(r, background);
         }
 
         public override void OnPreviewSettings()
         {
-            EditorInstanceMultiTargets.OnPreviewSettings();
+            var editor = EditorInstanceMultiTargets;
+            if (editor == null)
+            {
+                base.OnPreviewSettings();
+                return;
+            }
+
+            editor.OnPreviewSettings();
         }
 
         public override void ReloadPreviewInstances()
         {
-            EditorInstanceMultiTargets.ReloadPreviewInstances();
+            var editor = EditorInstanceMultiTargets;
+            if (editor == null)
+            {
+                base.ReloadPreviewInstances();
+                return;
+            }
+
+            editor.ReloadPreviewInstances();
         }
 
         public override Texture2D RenderStaticPreview(string assetPath, Object[] subAssets, int width, int height)
         {
-            return EditorInstanceMultiTargets.RenderStaticPreview(assetPath, subAssets, width, height);
+            var editor = EditorInstanceMultiTargets;
+            return editor == null
+                ? base.RenderStaticPreview(assetPath, subAssets, width, height)
+                : editor.RenderStaticPreview(assetPath, subAssets, width, height);
         }
 
         public override bool RequiresConstantRepaint()
         {
-            return EditorInstanceMultiTargets.RequiresConstantRepaint();
+            var editor = EditorInstanceMultiTargets;
+            return editor == null ? base.RequiresConstantRepaint() : editor.RequiresConstantRepaint();
         }
 
         public override bool UseDefaultMargins()
         {
-            return EditorInstanceMultiTargets.UseDefaultMargins();
+            var editor = EditorInstanceMultiTargets;
+            return editor == null ? base.UseDefaultMargins() : editor.UseDefaultMargins();
         }
     }
 }

@@ -81,6 +81,9 @@ namespace Sabresaurus.PlayerPrefsEditor
         // 本次会话内被删除的键与原值，供"撤销本次删除"还原
         readonly List<PlayerPrefPair> _deletedThisSession = new List<PlayerPrefPair>();
 
+        // plist 读取失败标记：失败时保留旧缓存并在 UI 提示，不能静默当成"没有数据"
+        bool _plistReadFailed;
+
         #region Adding New PlayerPref
 
         // This is the current type of PlayerPref that the user is about to create
@@ -108,6 +111,9 @@ namespace Sabresaurus.PlayerPrefsEditor
         {
             // Get existing open window or if none, make a new one:
             PlayerPrefsEditor editor = (PlayerPrefsEditor)GetWindow(typeof(PlayerPrefsEditor), false, "Prefs Editor");
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            if (editor == null)
+                return;
 
             // Require the editor window to be at least 300 pixels wide
             Vector2 minSize = editor.minSize;
@@ -139,6 +145,13 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             _deserializedPlayerPrefs = new List<PlayerPrefPair>(RetrieveSavedPrefs(PlayerSettings.companyName, PlayerSettings.productName));
             UpdateSearch();
+        }
+
+        protected override void ResetWindowState()
+        {
+            // 错误覆盖层重试：强制下次重读源数据，并清掉可能已损坏的搜索结果
+            _lastDeserialization = null;
+            _filteredPlayerPrefs.Clear();
         }
 
         private void DeleteAll()
@@ -260,8 +273,16 @@ namespace Sabresaurus.PlayerPrefsEditor
         /// This returns an array of the stored PlayerPrefs from the file system (OSX) or registry (Windows), to allow
         /// us to to look up what's actually in the PlayerPrefs. This is used as a kind of lookup table.
         /// </summary>
-        private PlayerPrefPair[] RetrieveSavedPrefs(string companyName, string productName)
+        /// <param name="useCurrentProjectTypeProbe">
+        /// Windows 注册表里的数值项分不出 int / float，只能靠"当前工程内存里的 PlayerPrefs"当探针消歧。
+        /// 读外来工程（导入）时该探针读不到源键：源键在当前工程不存在 → GetInt(key,-1)==-1 与 GetInt(key,0)==0
+        /// 同时成立 → 一律被判成 float 并取到默认值 0，导入即把 int 存档写成 float 0。因此导入必须关闭探针。
+        /// </param>
+        private PlayerPrefPair[] RetrieveSavedPrefs(string companyName, string productName,
+            bool useCurrentProjectTypeProbe = true)
         {
+            _plistReadFailed = false;
+
             if (Application.platform == RuntimePlatform.OSXEditor)
             {
                 string playerPrefsPath;
@@ -283,8 +304,18 @@ namespace Sabresaurus.PlayerPrefsEditor
                 // Parse the PlayerPrefs file if it exists
                 if (File.Exists(playerPrefsPath))
                 {
-                    // Parse the plist then cast it to a Dictionary
-                    object plist = Plist.readPlist(playerPrefsPath);
+                    // 损坏/截断的 plist 会抛异常：不能静默当成"没有数据"，否则列表与后续写入都基于空表
+                    object plist;
+                    try
+                    {
+                        plist = Plist.readPlist(playerPrefsPath);
+                    }
+                    catch (Exception e)
+                    {
+                        _plistReadFailed = true;
+                        D.Error(LC.Format("Ppe_PlistReadFailed", playerPrefsPath, e.Message));
+                        return new PlayerPrefPair[0];
+                    }
 
                     Dictionary<string, object> parsed = plist as Dictionary<string, object>;
 
@@ -393,16 +424,21 @@ namespace Sabresaurus.PlayerPrefsEditor
                         // 64 bit but marked as 32 bit - which confuses the GetValue() method greatly!
                         if (ambiguousValue.GetType() == typeof(int) || ambiguousValue.GetType() == typeof(long))
                         {
-                            // If the PlayerPref is not actually an int then it must be a float, this will evaluate to true
-                            // (impossible for it to be 0 and -1 at the same time)
-                            if (GetInt(key, -1) == -1 && GetInt(key, 0) == 0)
+                            // 读外来工程时不能拿当前工程当探针（原因见 useCurrentProjectTypeProbe 参数说明）：
+                            // 关闭后保留注册表原始数值类型，由 Import 按实际类型写回。
+                            if (useCurrentProjectTypeProbe)
                             {
-                                // Fetch the float value from PlayerPrefs in memory
-                                ambiguousValue = GetFloat(key);
-                            }
-                            else if (_showEditorPrefs && GetInt(key, -1) != -1)
-                            {
-                                ambiguousValue = GetInt(key);
+                                // If the PlayerPref is not actually an int then it must be a float, this will evaluate to true
+                                // (impossible for it to be 0 and -1 at the same time)
+                                if (GetInt(key, -1) == -1 && GetInt(key, 0) == 0)
+                                {
+                                    // Fetch the float value from PlayerPrefs in memory
+                                    ambiguousValue = GetFloat(key);
+                                }
+                                else if (_showEditorPrefs && GetInt(key, -1) != -1)
+                                {
+                                    ambiguousValue = GetInt(key);
+                                }
                             }
                         }
                         else if (ambiguousValue.GetType() == typeof(byte[]))
@@ -462,7 +498,21 @@ namespace Sabresaurus.PlayerPrefsEditor
                 bool isEncryptedPair = PlayerPrefsUtility.IsEncryptedKey(_deserializedPlayerPrefs[i].Key);
                 if (_automaticDecryption && isEncryptedPair)
                 {
-                    displayKey = PlayerPrefsUtility.DecryptKey(fullKey);
+                    // 密钥变更等情况下 DecryptKey 会抛异常：UpdateSearch 在 OnEnable 与每次搜索词变化时都调用，
+                    // 一条解不开的 ENC- 键就会让整个窗口初始化失败，这里降级为按原始密文键参与搜索
+                    try
+                    {
+                        displayKey = PlayerPrefsUtility.DecryptKey(fullKey);
+                    }
+                    catch
+                    {
+                        displayKey = fullKey;
+                    }
+
+                    if (string.IsNullOrEmpty(displayKey))
+                    {
+                        displayKey = fullKey;
+                    }
                 }
 
                 string _searchLower = _searchFilter.ToLower();
@@ -574,6 +624,10 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             // Start the scrollable area
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);
+            // 行绘制里的任何异常都不能跳过 EndScrollView，否则基类捕获后 ScrollView 不配对，
+            // 后续每个 pass 都会抛 Mismatched LayoutGroup（下面整段保持在原缩进，仅用 try/finally 包住）
+            try
+            {
             // Ensure the scroll doesn't go below zero
             if (_scrollPosition.y < 0)
             {
@@ -690,6 +744,10 @@ namespace Sabresaurus.PlayerPrefsEditor
                 // Track whether the auto decrypt failed, so we can instead fallback to encrypted values and mark it red
                 bool failedAutoDecrypt = false;
 
+                // 加密串前缀不在已知集合内：不能 throw（此处位于 BeginScrollView 与 EndScrollView 之间，
+                // 基类 OnGUI 捕获后绘制错误覆盖层会让 ScrollView 不配对，后续每个 pass 都抛 Mismatched LayoutGroup）
+                bool unknownEncryptedType = false;
+
                 // If this is an encrypted play pref and we're attempting to decrypt them, try to decrypt it!
                 if (isEncryptedPair && _automaticDecryption)
                 {
@@ -739,7 +797,12 @@ namespace Sabresaurus.PlayerPrefsEditor
                     }
                     else
                     {
-                        throw new InvalidOperationException("Could not decrypt item, no match found in known encrypted key prefixes");
+                        // 降级为按字符串展示原始密文，并禁止编辑（避免覆盖掉无法识别的密文）
+                        valueType = typeof(string);
+                        failedAutoDecrypt = true;
+                        unknownEncryptedType = true;
+                        textFieldStyle.normal.textColor = Color.red;
+                        textFieldStyle.focused.textColor = Color.red;
                     }
                 }
                 else
@@ -866,7 +929,11 @@ namespace Sabresaurus.PlayerPrefsEditor
                         Save();
                     }
 
-                    if (isEncryptedPair && !_automaticDecryption && !string.IsNullOrEmpty(initialValue))
+                    if (unknownEncryptedType)
+                    {
+                        GUI.Label(typeRect, LC.Combine("Ppe_TypeUnknown"));
+                    }
+                    else if (isEncryptedPair && !_automaticDecryption && !string.IsNullOrEmpty(initialValue))
                     {
                         // Because encrypted values when not in auto-decrypt mode are stored as string, determine their
                         // encrypted type and display that instead for these encrypted PlayerPrefs
@@ -922,7 +989,11 @@ namespace Sabresaurus.PlayerPrefsEditor
                 GUILayout.Space(bottomPadding);
             }
 
-            EditorGUILayout.EndScrollView();
+            }
+            finally
+            {
+                EditorGUILayout.EndScrollView();
+            }
 
             // Display the number of PlayerPrefs
             GUILayout.Label($"{LC.Combine("Count")}: " + entryCount);
@@ -1224,7 +1295,11 @@ namespace Sabresaurus.PlayerPrefsEditor
                 if (!_lastDeserialization.HasValue || _lastDeserialization.Value != lastWriteTime)
                 {
                     // Deserialize the actual PlayerPrefs from file into a cache
-                    _deserializedPlayerPrefs = new List<PlayerPrefPair>(RetrieveSavedPrefs(PlayerSettings.companyName, PlayerSettings.productName));
+                    PlayerPrefPair[] pairs = RetrieveSavedPrefs(PlayerSettings.companyName, PlayerSettings.productName);
+
+                    // 读取失败时保留上一次成功解析的缓存，避免窗口与后续操作基于空表
+                    if (!_plistReadFailed)
+                        _deserializedPlayerPrefs = new List<PlayerPrefPair>(pairs);
 
                     // Record the version of the file we just read, so we know if it changes in the future
                     _lastDeserialization = lastWriteTime;
@@ -1260,6 +1335,9 @@ namespace Sabresaurus.PlayerPrefsEditor
             DrawTopBar();
 
             DeserializePrefsIntoCache();
+
+            if (_plistReadFailed)
+                EditorGUILayout.HelpBox(LC.Combine("Ppe_PlistReadFailedHint"), MessageType.Error);
 
             DrawMainList();
 
@@ -1387,7 +1465,14 @@ namespace Sabresaurus.PlayerPrefsEditor
         public void Import(string companyName, string productName)
         {
             // Walk through all the imported PlayerPrefs and apply them to the current PlayerPrefs
-            PlayerPrefPair[] importedPairs = RetrieveSavedPrefs(companyName, productName);
+            // 源是外来工程：类型消歧探针必须关闭，否则当前工程不存在的 int 键会被判成 float 0
+            PlayerPrefPair[] importedPairs = RetrieveSavedPrefs(companyName, productName, useCurrentProjectTypeProbe: false);
+            // 源 plist 损坏时不能当成"没有可导入的数据"静默结束
+            if (_plistReadFailed)
+            {
+                D.Error(LC.Combine("Ppe_PlistReadFailedImport"));
+                return;
+            }
             if (importedPairs.Length == 0) return;
 
             // 导入是全量覆盖且立即落盘：先把当前 PlayerPrefs 全量备份到文件，再给出差异表由用户二次确认
@@ -1436,6 +1521,7 @@ namespace Sabresaurus.PlayerPrefsEditor
                     LC.Combine("Import"), LC.Combine("Cancel")))
                 return;
 
+            var unknownTypeKeys = new List<string>();
             for (int i = 0; i < importedPairs.Length; i++)
             {
                 // 导入项 Value 可能为 null，跳过避免 GetType() NRE
@@ -1447,10 +1533,20 @@ namespace Sabresaurus.PlayerPrefsEditor
                     SetInt(importedPairs[i].Key, (int)importedPairs[i].Value);
                 else if (type == typeof(string))
                     SetString(importedPairs[i].Key, (string)importedPairs[i].Value);
+                else
+                {
+                    // 类型判定不了的项（注册表里的 64 位数值）不猜类型写盘：猜错会把源工程的值写成另一种类型
+                    unknownTypeKeys.Add(importedPairs[i].Key);
+                    continue;
+                }
 
                 // Cache any new records until they are reimported from disk
                 CacheRecord(importedPairs[i].Key, importedPairs[i].Value);
             }
+
+            if (unknownTypeKeys.Count > 0)
+                D.Warning(LC.Format("Ppe_ImportSkippedUnknownType", unknownTypeKeys.Count,
+                    string.Join(", ", unknownTypeKeys)));
 
             // Force a save
             Save();

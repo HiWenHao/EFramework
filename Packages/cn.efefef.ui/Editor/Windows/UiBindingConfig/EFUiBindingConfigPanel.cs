@@ -94,6 +94,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             ApplyConfigIfChanged(changeCheckScope.changed);
         }
 
+        public override void OnDestroy()
+        {
+            FlushConfig();
+        }
+
 
         #region Import / Export
 

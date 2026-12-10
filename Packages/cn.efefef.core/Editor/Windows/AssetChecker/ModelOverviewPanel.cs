@@ -12,6 +12,7 @@
 using EasyFramework.Edit;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -30,6 +31,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         SettingView<ModelSetting> _ruleView;
         List<ModelInformation> _showModelInfo;
+
+        // 全量扫描结果缓存：切换筛选/切回 Overview 只做过滤，不再逐文件 LoadAssetAtPath + Instantiate
+        List<ModelInformation> _allModelInfo;
+        string _cacheSignature;
 
         internal override void Initialize()
         {
@@ -55,6 +60,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             _showModelInfo.Clear();
             _showModelInfo = null;
+            _allModelInfo?.Clear();
+            _allModelInfo = null;
+            _cacheSignature = null;
             _ruleView = null;
         }
 
@@ -89,39 +97,95 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         protected override void FiltrateChanged(int index, bool fflush)
         {
-            #region FindAllModels                
+            if (_showModelInfo == null || _ruleView == null) return;
+
+            Filtrates = BuildFiltrates();
+            EnsureAllModelInfo();
+
+            _showModelInfo.Clear();
+            // index 需落在 Filtrates 有效范围内（列表重建后 FiltrateIndex 可能已失效），越界一律按"全部"处理
+            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
+            if (Filtrates != null && index > 0 && index < Filtrates.Length)
+            {
+                string desc = Filtrates[index];
+                for (int i = 0; i < _allModelInfo.Count; i++)
+                {
+                    if (desc.Equals(_allModelInfo[i].AssetDesc))
+                        _showModelInfo.Add(_allModelInfo[i]);
+                }
+            }
+            else
+            {
+                _showModelInfo.AddRange(_allModelInfo);
+            }
+
+            ListCount = _showModelInfo.Count;
+        }
+
+        protected override void Refresh()
+        {
+            // 只有用户显式点"刷新"才丢弃缓存做全量重扫
+            _allModelInfo = null;
+            _cacheSignature = null;
+            FiltrateChanged(FiltrateIndex, true);
+        }
+
+        private string[] BuildFiltrates()
+        {
             List<string> filtrates = new List<string>
             {
                 "ALL"
             };
-            List<string> filePaths = new List<string>();
+            if (_ruleView.Settings != null)
+            {
+                for (int i = 0; i < _ruleView.Settings.Count; i++)
+                    filtrates.Add(_ruleView.Settings[i].AssetDesc);
+            }
+            return filtrates.ToArray();
+        }
+
+        private void EnsureAllModelInfo()
+        {
+            #region FindAllModels
             Dictionary<ModelSetting, string[]> _fileMaps = new Dictionary<ModelSetting, string[]>();
+            List<string> filePaths = new List<string>();
+            StringBuilder signature = new StringBuilder();
 
             int _count = 0;
             if (_ruleView.Settings != null)
             {
                 for (int i = 0; i < _ruleView.Settings.Count; i++)
                 {
+                    ModelSetting setting = _ruleView.Settings[i];
                     filePaths.Clear();
-                    for (int j = 0; j < _ruleView.Settings[i].Folder.Count; j++)
+                    for (int j = 0; j < setting.Folder.Count; j++)
                     {
-                        string rootFolder = _ruleView.Settings[i].Folder[j];
+                        string rootFolder = setting.Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.FBX", SearchOption.AllDirectories);
                         // Directory.GetFiles 返回绝对路径，AssetDatabase 只接受 Assets/... 相对路径
                         // Directory.GetFiles returns absolute paths; AssetDatabase only accepts Assets/... paths
                         for (int k = 0; k < fileArr.Length; k++)
+                        {
                             filePaths.Add(ToAssetPath(fileArr[k]));
+                            signature.Append(fileArr[k]).Append('|')
+                                .Append(File.GetLastWriteTimeUtc(fileArr[k]).Ticks).Append(';');
+                        }
                         _count += fileArr.Length;
                     }
-                    _fileMaps[_ruleView.Settings[i]] = filePaths.ToArray();
-                    filtrates.Add(_ruleView.Settings[i].AssetDesc);
+                    _fileMaps[setting] = filePaths.ToArray();
+                    // 评分依赖规则值，规则被改过必须让缓存失效
+                    signature.Append(setting.AssetDesc).Append('|')
+                        .Append(setting.MaxTriangs).Append('|')
+                        .Append(setting.MaxBones).Append('#');
                 }
             }
-            Filtrates = filtrates.ToArray();
+
+            string newSignature = signature.ToString();
+            if (_allModelInfo != null && newSignature == _cacheSignature) return;
 
             int curFileIndex = 0;
-            _showModelInfo.Clear();
+            _allModelInfo = new List<ModelInformation>();
             foreach (ModelSetting msb in _fileMaps.Keys)
             {
                 string[] childFiles = _fileMaps[msb];
@@ -136,32 +200,12 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                     mb.BondScore = mb.BondCount / (float)msb.MaxBones;
                     mb.Score = (mb.TriangleScore + mb.BondScore) * 0.5f;
 
-                    _showModelInfo.Add(mb);
+                    _allModelInfo.Add(mb);
                 }
             }
-            ListCount = curFileIndex;
+            _cacheSignature = newSignature;
             EditorUtility.ClearProgressBar();
             #endregion
-
-            if (index == 0)
-                return;
-
-            // FiltrateIndex 可能与重新生成的 Filtrates 不同步，先钳制再索引
-            // FiltrateIndex may be out of sync with the rebuilt Filtrates; clamp before indexing
-            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
-            if (Filtrates == null || Filtrates.Length == 0) return;
-            int filtrateIndex = Mathf.Clamp(index, 0, Filtrates.Length - 1);
-            for (int i = _showModelInfo.Count - 1; i >= 0; i--)
-            {
-                if (!Filtrates[filtrateIndex].Equals(_showModelInfo[i].AssetDesc))
-                    _showModelInfo.RemoveAt(i);
-            }
-            ListCount = _showModelInfo.Count;
-        }
-
-        protected override void Refresh()
-        {
-            FiltrateChanged(FiltrateIndex, true);
         }
 
         protected override void RuleViewOnGUI()
@@ -233,33 +277,42 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             GameObject go = Object.Instantiate(resObj) as GameObject;
             if (go == null) return modelInfo;
-            SkinnedMeshRenderer skin = go.GetComponentInChildren<SkinnedMeshRenderer>();
-            if (skin != null)
-                ReadSkinMeshRender(skin, modelInfo);
-            else
+
+            try
             {
-                MeshRenderer _mesh = go.GetComponentInChildren<MeshRenderer>();
-                if (_mesh != null) ReadMeshRender(_mesh, modelInfo);
+                // 原实现只取第一个 SkinnedMeshRenderer / MeshRenderer：多子网格模型的顶点与三角面被严重低估。
+                // 这里遍历全部渲染器并累加，骨骼数取各蒙皮渲染器的最大值（同骨架通常一致）。
+                var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                for (int i = 0; i < skins.Length; i++)
+                    ReadSkinMeshRender(skins[i], modelInfo);
+
+                var meshes = go.GetComponentsInChildren<MeshRenderer>(true);
+                for (int i = 0; i < meshes.Length; i++)
+                    ReadMeshRender(meshes[i], modelInfo);
+            }
+            finally
+            {
+                // 实例只用于读网格数据，异常路径也必须销毁，否则泄漏到当前场景
+                Object.DestroyImmediate(go);
             }
 
-            Object.DestroyImmediate(go);
             return modelInfo;
         }
 
         /// <summary>
-        /// 读取蒙皮信息
+        /// 读取蒙皮信息（累加到 model，多渲染器时逐个调用）
         /// </summary>
         private void ReadSkinMeshRender(SkinnedMeshRenderer skin, ModelInformation model)
         {
             if (skin.sharedMesh != null)
             {
-                model.VertexCount = skin.sharedMesh.vertexCount;
-                model.TriangleCount = skin.sharedMesh.triangles.Length / 3;
+                model.VertexCount += skin.sharedMesh.vertexCount;
+                model.TriangleCount += skin.sharedMesh.triangles.Length / 3;
             }
 
             if (skin.bones != null)
             {
-                model.BondCount = skin.bones.Length;
+                model.BondCount = Mathf.Max(model.BondCount, skin.bones.Length);
             }
 
             if (skin.sharedMaterial && skin.sharedMaterial.mainTexture)
@@ -271,15 +324,15 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         }
 
         /// <summary>
-        /// 读取网格信息
+        /// 读取网格信息（累加到 model，多渲染器时逐个调用）
         /// </summary>
         private void ReadMeshRender(MeshRenderer modelMesh, ModelInformation model)
         {
             MeshFilter meshFilter = modelMesh.GetComponent<MeshFilter>();
             if (meshFilter != null && meshFilter.sharedMesh != null)
             {
-                model.VertexCount = meshFilter.sharedMesh.vertexCount;
-                model.TriangleCount = meshFilter.sharedMesh.triangles.Length / 3;
+                model.VertexCount += meshFilter.sharedMesh.vertexCount;
+                model.TriangleCount += meshFilter.sharedMesh.triangles.Length / 3;
             }
 
             if (modelMesh.sharedMaterial && modelMesh.sharedMaterial.mainTexture)

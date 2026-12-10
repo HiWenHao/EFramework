@@ -9,6 +9,7 @@
  * ===============================================
  */
 
+using System;
 using EasyFramework.Edit.Windows;
 using UnityEditor;
 using UnityEngine;
@@ -44,6 +45,7 @@ namespace EasyFramework.Edit
         protected abstract string Title { get; }
 
         private double _nextRefreshTime; // 下次刷新时间
+        private bool _refreshFailed; // 自动刷新已失败，停止重试避免刷屏
 
         private void OnEnable()
         {
@@ -56,7 +58,8 @@ namespace EasyFramework.Edit
         private void OnUpdate()
         {
             if (!Application.isPlaying) return;
-            if (!AutoRefresh || EditorApplication.timeSinceStartup < _nextRefreshTime) return;
+            if (!AutoRefresh || _refreshFailed) return;
+            if (EditorApplication.timeSinceStartup < _nextRefreshTime) return;
             _nextRefreshTime = EditorApplication.timeSinceStartup + RefreshInterval;
             Refresh();
         }
@@ -69,7 +72,17 @@ namespace EasyFramework.Edit
 
         private void Refresh()
         {
-            OnEditorUpdate();
+            try
+            {
+                OnEditorUpdate();
+            }
+            catch (Exception e)
+            {
+                // 每 0.3s 一次的自动刷新一旦抛异常就会无限刷屏，且不会自愈：标记后停止自动刷新，由用户手动重试
+                _refreshFailed = true;
+                D.Error(LC.Format("Core.InspectorRefreshFailed", Title, e.Message));
+            }
+
             Repaint();
         }
 
@@ -92,6 +105,13 @@ namespace EasyFramework.Edit
                 return;
             }
 
+            // target 用 Unity 的 == 才能识别运行期被销毁的 fake-null；Target 覆盖 target as T 类型不匹配的情况
+            if (Target == null || target == null)
+            {
+                EditorGUILayout.HelpBox(LC.Combine("Core.InspectorTargetMissing"), MessageType.Warning);
+                return;
+            }
+
             #endregion
 
             EditorGUILayout.Space();
@@ -100,10 +120,18 @@ namespace EasyFramework.Edit
 
             #region Refresh
 
+            if (_refreshFailed)
+            {
+                EditorGUILayout.HelpBox(LC.Combine("Core.InspectorRefreshFailedHint"), MessageType.Error);
+            }
+
             EditorGUILayout.BeginVertical();
             EditorGUILayout.BeginHorizontal();
             if (GUILayout.Button(LC.Combine("RefreshManually"), GUILayout.MaxWidth(150f)))
+            {
+                _refreshFailed = false;
                 Refresh();
+            }
             AutoRefresh = EditorGUILayout.ToggleLeft(LC.Combine("Core.EnableAutoRefresh"), AutoRefresh,
                 GUILayout.Width(150f));
             if (AutoRefresh)

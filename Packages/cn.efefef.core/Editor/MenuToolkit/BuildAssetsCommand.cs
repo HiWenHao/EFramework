@@ -11,6 +11,11 @@ namespace EasyFramework.Edit.MenuToolkit
 {
     public static class BuildAssetsCommand
     {
+        /// <summary>
+        /// 预制体 AssetBundle 名（构建与拷贝两侧共用，避免双写不一致）
+        /// </summary>
+        private const string PrefabBundleName = "prefabs";
+
         public static string HybridCLRBuildCacheDir => Application.dataPath + "/HybridCLRBuildCache";
 
         public static string AssetBundleOutputDir => $"{HybridCLRBuildCacheDir}/AssetBundleOutput";
@@ -70,17 +75,28 @@ namespace EasyFramework.Edit.MenuToolkit
                     AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
                     abs.Add(new AssetBundleBuild
                     {
-                        assetBundleName = "prefabs",
+                        assetBundleName = PrefabBundleName,
                         assetNames = prefabAssets.Select(s => ToRelativeAssetPath(s)).ToArray(),
                     });
                 }
+                else
+                {
+                    // 目录不存在或没有预制体都属配置错误，静默跳过会产出一个不含预制体的包
+                    D.Error(LC.Format("Bac_NoPrefabAssets", ToRelativeAssetPath(prefabsDir)));
+                    return;
+                }
             }
 
-            if (abs.Count > 0)
-            {
+            AssetBundleManifest manifest =
                 BuildPipeline.BuildAssetBundles(outputDir, abs.ToArray(), BuildAssetBundleOptions.None, target);
-                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+            if (manifest == null)
+            {
+                string message = LC.Combine("Bac_BuildAssetBundlesFailed");
+                D.Error(message);
+                throw new Exception(message);
             }
+
+            AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
         }
 
         public static void BuildAssetBundleByTarget(BuildTarget target)
@@ -150,13 +166,16 @@ namespace EasyFramework.Edit.MenuToolkit
             string streamingAssetPathDst = Application.streamingAssetsPath;
             Directory.CreateDirectory(streamingAssetPathDst);
             string outputDir = GetAssetBundleOutputDirByTarget(target);
-            var abs = new[] { "prefabs" };
+            var abs = new[] { PrefabBundleName };
             foreach (var ab in abs)
             {
                 string srcAb = ToRelativeAssetPath($"{outputDir}/{ab}");
                 string dstAb = ToRelativeAssetPath($"{streamingAssetPathDst}/{ab}");
                 Debug.Log($"[CopyAssetBundlesToStreamingAssets] copy assetbundle {srcAb} -> {dstAb}");
-                AssetDatabase.CopyAsset(srcAb, dstAb);
+                if (!AssetDatabase.CopyAsset(srcAb, dstAb))
+                {
+                    D.Error(LC.Format("Bac_CopyAssetBundleFailed", srcAb, dstAb));
+                }
             }
         }
     }

@@ -415,6 +415,14 @@
         "Warning",
         "警告"
       ]
+    },
+    {
+      "name": "Localization.ExportBlockedLoadFailed",
+      "desc": "导出 value 表时旧表读取失败，阻止写盘",
+      "array": [
+        "[ Localization ] Export of value table [{0}] was blocked: the existing table could not be read, so writing would overwrite existing translations. Path: {1}",
+        "[ Localization ] value 表 [{0}] 导出已阻止：旧表读取失败，写盘会覆盖已有译文。路径：{1}"
+      ]
     }
   ]
 }

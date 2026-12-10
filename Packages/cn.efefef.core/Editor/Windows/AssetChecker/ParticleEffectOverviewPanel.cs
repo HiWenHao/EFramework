@@ -12,6 +12,7 @@
 using EasyFramework.Edit;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -30,6 +31,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         SettingView<ParticleEffectSetting> _ruleView;
         List<EffectInformation> _showEffectInfo;
+
+        // 全量扫描结果缓存：切换筛选/切回 Overview 只做过滤，不再逐文件 LoadAssetAtPath + Instantiate
+        List<EffectInformation> _allEffectInfo;
+        string _cacheSignature;
 
         internal override void Initialize()
         {
@@ -54,6 +59,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             _showEffectInfo.Clear();
             _showEffectInfo = null;
+            _allEffectInfo?.Clear();
+            _allEffectInfo = null;
+            _cacheSignature = null;
             _ruleView = null;
         }
 
@@ -88,48 +96,102 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         protected override void FiltrateChanged(int index, bool fflush)
         {
-            #region FindAllEffect                
+            if (_showEffectInfo == null || _ruleView == null) return;
+
+            Filtrates = BuildFiltrates();
+            EnsureAllEffectInfo();
+
+            _showEffectInfo.Clear();
+            // index 需落在 Filtrates 有效范围内（列表重建后 FiltrateIndex 可能已失效），越界一律按"全部"处理
+            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
+            if (Filtrates != null && index > 0 && index < Filtrates.Length)
+            {
+                string desc = Filtrates[index];
+                for (int i = 0; i < _allEffectInfo.Count; i++)
+                {
+                    if (desc.Equals(_allEffectInfo[i].AssetDesc))
+                        _showEffectInfo.Add(_allEffectInfo[i]);
+                }
+            }
+            else
+            {
+                _showEffectInfo.AddRange(_allEffectInfo);
+            }
+
+            ListCount = _showEffectInfo.Count;
+        }
+
+        protected override void Refresh()
+        {
+            // 只有用户显式点"刷新"才丢弃缓存做全量重扫
+            _allEffectInfo = null;
+            _cacheSignature = null;
+            FiltrateChanged(FiltrateIndex, true);
+        }
+
+        private string[] BuildFiltrates()
+        {
             List<string> filtrates = new List<string>
             {
                 "ALL"
             };
+            if (_ruleView.Settings != null)
+            {
+                for (int i = 0; i < _ruleView.Settings.Count; i++)
+                    filtrates.Add(_ruleView.Settings[i].AssetDesc);
+            }
+            return filtrates.ToArray();
+        }
 
+        private void EnsureAllEffectInfo()
+        {
+            #region FindAllEffect
             List<string> filePaths = new List<string>();
             Dictionary<ParticleEffectSetting, string[]> fileMaps = new Dictionary<ParticleEffectSetting, string[]>();
+            StringBuilder signature = new StringBuilder();
 
             float _count = 0;
             if (_ruleView.Settings != null)
             {
                 for (int i = 0; i < _ruleView.Settings.Count; i++)
                 {
+                    ParticleEffectSetting setting = _ruleView.Settings[i];
                     filePaths.Clear();
-                    for (int j = 0; j < _ruleView.Settings[i].Folder.Count; j++)
+                    for (int j = 0; j < setting.Folder.Count; j++)
                     {
-                        string rootFolder = _ruleView.Settings[i].Folder[j];
+                        string rootFolder = setting.Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.prefab", SearchOption.AllDirectories);
                         // Directory.GetFiles 返回绝对路径，AssetDatabase 只接受 Assets/... 相对路径
                         // Directory.GetFiles returns absolute paths; AssetDatabase only accepts Assets/... paths
                         for (int k = 0; k < fileArr.Length; k++)
+                        {
                             filePaths.Add(ToAssetPath(fileArr[k]));
+                            signature.Append(fileArr[k]).Append('|')
+                                .Append(File.GetLastWriteTimeUtc(fileArr[k]).Ticks).Append(';');
+                        }
                         _count += fileArr.Length;
                     }
-                    fileMaps[_ruleView.Settings[i]] = filePaths.ToArray();
-                    filtrates.Add(_ruleView.Settings[i].AssetDesc);
+                    fileMaps[setting] = filePaths.ToArray();
+                    // 评分依赖规则值，规则被改过必须让缓存失效
+                    signature.Append(setting.AssetDesc).Append('|')
+                        .Append(setting.MaxMatrials).Append('|')
+                        .Append(setting.MaxParticels).Append('#');
                 }
             }
 
-            Filtrates = filtrates.ToArray();
+            string newSignature = signature.ToString();
+            if (_allEffectInfo != null && newSignature == _cacheSignature) return;
 
             int curFileIndex = 0;
-            _showEffectInfo.Clear();
+            _allEffectInfo = new List<EffectInformation>();
             foreach (ParticleEffectSetting msb in fileMaps.Keys)
             {
                 string[] childFiles = fileMaps[msb];
                 for (int i = 0; i < childFiles.Length; i++)
                 {
                     curFileIndex++;
-                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), curFileIndex / _count);
+                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), _count > 0 ? curFileIndex / _count : 0f);
                     EffectInformation _effect = ParseEffectAsset(childFiles[i]);
                     _effect.AssetDesc = msb.AssetDesc;
 
@@ -137,30 +199,13 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                     _effect.ParticeScore = _effect.ParticelCount / (float)msb.MaxParticels;
                     _effect.Score = (_effect.DrawCallScore + _effect.ParticeScore) * 0.5f;
 
-                    _showEffectInfo.Add(_effect);
+                    _allEffectInfo.Add(_effect);
                 }
             }
 
-            ListCount = curFileIndex;
+            _cacheSignature = newSignature;
             EditorUtility.ClearProgressBar();
             #endregion
-
-            // index 需落在 Filtrates 有效范围内（列表刷新后 FiltrateIndex 可能已失效）
-            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
-            if (Filtrates == null || index <= 0 || index >= Filtrates.Length)
-                return;
-
-            for (int i = _showEffectInfo.Count - 1; i >= 0; i--)
-            {
-                if (!Filtrates[index].Equals(_showEffectInfo[i].AssetDesc))
-                    _showEffectInfo.RemoveAt(i);
-            }
-            ListCount = _showEffectInfo.Count;
-        }
-
-        protected override void Refresh()
-        {
-            FiltrateChanged(FiltrateIndex, true);
         }
 
         protected override void RuleViewOnGUI()

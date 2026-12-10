@@ -44,6 +44,10 @@ namespace Sabresaurus.PlayerPrefsEditor
         private static int _offsetByteSize;
         private static long _offsetTableOffset;
 
+        // 畸形/构造的 plist 会让 parse ↔ parseDictionary/parseArray、parseBinary ↔ parseBinaryDictionary/parseBinaryArray
+        // 无限互递归，StackOverflowException 不可捕获且直接杀编辑器进程，因此统一限深
+        private const int MaxParseDepth = 64;
+
         #region Public Functions
 
         public static object readPlist(string path)
@@ -89,7 +93,7 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             if (type == plistType.Binary)
             {
-                using (BinaryReader reader = new BinaryReader(stream))
+                using (BinaryReader reader = new BinaryReader(stream, Encoding.UTF8, true))
                 {
                     byte[] data = reader.ReadBytes((int)reader.BaseStream.Length);
                     return readBinary(data);
@@ -117,7 +121,7 @@ namespace Sabresaurus.PlayerPrefsEditor
         public static void writeXml(object value, Stream stream)
         {
             // 同上，流版本也统一为 UTF8 无 BOM，避免头部多出 BOM 字节
-            using (StreamWriter writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+            using (StreamWriter writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false), 1024, true))
             {
                 writer.Write(writeXml(value));
             }
@@ -159,7 +163,7 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         public static void writeBinary(object value, Stream stream)
         {
-            using (BinaryWriter writer = new BinaryWriter(stream))
+            using (BinaryWriter writer = new BinaryWriter(stream, Encoding.UTF8, true))
             {
                 writer.Write(writeBinary(value));
             }
@@ -227,8 +231,27 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static object readXml(XmlDocument xml)
         {
-            XmlNode rootNode = xml.DocumentElement.ChildNodes[0];
-            return parse(rootNode);
+            XmlElement root = xml.DocumentElement;
+            // 空文档 / 只有注释或声明的文档会让 DocumentElement 或 ChildNodes[0] 为 null
+            if (root == null)
+                throw new InvalidDataException("Plist XML document has no root element.");
+            if (root.Name != "plist")
+                throw new InvalidDataException($"Plist XML root element must be <plist>, but was <{root.Name}>.");
+
+            // <plist> 下可能有注释/声明节点（XmlDocument 默认剔除空白，但注释会保留），取第一个元素节点
+            foreach (XmlNode child in root.ChildNodes)
+            {
+                if (child.NodeType == XmlNodeType.Comment ||
+                    child.NodeType == XmlNodeType.Whitespace ||
+                    child.NodeType == XmlNodeType.SignificantWhitespace ||
+                    child.NodeType == XmlNodeType.ProcessingInstruction ||
+                    child.NodeType == XmlNodeType.XmlDeclaration)
+                    continue;
+
+                return parse(child, 0);
+            }
+
+            throw new InvalidDataException("Plist XML <plist> element has no content node.");
         }
 
         private static object readBinary(byte[] data)
@@ -251,6 +274,17 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             parseTrailer(trailer);
 
+            // trailer 字段必须落在合法区间：字节宽度为 0 会让 parseOffsetTable 的 i += 0 永不推进，
+            // offsetTableOffset 越界则 GetRange 抛 ArgumentException 而不是可读的错误
+            if (_offsetByteSize < 1 || _offsetByteSize > 8 || _objRefSize < 1 || _objRefSize > 8)
+                throw new InvalidDataException(
+                    $"Binary plist trailer has an invalid byte size (offsetByteSize={_offsetByteSize}, objRefSize={_objRefSize}).");
+            if (_offsetTableOffset < 0 || _offsetTableOffset > bList.Count - 32)
+                throw new InvalidDataException(
+                    $"Binary plist trailer offset {_offsetTableOffset} is outside the file (length={bList.Count}).");
+            if (_refCount < 0)
+                throw new InvalidDataException($"Binary plist trailer ref count {_refCount} is negative.");
+
             _objectTable = bList.GetRange(0, (int)_offsetTableOffset);
 
             offsetTableBytes = bList.GetRange((int)_offsetTableOffset, bList.Count - (int)_offsetTableOffset - 32);
@@ -260,7 +294,7 @@ namespace Sabresaurus.PlayerPrefsEditor
             return parseBinary(0);
         }
 
-        private static Dictionary<string, object> parseDictionary(XmlNode node)
+        private static Dictionary<string, object> parseDictionary(XmlNode node, int depth)
         {
             XmlNodeList children = node.ChildNodes;
             if (children.Count % 2 != 0)
@@ -280,24 +314,25 @@ namespace Sabresaurus.PlayerPrefsEditor
                     throw new ApplicationException("expected a key node");
                 }
 
-                object result = parse(valnode);
+                object result = parse(valnode, depth);
 
                 if (result != null)
                 {
-                    dict.Add(keynode.InnerText, result);
+                    // 重复 key 用 Add 会抛 ArgumentException；覆盖式赋值与 compose 的"后写覆盖"行为一致
+                    dict[keynode.InnerText] = result;
                 }
             }
 
             return dict;
         }
 
-        private static List<object> parseArray(XmlNode node)
+        private static List<object> parseArray(XmlNode node, int depth)
         {
             List<object> array = new List<object>();
 
             foreach (XmlNode child in node.ChildNodes)
             {
-                object result = parse(child);
+                object result = parse(child, depth);
                 if (result != null)
                 {
                     array.Add(result);
@@ -317,14 +352,17 @@ namespace Sabresaurus.PlayerPrefsEditor
             writer.WriteEndElement();
         }
 
-        private static object parse(XmlNode node)
+        private static object parse(XmlNode node, int depth)
         {
+            if (depth > MaxParseDepth)
+                throw new InvalidDataException($"Plist nesting exceeds the maximum supported depth of {MaxParseDepth}.");
+
             switch (node.Name)
             {
                 case "dict":
-                    return parseDictionary(node);
+                    return parseDictionary(node, depth + 1);
                 case "array":
-                    return parseArray(node);
+                    return parseArray(node, depth + 1);
                 case "string":
                     return node.InnerText;
                 case "integer":
@@ -540,6 +578,10 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static byte[] composeBinary(object obj)
         {
+            // null 没有类型信息，原实现 obj.GetType() 直接 NRE；与 compose（抛异常）保持一致
+            if (obj == null)
+                throw new ArgumentNullException(nameof(obj), "Binary plist cannot encode a null value.");
+
             byte[] value;
             switch (obj.GetType().ToString())
             {
@@ -576,7 +618,8 @@ namespace Sabresaurus.PlayerPrefsEditor
                     return value;
 
                 default:
-                    return new byte[0];
+                    // 原实现返回空数组，会静默写出结构损坏的二进制 plist
+                    throw new NotSupportedException($"Plist cannot encode the type `{obj.GetType()}' in binary form");
             }
         }
 
@@ -724,7 +767,8 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static void parseOffsetTable(List<byte> offsetTableBytes)
         {
-            for (int i = 0; i < offsetTableBytes.Count; i += _offsetByteSize)
+            int step = Math.Max(1, _offsetByteSize);
+            for (int i = 0; i + _offsetByteSize <= offsetTableBytes.Count; i += step)
             {
                 byte[] buffer = offsetTableBytes.GetRange(i, _offsetByteSize).ToArray();
                 Array.Reverse(buffer);
@@ -732,62 +776,96 @@ namespace Sabresaurus.PlayerPrefsEditor
             }
         }
 
-        private static object parseBinaryDictionary(int objRef)
+        // 统一范围校验：畸形 plist 的 offset/ref 会指向对象表之外，List 的 GetRange 只会抛 ArgumentException，
+        // 换成 InvalidDataException 让调用方（PlayerPrefsEditor）能识别为"文件损坏"
+        private static byte GetObjectTableByte(int index)
+        {
+            if (index < 0 || index >= _objectTable.Count)
+                throw new InvalidDataException($"Binary plist object table index {index} is out of range (count={_objectTable.Count}).");
+            return _objectTable[index];
+        }
+
+        private static byte[] GetObjectTableRange(int start, int count)
+        {
+            if (start < 0 || count < 0 || start + count > _objectTable.Count)
+                throw new InvalidDataException(
+                    $"Binary plist object table range [{start}, {start + count}) is out of range (count={_objectTable.Count}).");
+            return _objectTable.GetRange(start, count).ToArray();
+        }
+
+        private static int GetOffsetTableEntry(int objRef)
+        {
+            if (objRef < 0 || objRef >= _offsetTable.Count)
+                throw new InvalidDataException($"Binary plist object ref {objRef} is out of range (count={_offsetTable.Count}).");
+            return _offsetTable[objRef];
+        }
+
+        private static object parseBinaryDictionary(int objRef, int depth, HashSet<int> path)
         {
             Dictionary<string, object> buffer = new Dictionary<string, object>();
             List<int> refs = new List<int>();
             int refCount = 0;
 
+            int objOffset = GetOffsetTableEntry(objRef);
             int refStartPosition;
-            refCount = getCount(_offsetTable[objRef], out refStartPosition);
+            refCount = getCount(objOffset, out refStartPosition);
 
 
             if (refCount < 15)
-                refStartPosition = _offsetTable[objRef] + 1;
+                refStartPosition = objOffset + 1;
             else
-                refStartPosition = _offsetTable[objRef] + 2 + RegulateNullBytes(BitConverter.GetBytes(refCount), 1).Length;
+                refStartPosition = objOffset + 2 + RegulateNullBytes(BitConverter.GetBytes(refCount), 1).Length;
 
             for (int i = refStartPosition; i < refStartPosition + refCount * 2 * _objRefSize; i += _objRefSize)
             {
-                byte[] refBuffer = _objectTable.GetRange(i, _objRefSize).ToArray();
+                byte[] refBuffer = GetObjectTableRange(i, _objRefSize);
                 Array.Reverse(refBuffer);
                 refs.Add(BitConverter.ToInt32(RegulateNullBytes(refBuffer, 4), 0));
             }
 
+            if (refs.Count < refCount * 2)
+                throw new InvalidDataException(
+                    $"Binary plist dictionary at ref {objRef} declares {refCount} entries but only {refs.Count} refs are readable.");
+
             for (int i = 0; i < refCount; i++)
             {
-                buffer.Add((string)parseBinary(refs[i]), parseBinary(refs[i + refCount]));
+                buffer.Add((string)parseBinary(refs[i], depth + 1, path), parseBinary(refs[i + refCount], depth + 1, path));
             }
 
             return buffer;
         }
 
-        private static object parseBinaryArray(int objRef)
+        private static object parseBinaryArray(int objRef, int depth, HashSet<int> path)
         {
             List<object> buffer = new List<object>();
             List<int> refs = new List<int>();
             int refCount = 0;
 
+            int objOffset = GetOffsetTableEntry(objRef);
             int refStartPosition;
-            refCount = getCount(_offsetTable[objRef], out refStartPosition);
+            refCount = getCount(objOffset, out refStartPosition);
 
 
             if (refCount < 15)
-                refStartPosition = _offsetTable[objRef] + 1;
+                refStartPosition = objOffset + 1;
             else
                 //The following integer has a header aswell so we increase the refStartPosition by two to account for that.
-                refStartPosition = _offsetTable[objRef] + 2 + RegulateNullBytes(BitConverter.GetBytes(refCount), 1).Length;
+                refStartPosition = objOffset + 2 + RegulateNullBytes(BitConverter.GetBytes(refCount), 1).Length;
 
             for (int i = refStartPosition; i < refStartPosition + refCount * _objRefSize; i += _objRefSize)
             {
-                byte[] refBuffer = _objectTable.GetRange(i, _objRefSize).ToArray();
+                byte[] refBuffer = GetObjectTableRange(i, _objRefSize);
                 Array.Reverse(refBuffer);
                 refs.Add(BitConverter.ToInt32(RegulateNullBytes(refBuffer, 4), 0));
             }
 
+            if (refs.Count < refCount)
+                throw new InvalidDataException(
+                    $"Binary plist array at ref {objRef} declares {refCount} entries but only {refs.Count} refs are readable.");
+
             for (int i = 0; i < refCount; i++)
             {
-                buffer.Add(parseBinary(refs[i]));
+                buffer.Add(parseBinary(refs[i], depth + 1, path));
             }
 
             return buffer;
@@ -795,7 +873,7 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static int getCount(int bytePosition, out int newBytePosition)
         {
-            byte headerByte = _objectTable[bytePosition];
+            byte headerByte = GetObjectTableByte(bytePosition);
             byte headerByteTrail = Convert.ToByte(headerByte & 0xf);
             int count;
             if (headerByteTrail < 15)
@@ -805,61 +883,84 @@ namespace Sabresaurus.PlayerPrefsEditor
             }
             else
                 count = (int)parseBinaryInt(bytePosition + 1, out newBytePosition);
+            if (count < 0)
+                throw new InvalidDataException($"Binary plist element count {count} is negative.");
             return count;
         }
 
         private static object parseBinary(int objRef)
         {
-            byte header = _objectTable[_offsetTable[objRef]];
-            switch (header & 0xF0)
+            return parseBinary(objRef, 0, new HashSet<int>());
+        }
+
+        private static object parseBinary(int objRef, int depth, HashSet<int> path)
+        {
+            if (depth > MaxParseDepth)
+                throw new InvalidDataException($"Plist nesting exceeds the maximum supported depth of {MaxParseDepth}.");
+
+            int objOffset = GetOffsetTableEntry(objRef);
+            byte header = GetObjectTableByte(objOffset);
+
+            // 自引用/环引用会让字典与数组互相无限递归：路径集合命中即拒绝
+            if (!path.Add(objRef))
+                throw new InvalidDataException($"Binary plist contains a cyclic object reference at ref {objRef}.");
+
+            try
             {
-                case 0:
-                    {
-                        //If the byte is
-                        //0 return null
-                        //9 return true
-                        //8 return false
-                        return (_objectTable[_offsetTable[objRef]] == 0) ? (object)null : ((_objectTable[_offsetTable[objRef]] == 9) ? true : false);
-                    }
-                case 0x10:
-                    {
-                        return parseBinaryInt(_offsetTable[objRef]);
-                    }
-                case 0x20:
-                    {
-                        return parseBinaryReal(_offsetTable[objRef]);
-                    }
-                case 0x30:
-                    {
-                        return parseBinaryDate(_offsetTable[objRef]);
-                    }
-                case 0x40:
-                    {
-                        return parseBinaryByteArray(_offsetTable[objRef]);
-                    }
-                case 0x50://String ASCII
-                    {
-                        return parseBinaryAsciiString(_offsetTable[objRef]);
-                    }
-                case 0x60://String Unicode
-                    {
-                        return parseBinaryUnicodeString(_offsetTable[objRef]);
-                    }
-                case 0xD0:
-                    {
-                        return parseBinaryDictionary(objRef);
-                    }
-                case 0xA0:
-                    {
-                        return parseBinaryArray(objRef);
-                    }
+                switch (header & 0xF0)
+                {
+                    case 0:
+                        {
+                            //If the byte is
+                            //0 return null
+                            //9 return true
+                            //8 return false
+                            return (header == 0) ? (object)null : ((header == 9) ? true : false);
+                        }
+                    case 0x10:
+                        {
+                            return parseBinaryInt(objOffset);
+                        }
+                    case 0x20:
+                        {
+                            return parseBinaryReal(objOffset);
+                        }
+                    case 0x30:
+                        {
+                            return parseBinaryDate(objOffset);
+                        }
+                    case 0x40:
+                        {
+                            return parseBinaryByteArray(objOffset);
+                        }
+                    case 0x50://String ASCII
+                        {
+                            return parseBinaryAsciiString(objOffset);
+                        }
+                    case 0x60://String Unicode
+                        {
+                            return parseBinaryUnicodeString(objOffset);
+                        }
+                    case 0xD0:
+                        {
+                            return parseBinaryDictionary(objRef, depth + 1, path);
+                        }
+                    case 0xA0:
+                        {
+                            return parseBinaryArray(objRef, depth + 1, path);
+                        }
+                }
+                throw new Exception("This type is not supported");
             }
-            throw new Exception("This type is not supported");
+            finally
+            {
+                path.Remove(objRef);
+            }
         }
 
         public static object parseBinaryDate(int headerPosition)
         {
-            byte[] buffer = _objectTable.GetRange(headerPosition + 1, 8).ToArray();
+            byte[] buffer = GetObjectTableRange(headerPosition + 1, 8);
             Array.Reverse(buffer);
             double appleTime = BitConverter.ToDouble(buffer, 0);
             DateTime result = PlistDateConverter.ConvertFromAppleTimeStamp(appleTime);
@@ -874,9 +975,9 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static object parseBinaryInt(int headerPosition, out int newHeaderPosition)
         {
-            byte header = _objectTable[headerPosition];
+            byte header = GetObjectTableByte(headerPosition);
             int byteCount = (int)Math.Pow(2, header & 0xf);
-            byte[] buffer = _objectTable.GetRange(headerPosition + 1, byteCount).ToArray();
+            byte[] buffer = GetObjectTableRange(headerPosition + 1, byteCount);
             Array.Reverse(buffer);
             //Add one to account for the header byte
             newHeaderPosition = headerPosition + byteCount + 1;
@@ -885,9 +986,9 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static object parseBinaryReal(int headerPosition)
         {
-            byte header = _objectTable[headerPosition];
+            byte header = GetObjectTableByte(headerPosition);
             int byteCount = (int)Math.Pow(2, header & 0xf);
-            byte[] buffer = _objectTable.GetRange(headerPosition + 1, byteCount).ToArray();
+            byte[] buffer = GetObjectTableRange(headerPosition + 1, byteCount);
             Array.Reverse(buffer);
 
             // 原实现固定 ToSingle，8 字节 real(double) 会被误读：plist real 可以是 4 字节(float) 或 8 字节(double)，
@@ -902,8 +1003,8 @@ namespace Sabresaurus.PlayerPrefsEditor
             int charStartPosition;
             int charCount = getCount(headerPosition, out charStartPosition);
 
-            var buffer = _objectTable.GetRange(charStartPosition, charCount);
-            return buffer.Count > 0 ? Encoding.ASCII.GetString(buffer.ToArray()) : string.Empty;
+            var buffer = GetObjectTableRange(charStartPosition, charCount);
+            return buffer.Length > 0 ? Encoding.ASCII.GetString(buffer) : string.Empty;
         }
 
         private static object parseBinaryUnicodeString(int headerPosition)
@@ -917,8 +1018,8 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             for (int i = 0; i < charCount; i += 2)
             {
-                one = _objectTable.GetRange(charStartPosition + i, 1)[0];
-                two = _objectTable.GetRange(charStartPosition + i + 1, 1)[0];
+                one = GetObjectTableByte(charStartPosition + i);
+                two = GetObjectTableByte(charStartPosition + i + 1);
 
                 if (BitConverter.IsLittleEndian)
                 {
@@ -939,7 +1040,7 @@ namespace Sabresaurus.PlayerPrefsEditor
         {
             int byteStartPosition;
             int byteCount = getCount(headerPosition, out byteStartPosition);
-            return _objectTable.GetRange(byteStartPosition, byteCount).ToArray();
+            return GetObjectTableRange(byteStartPosition, byteCount);
         }
 
         #endregion

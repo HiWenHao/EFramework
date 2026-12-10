@@ -3,13 +3,14 @@
  * Describe:        This script is used to change the script encoding format. Adapted from, thanks to the original author.
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2024-05-22 14:47:02
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-07-08 15:51:47
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-10 10:26:59
  * ScriptVersion:   0.1
  * ===============================================
  */
 
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEditor;
 using System.IO;
@@ -50,18 +51,18 @@ namespace EasyFramework.Edit.MenuToolkit
                 // Already UTF-8 without BOM: skip to avoid touching mtime for no reason.
                 if (src is UTF8Encoding && !hasBom)
                 {
-                    D.Log($"[ ScriptToolkit ] 已是 UTF-8，无需转换：{assetPath}");
+                    D.Log(LC.Format("Stw_AlreadyUtf8", assetPath));
                     return;
                 }
 
                 // 防御性剔除解码后可能残留的 BOM 字符，确保写回的是纯 UTF-8（无 BOM）内容
                 string contents = StripLeadingBom(File.ReadAllText(absPath, src));
                 File.WriteAllText(absPath, contents, Utf8NoBom);
-                D.Log($"[ ScriptToolkit ] 已转换为 UTF-8：{assetPath}");
+                D.Log(LC.Format("Stw_ConvertedUtf8", assetPath));
             }
             catch (Exception e)
             {
-                D.Error($"[ ScriptToolkit ] 转换编码失败：{assetPath}\n{e.Message}");
+                D.Error(LC.Format("Stw_ConvertEncodingFailed", assetPath, e.Message));
             }
 
             AssetDatabase.Refresh();
@@ -73,6 +74,9 @@ namespace EasyFramework.Edit.MenuToolkit
         [MenuItem("Assets/EF/Script/Update Modify", false, 101)]
         private static void UpdateScriptModify()
         {
+            // 先只读不写：算出真正会被改写的文件清单，用户确认后再统一备份 + 写盘
+            var pending = new List<(string assetPath, string absPath, string[] contents, Encoding writeEnc)>();
+
             foreach (string assetPath in EditorUtils.GetSelectFilesPath())
             {
                 if (!TryResolveScriptPath(assetPath, out string absPath)) continue;
@@ -80,6 +84,15 @@ namespace EasyFramework.Edit.MenuToolkit
                 try
                 {
                     Encoding src = DetectEncoding(absPath, out bool hasBom);
+
+                    // 无 BOM 的 GBK/ANSI 文件会被 UTF-8 解码器替换成 U+FFFD，原地覆写后原字节永久丢失。
+                    // 解码不可逆时直接跳过，绝不写盘。
+                    if (!IsLosslessDecode(absPath, src))
+                    {
+                        D.Warning(LC.Format("Stw_SkippedLossyDecode", assetPath));
+                        continue;
+                    }
+
                     string[] contents = File.ReadAllLines(absPath, src);
                     if (contents.Length > 0) contents[0] = StripLeadingBom(contents[0]);
 
@@ -118,15 +131,96 @@ namespace EasyFramework.Edit.MenuToolkit
                     if (replaced == 0) continue;
 
                     Encoding writeEnc = src is UTF8Encoding ? (hasBom ? Utf8Bom : Utf8NoBom) : src;
-                    File.WriteAllLines(absPath, contents, writeEnc);
+                    pending.Add((assetPath, absPath, contents, writeEnc));
                 }
                 catch (Exception e)
                 {
-                    D.Error($"[ ScriptToolkit ] 更新修改信息失败：{assetPath}\n{e.Message}");
+                    D.Error(LC.Format("Stw_UpdateModifyFailed", assetPath, e.Message));
+                }
+            }
+
+            if (pending.Count == 0)
+            {
+                D.Warning(LC.Combine("Stw_UpdateModifyNone"));
+                return;
+            }
+
+            // 批量改写源码不可撤销：必须先让用户确认
+            if (!EditorUtility.DisplayDialog(
+                    LC.Combine("Stw_UpdateModifyTitle"),
+                    LC.Format("Stw_UpdateModifyConfirm", pending.Count, BuildPreview(pending)),
+                    LC.Combine("Core.Continue"),
+                    LC.Combine("Cancel")))
+                return;
+
+            string tmpPath = "";
+            foreach (var item in pending)
+            {
+                try
+                {
+                    tmpPath = FileToolkit.BackupFile(item.absPath);
+                    File.WriteAllLines(item.absPath, item.contents, item.writeEnc);
+                }
+                catch (Exception e)
+                {
+                    D.Error(LC.Format("Stw_UpdateModifyFailed", item.assetPath, e.Message));
+                }
+                finally
+                {
+                    if (!string.IsNullOrEmpty(tmpPath))
+                        FileToolkit.DeleteTempIfExists(tmpPath);
                 }
             }
 
             AssetDatabase.Refresh();
+        }
+
+        /// <summary>
+        /// 解码 → 重编码字节是否完全等价。不可等价说明解码有损（如无 BOM 的 GBK 被按 UTF-8 解码），
+        /// 此时任何写盘都会永久丢失原字节。
+        /// <para>True when decode→re-encode reproduces the original bytes; false means decoding is lossy
+        /// (e.g. a BOM-less GBK file decoded as UTF-8) and writing back would destroy the original bytes.</para>
+        /// </summary>
+        private static bool IsLosslessDecode(string filePath, Encoding src)
+        {
+            byte[] bytes = File.ReadAllBytes(filePath);
+
+            string text;
+            try
+            {
+                text = src.GetString(bytes);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+
+            byte[] round = src.GetBytes(text);
+            if (round.Length != bytes.Length) return false;
+            for (int i = 0; i < round.Length; i++)
+            {
+                if (round[i] != bytes[i]) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 确认弹窗里的文件清单：最多列 10 条，超出部分只给数量。
+        /// </summary>
+        private static string BuildPreview(
+            List<(string assetPath, string absPath, string[] contents, Encoding writeEnc)> pending)
+        {
+            const int maxLines = 10;
+            var sb = new StringBuilder();
+            for (int i = 0; i < pending.Count && i < maxLines; i++)
+            {
+                if (i > 0) sb.Append('\n');
+                sb.Append(pending[i].assetPath);
+            }
+
+            if (pending.Count > maxLines) sb.Append("\n...");
+            return sb.ToString();
         }
 
         /// <summary>
@@ -141,7 +235,7 @@ namespace EasyFramework.Edit.MenuToolkit
 
             if (!string.Equals(Path.GetExtension(assetPath), ".cs", StringComparison.OrdinalIgnoreCase))
             {
-                D.Warning("Please select a file of type c#, extension is '.cs'\t请选择一个类型为c#的文件，扩展名为 '.cs'");
+                D.Warning(LC.Combine("Stw_FileEqualsCsharp"));
                 return false;
             }
 
@@ -149,7 +243,7 @@ namespace EasyFramework.Edit.MenuToolkit
             absPath = Path.Combine(root, assetPath);
             if (!File.Exists(absPath))
             {
-                D.Warning($"File not found: {assetPath}");
+                D.Warning(LC.Format("Stw_FileNotFound", assetPath));
                 return false;
             }
 

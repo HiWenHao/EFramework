@@ -121,7 +121,9 @@ namespace EasyFramework.Edit
 
         private void OnDestroy()
         {
-            Cleanup();
+            // 走到这里说明不是 CloseWindow 关的（那条路径已先 Cleanup）：用户直接关窗 / 域重载 / 退出编辑器，
+            // 任务都没有正常完成，按"用户取消"通知业务
+            Cleanup(true);
         }
 
         /// <summary>
@@ -131,7 +133,7 @@ namespace EasyFramework.Edit
         /// </summary>
         protected override void OnEscapePressed()
         {
-            CloseWindow();
+            CloseWindow(true);
         }
 
         #endregion
@@ -238,7 +240,7 @@ namespace EasyFramework.Edit
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.FlexibleSpace();
                 if (GUILayout.Button(LC.Combine("Cancel"), GUILayout.Width(100), GUILayout.Height(24)))
-                    CloseWindow();
+                    CloseWindow(true);
                 GUILayout.FlexibleSpace();
                 EditorGUILayout.EndHorizontal();
             }
@@ -250,7 +252,13 @@ namespace EasyFramework.Edit
 
         #region 清理
 
-        private void Cleanup()
+        /// <summary>
+        /// 清理窗口状态并通知业务。
+        /// <para>Cleans up window state and notifies the business callback.</para>
+        /// </summary>
+        /// <param name="userCancelled">true = 用户取消（取消按钮 / ESC / 直接关窗）；false = 任务正常完成后由 <see cref="CloseWindow()"/> 关闭
+        /// <para>true when the user cancelled (Cancel button / ESC / closing the window directly); false when the task completed normally</para></param>
+        private void Cleanup(bool userCancelled)
         {
             if (!_isInternalProcessing)
                 return;
@@ -260,7 +268,7 @@ namespace EasyFramework.Edit
             _realProgress = 0f;
             _hasRealProgress = false;
             _isInternalProcessing = false;
-            _cancelCallback?.Invoke(false);
+            _cancelCallback?.Invoke(userCancelled);
             _cancelCallback = null;
             EditorApplication.update -= OnEditorTick;
         }
@@ -273,7 +281,10 @@ namespace EasyFramework.Edit
         /// 打开进度窗口。同时只允许存在一个，已有窗口在运行中时返回 false。
         /// </summary>
         /// <param name="title">窗口标题</param>
-        /// <param name="cancelCallback">取消按钮回调</param>
+        /// <param name="cancelCallback">窗口关闭回调；参数 <c>true</c> = 用户取消（取消按钮 / ESC / 直接关窗），
+        /// <c>false</c> = 任务正常完成后由 <see cref="CloseWindow()"/> 关闭
+        /// <para>Window-closed callback; <c>true</c> when the user cancelled (Cancel button / ESC / closing the window
+        /// directly), <c>false</c> when the task completed normally and <see cref="CloseWindow()"/> closed it</para></param>
         /// <returns>true 表示成功打开；false 表示已有窗口运行中</returns>
         public static bool ShowWindow(string title, Action<bool> cancelCallback)
         {
@@ -327,14 +338,19 @@ namespace EasyFramework.Edit
 
         /// <summary>
         /// 关闭进度窗口。
+        /// <para>Closes the progress window.</para>
         /// </summary>
-        public static void CloseWindow()
+        /// <param name="userCancelled">true = 用户取消（取消按钮 / ESC）；默认 false 表示任务正常完成。
+        /// 该值会原样传给 <see cref="ShowWindow"/> 的回调，用于区分"用户取消"与"任务完成"
+        /// <para>true when the user cancelled; false (default) means the task completed normally.
+        /// The value is passed as-is to the <see cref="ShowWindow"/> callback</para></param>
+        public static void CloseWindow(bool userCancelled = false)
         {
             if (_window == null)
                 return;
 
             // 先清理状态再关闭，避免 OnDestroy → Cleanup 期间 _window 仍指向旧实例
-            _window.Cleanup();
+            _window.Cleanup(userCancelled);
             _window.Close();
             _window = null;
         }

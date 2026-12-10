@@ -53,6 +53,10 @@ namespace EasyFramework.Edit
         public static void OpenWindow()
         {
             var window = GetWindow<EFEditorLanguageCreateWindow>(true, "新增编辑器语言 / New Editor Language", true);
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            if (window == null)
+                return;
+
             window.minSize = new Vector2(400f, 120f);
         }
 

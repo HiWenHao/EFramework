@@ -60,6 +60,8 @@ namespace EasyFramework.Ui
             _animating = false;
             _wasMoving = false;
             _batchDirty = false;
+            // 清空后不得再补做挂起的重建，否则会把刚清掉的状态又拉回来
+            _pendingRebuild = false;
 
             // 销毁活跃 item（Despawn 归还池，池会自动管理生命周期）
             // 框架未运行时池不存在，仍通知 item 自身清理，但跳过 Despawn
@@ -150,6 +152,15 @@ namespace EasyFramework.Ui
         // 全量重建 / Full rebuild
         private void FullRebuild()
         {
+            // 业务在 OnItemVisibilityChanged / OnShowContent 回调里调数据 API 会走到这里：
+            // 此时外层正在遍历 _activeItems，清空会让其 RemoveAt 越界；末尾的 RefreshVisibleItems
+            // 又会被 _refreshing 挡掉 → 列表被清空却没有重建。因此改为登记意图，等最外层刷新结束后补做。
+            if (_refreshing)
+            {
+                _pendingRebuild = true;
+                return;
+            }
+
             for (int i = _activeItems.Count - 1; i >= 0; i--)
             {
                 // 与其它回收路径（RefreshVisibleItemsInternal）保持一致：回收前通知业务隐藏，

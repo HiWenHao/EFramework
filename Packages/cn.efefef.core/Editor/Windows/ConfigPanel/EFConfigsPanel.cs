@@ -29,6 +29,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private string _assetsPath;
         private Vector2 _scrollPositionL;
 
+        // 持续重绘面板（跑马灯等动画）统一节流到约 30fps：IMGUI 窗口在每帧 Repaint 下会跑到上百 fps，
+        // 远高于动画所需，且每次重绘都要把整棵面板重画一遍
+        private const double ContinuousRepaintInterval = 1.0 / 30.0;
+        private double _lastContinuousRepaint;
+
         private static EFConfigsPanel _window;
         private List<EFConfigPanelBase> _settings;
         private Dictionary<Type, int> _priorityCache;
@@ -126,9 +131,16 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
             EditorGUILayout.EndHorizontal();
 
-            // 由宿主窗口统一驱动重绘：当前面板声明需要动画时才请求下一帧，窗口不可见时 IMGUI 不绘制故无开销
+            // 由宿主窗口统一驱动重绘：当前面板声明需要动画时才请求下一帧（按 ~30fps 节流），窗口不可见时 IMGUI 不绘制故无开销
             if (_settings[_panelIndex].NeedsContinuousRepaint)
-                Repaint();
+            {
+                double now = EditorApplication.timeSinceStartup;
+                if (now - _lastContinuousRepaint >= ContinuousRepaintInterval)
+                {
+                    _lastContinuousRepaint = now;
+                    Repaint();
+                }
+            }
         }
 
         private void OnDestroy()

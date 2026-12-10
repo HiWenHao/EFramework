@@ -135,6 +135,19 @@ namespace EasyFramework.Edit.Windows
         //错误覆盖层"刷新"按钮：重载窗口数据，成功则清除错误状态回到正常绘制;
         private void HandleErrorRetry()
         {
+            //基类 LoadWindowData 是空实现，重试前必须先让子类清掉上次失败留下的半初始化状态，
+            //否则同一个异常会原样复现，窗口永久卡在错误覆盖层;
+            try
+            {
+                ResetWindowState();
+            }
+            catch (Exception e)
+            {
+                CaptureError(e);
+                Repaint();
+                return;
+            }
+
             if (SafeLoadWindowData())
             {
                 _lastError = null;
@@ -300,6 +313,14 @@ namespace EasyFramework.Edit.Windows
         }
 
         /// <summary>
+        /// 错误覆盖层"刷新"重试前清空子类绘制状态（默认空实现）。
+        /// <para>Clears subclass drawing state before an error-overlay retry (empty by default).</para>
+        /// </summary>
+        protected virtual void ResetWindowState()
+        {
+        }
+
+        /// <summary>
         /// 保存窗口数据（窗口禁用且非刷新状态时调用）。
         /// <para>Saves window data on disable while not refreshing.</para>
         /// </summary>
@@ -340,6 +361,55 @@ namespace EasyFramework.Edit.Windows
                 return null;
 
             return EditorWindow.GetWindow<T>(title);
+        }
+
+        /// <summary>
+        /// 安全地显示窗口（utility + 标题，刷新/编译期间不打开并返回 null）。
+        /// <para>Shows the window safely (utility + title); returns null during refresh/compile.</para>
+        /// </summary>
+        /// <param name="utility">是否为工具窗口<para>Whether it is a utility window</para></param>
+        /// <param name="title">窗口标题<para>Window title</para></param>
+        /// <typeparam name="T">窗口类型<para>Window type</para></typeparam>
+        /// <returns>窗口实例，刷新期间为 null<para>Window instance, or null while refreshing</para></returns>
+        public new static T GetWindow<T>(bool utility, string title) where T : EditorWindowBase
+        {
+            if (EditorApplication.isUpdating || EditorApplication.isCompiling)
+                return null;
+
+            return EditorWindow.GetWindow<T>(utility, title);
+        }
+
+        /// <summary>
+        /// 安全地显示窗口（utility + 标题 + 聚焦，刷新/编译期间不打开并返回 null）。
+        /// <para>Shows the window safely (utility + title + focus); returns null during refresh/compile.</para>
+        /// </summary>
+        /// <param name="utility">是否为工具窗口<para>Whether it is a utility window</para></param>
+        /// <param name="title">窗口标题<para>Window title</para></param>
+        /// <param name="focus">是否聚焦<para>Whether to focus</para></param>
+        /// <typeparam name="T">窗口类型<para>Window type</para></typeparam>
+        /// <returns>窗口实例，刷新期间为 null<para>Window instance, or null while refreshing</para></returns>
+        public new static T GetWindow<T>(bool utility, string title, bool focus) where T : EditorWindowBase
+        {
+            if (EditorApplication.isUpdating || EditorApplication.isCompiling)
+                return null;
+
+            return EditorWindow.GetWindow<T>(utility, title, focus);
+        }
+
+        /// <summary>
+        /// 安全地显示窗口（按类型 + utility + 标题，刷新/编译期间不打开并返回 null）。
+        /// <para>Shows the window safely (by type + utility + title); returns null during refresh/compile.</para>
+        /// </summary>
+        /// <param name="windowType">窗口类型<para>Window type</para></param>
+        /// <param name="utility">是否为工具窗口<para>Whether it is a utility window</para></param>
+        /// <param name="title">窗口标题<para>Window title</para></param>
+        /// <returns>窗口实例，刷新期间为 null<para>Window instance, or null while refreshing</para></returns>
+        public new static EditorWindow GetWindow(Type windowType, bool utility, string title)
+        {
+            if (EditorApplication.isUpdating || EditorApplication.isCompiling)
+                return null;
+
+            return EditorWindow.GetWindow(windowType, utility, title);
         }
 
         #endregion

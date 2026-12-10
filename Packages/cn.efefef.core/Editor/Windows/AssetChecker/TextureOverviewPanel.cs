@@ -13,6 +13,7 @@ using EasyFramework.Edit;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -33,6 +34,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         SettingView<TextureSetting> _ruleView;
         List<TextureInformation> _showTextureInfo;
         Dictionary<string, TextureSetting> _settingMap;
+
+        // 全量扫描结果缓存：切换筛选/切回 Overview 只做过滤，不再逐文件 LoadAssetAtPath + 读导入器
+        List<TextureInformation> _allTextureInfo;
+        string _cacheSignature;
 
         internal override void Initialize()
         {
@@ -59,6 +64,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             base.OnDestroy();
             _showTextureInfo.Clear();
             _showTextureInfo = null;
+            _allTextureInfo?.Clear();
+            _allTextureInfo = null;
+            _cacheSignature = null;
             _settingMap.Clear();
             _settingMap = null;
             _ruleView = null;
@@ -95,80 +103,132 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         protected override void FiltrateChanged(int index, bool fflush = false)
         {
-            #region FindAllTextures
+            if (_showTextureInfo == null || _ruleView == null) return;
+
+            Filtrates = BuildFiltrates();
+            EnsureAllTextureInfo();
+
+            _showTextureInfo.Clear();
+            // index 需落在 Filtrates 有效范围内（列表重建后 FiltrateIndex 可能已失效），越界一律按"全部"处理
+            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
+            if (Filtrates != null && index > 0 && index < Filtrates.Length)
+            {
+                string desc = Filtrates[index];
+                for (int i = 0; i < _allTextureInfo.Count; i++)
+                {
+                    if (desc.Equals(_allTextureInfo[i].AssetDesc))
+                        _showTextureInfo.Add(_allTextureInfo[i]);
+                }
+            }
+            else
+            {
+                _showTextureInfo.AddRange(_allTextureInfo);
+            }
+
+            ListCount = _showTextureInfo.Count;
+        }
+
+        protected override void Refresh()
+        {
+            // 只有用户显式点"刷新"才丢弃缓存做全量重扫
+            _allTextureInfo = null;
+            _cacheSignature = null;
+            FiltrateChanged(FiltrateIndex, true);
+        }
+
+        private string[] BuildFiltrates()
+        {
             List<string> filtrates = new List<string>
             {
                 "ALL"
             };
+
+            _settingMap.Clear();
+            if (_ruleView.Settings != null)
+            {
+                for (int i = 0; i < _ruleView.Settings.Count; i++)
+                {
+                    _settingMap[_ruleView.Settings[i].AssetDesc] = _ruleView.Settings[i];
+                    filtrates.Add(_ruleView.Settings[i].AssetDesc);
+                }
+            }
+            return filtrates.ToArray();
+        }
+
+        private void EnsureAllTextureInfo()
+        {
+            #region FindAllTextures
             List<string> filePaths = new List<string>();
             Dictionary<TextureSetting, string[]> fileMaps = new Dictionary<TextureSetting, string[]>();
+            StringBuilder signature = new StringBuilder();
 
             int count = 0;
             if (_ruleView.Settings != null)
             {
-                _settingMap.Clear();
                 for (int i = 0; i < _ruleView.Settings.Count; i++)
                 {
-                    _settingMap[_ruleView.Settings[i].AssetDesc] = _ruleView.Settings[i];
+                    TextureSetting setting = _ruleView.Settings[i];
                     filePaths.Clear();
-                    for (int j = 0; j < _ruleView.Settings[i].Folder.Count; j++)
+                    for (int j = 0; j < setting.Folder.Count; j++)
                     {
-                        string rootFolder = _ruleView.Settings[i].Folder[j];
+                        string rootFolder = setting.Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.jpg", SearchOption.AllDirectories);
                         // Directory.GetFiles 返回绝对路径，AssetImporter 只接受 Assets/... 相对路径
                         // Directory.GetFiles returns absolute paths; AssetImporter only accepts Assets/... paths
                         for (int k = 0; k < fileArr.Length; k++)
+                        {
                             filePaths.Add(ToAssetPath(fileArr[k]));
+                            AppendFileSignature(signature, fileArr[k]);
+                        }
                         count += fileArr.Length;
 
                         fileArr = Directory.GetFiles(rootFolder, "*.png", SearchOption.AllDirectories);
                         for (int k = 0; k < fileArr.Length; k++)
+                        {
                             filePaths.Add(ToAssetPath(fileArr[k]));
+                            AppendFileSignature(signature, fileArr[k]);
+                        }
                         count += fileArr.Length;
                     }
-                    fileMaps[_ruleView.Settings[i]] = filePaths.ToArray();
-                    filtrates.Add(_ruleView.Settings[i].AssetDesc);
+                    fileMaps[setting] = filePaths.ToArray();
+                    // MipMaps 参与对齐判定与显示，规则被改过必须让缓存失效
+                    signature.Append(setting.AssetDesc).Append('|').Append(setting.MipMaps).Append('#');
                 }
             }
-            Filtrates = filtrates.ToArray();
+
+            string newSignature = signature.ToString();
+            if (_allTextureInfo != null && newSignature == _cacheSignature) return;
 
             int curFileIndex = 0;
-            _showTextureInfo.Clear();
+            _allTextureInfo = new List<TextureInformation>();
             foreach (TextureSetting msb in fileMaps.Keys)
             {
                 string[] childFiles = fileMaps[msb];
                 for (int i = 0; i < childFiles.Length; i++)
                 {
                     curFileIndex++;
-                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("Holdon"), curFileIndex / (float)count);
+                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("Holdon"), count > 0 ? curFileIndex / (float)count : 0f);
                     TextureInformation asset = GetTextureInformation(childFiles[i]);
                     asset.AssetDesc = msb.AssetDesc;
-                    _showTextureInfo.Add(asset);
+                    _allTextureInfo.Add(asset);
                 }
             }
-            ListCount = curFileIndex;
+            _cacheSignature = newSignature;
             EditorUtility.ClearProgressBar();
 
             #endregion
-
-            // index 需落在 Filtrates 有效范围内（列表刷新后 FiltrateIndex 可能已失效）
-            // OnDestroy 后 Filtrates 会被置 null，守卫本身也不能解引用它
-            if (Filtrates == null || index <= 0 || index >= Filtrates.Length)
-                return;
-
-            for (int i = _showTextureInfo.Count - 1; i >= 0; i--)
-            {
-                if (!Filtrates[index].Equals(_showTextureInfo[i].AssetDesc))
-                    _showTextureInfo.RemoveAt(i);
-            }
-            ListCount = _showTextureInfo.Count;
-
         }
 
-        protected override void Refresh()
+        /// <summary>
+        /// 缓存签名：文件路径 + 文件与 .meta 的最后写入时间。
+        /// <para>导入设置写在 .meta 里，只看贴图文件本身的时间戳会让"改了 MipMaps/MaxSize"漏掉。</para>
+        /// </summary>
+        private static void AppendFileSignature(StringBuilder signature, string fullPath)
         {
-            FiltrateChanged(FiltrateIndex, true);
+            signature.Append(fullPath).Append('|')
+                .Append(File.GetLastWriteTimeUtc(fullPath).Ticks).Append('|')
+                .Append(File.GetLastWriteTimeUtc(fullPath + ".meta").Ticks).Append(';');
         }
 
         protected override void RuleViewOnGUI()
@@ -327,7 +387,8 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 MaxSize = texImp != null ? texImp.maxTextureSize : 0,
             };
 
-            textrue.MemorySize = ComputeMemory(t2d != null ? t2d.format : TextureFormat.ARGB32, textrue.Width, textrue.Height);
+            textrue.MemorySize = ComputeMemory(t2d != null ? t2d.format : TextureFormat.ARGB32, textrue.Width,
+                textrue.Height, textrue.MipMaps);
             textrue.MemoryText = textrue.MemorySize >= 1024 ?
                 string.Format("{0:F}MB", textrue.MemorySize / 1024) :
                 string.Format("{0:F}KB", textrue.MemorySize);
@@ -337,22 +398,83 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
         /// <summary>
         /// Compute memory.
-        /// <para>计算内存大小</para>
+        /// <para>计算内存大小（KB）：格式每像素字节数 × 宽 × 高，启用 mipmap 时再乘 4/3。</para>
         /// </summary>
-        private float ComputeMemory(TextureFormat format, int width, int height)
+        private float ComputeMemory(TextureFormat format, int width, int height, bool mipmaps)
         {
             float colorByte = 4;
             switch (format)
             {
+                case TextureFormat.Alpha8:
+                case TextureFormat.R8:
+                    colorByte = 1;
+                    break;
                 case TextureFormat.ARGB4444:
                 case TextureFormat.RGB565:
+                case TextureFormat.RGBA4444:
+                case TextureFormat.R16:
+                case TextureFormat.RHalf:
                     colorByte = 2;
                     break;
+                case TextureFormat.RGB24:
+                    colorByte = 3;
+                    break;
+                case TextureFormat.RGBA32:
+                case TextureFormat.ARGB32:
+                case TextureFormat.BGRA32:
+                case TextureFormat.RGB9e5Float:
+                case TextureFormat.RGHalf:
+                case TextureFormat.RFloat:
+                    colorByte = 4;
+                    break;
+                case TextureFormat.RGBAHalf:
+                case TextureFormat.RGFloat:
+                    colorByte = 8;
+                    break;
+                case TextureFormat.RGBAFloat:
+                    colorByte = 16;
+                    break;
+                // 压缩格式：按每像素比特数折算
+                case TextureFormat.DXT1:
+                case TextureFormat.BC4:
                 case TextureFormat.ETC_RGB4:
+                case TextureFormat.ETC2_RGB:
+                case TextureFormat.PVRTC_RGB4:
+                case TextureFormat.PVRTC_RGBA4:
                     colorByte = 0.5f;
                     break;
+                case TextureFormat.DXT5:
+                case TextureFormat.BC5:
+                case TextureFormat.BC6H:
+                case TextureFormat.BC7:
+                case TextureFormat.ETC2_RGBA8:
+                case TextureFormat.ASTC_4x4:
+                    colorByte = 1;
+                    break;
+                case TextureFormat.ASTC_5x5:
+                    colorByte = 0.8f;
+                    break;
+                case TextureFormat.ASTC_6x6:
+                    colorByte = 0.56f;
+                    break;
+                case TextureFormat.ASTC_8x8:
+                    colorByte = 0.25f;
+                    break;
+                case TextureFormat.ASTC_10x10:
+                    colorByte = 0.16f;
+                    break;
+                case TextureFormat.ASTC_12x12:
+                    colorByte = 0.11f;
+                    break;
+                case TextureFormat.PVRTC_RGB2:
+                case TextureFormat.PVRTC_RGBA2:
+                    colorByte = 0.25f;
+                    break;
             }
-            return colorByte * width * height / 1024;
+
+            // mipmap 链约占额外 1/3
+            float mipFactor = mipmaps ? 4f / 3f : 1f;
+            return colorByte * width * height * mipFactor / 1024;
         }
     }
 }

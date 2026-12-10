@@ -283,8 +283,11 @@ namespace EasyFramework.Localization.Edit
         }
 
         // 从磁盘读取 value 表（文件不存在时返回空表而不是 null，便于直接进入导出流程）
-        internal static LocalizationValueTable Load(string language)
+        // ok=false 表示表存在但读不出来（标记行缺失 / 缺列 / 解码失败 / IO 异常）：此时表内容不可信，
+        // 调用方必须放弃写盘，否则会用空表把已填译文整体覆盖掉
+        internal static LocalizationValueTable Load(string language, out bool ok)
         {
+            ok = true;
             var table = new LocalizationValueTable
             {
                 language = language,
@@ -297,6 +300,7 @@ namespace EasyFramework.Localization.Edit
             var readPath = File.Exists(table.path) ? table.path
                 : File.Exists(legacyPath) ? legacyPath : null;
 
+            // 文件不存在属正常的首次导出，不是失败
             if (readPath == null) return table;
 
             if (readPath != table.path && LegacyWarned.Add(language))
@@ -314,7 +318,11 @@ namespace EasyFramework.Localization.Edit
                 // 检测到非 UTF-8 时重写为 UTF-8 BOM，让 Excel / 本面板 / Luban 三方后续读取保持一致
                 var raw = File.ReadAllBytes(readPath);
                 var (text, healed) = DecodeWithHealing(raw, readPath);
-                if (text == null) return table;
+                if (text == null)
+                {
+                    ok = false;
+                    return table;
+                }
 
                 if (healed)
                 {
@@ -345,6 +353,7 @@ namespace EasyFramework.Localization.Edit
                         "[ Localization ] value table is malformed (missing Luban marker rows), treated as empty: {0}\n" +
                         "Re-export it from the panel; do not add or remove marker rows by hand.",
                         readPath));
+                    ok = false;
                     return table;
                 }
 
@@ -360,6 +369,7 @@ namespace EasyFramework.Localization.Edit
                         "[ Localization ] value 表缺少 {0} 或 {1} 列，已按空表处理：{2}",
                         "[ Localization ] value table is missing the {0} or {1} column, treated as empty: {2}",
                         ColKey, ColValue, readPath));
+                    ok = false;
                     return table;
                 }
 
@@ -393,6 +403,7 @@ namespace EasyFramework.Localization.Edit
                     "[ Localization ] 读取 value 表失败：{0}\n{1}",
                     "[ Localization ] Failed to read the value table: {0}\n{1}",
                     readPath, e.Message));
+                ok = false;
             }
 
             return table;
@@ -593,7 +604,15 @@ namespace EasyFramework.Localization.Edit
             }
 
             // 先读旧表拿到已有译文，再按清单顺序重建
-            var old = LocalizationValueTable.Load(language);
+            var old = LocalizationValueTable.Load(language, out bool oldLoaded);
+            if (!oldLoaded)
+            {
+                // 旧表读不出来时绝不能写盘：空表 + 全量重建 = 把已填译文整体清空
+                D.Error(LC.Format("Localization.ExportBlockedLoadFailed", language, report.path));
+                report.success = false;
+                return report;
+            }
+
             var oldValues = old.BuildValueMap();
 
             var fresh = new List<LocalizationValueRow>();

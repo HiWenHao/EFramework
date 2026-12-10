@@ -77,6 +77,31 @@ namespace EasyFramework.Edit.Windows
             Refresh();
         }
 
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+
+            // 自动刷新必须发生在两次 GUI pass 之间：放在 OnSmartGUI 里时，deadline 落在 Layout 内
+            // 会让 Layout 画 N 行、Repaint 画 M 行，抛 Mismatched LayoutGroup
+            EditorApplication.update += OnEditorUpdate;
+        }
+
+        protected override void OnDisable()
+        {
+            EditorApplication.update -= OnEditorUpdate;
+
+            base.OnDisable();
+        }
+
+        private void OnEditorUpdate()
+        {
+            if (!_autoRefresh || EditorApplication.timeSinceStartup < _nextRefresh)
+                return;
+
+            Refresh();
+            Repaint();
+        }
+
         protected override void OnSmartGUI()
         {
             DrawToolbar();
@@ -90,7 +115,6 @@ namespace EasyFramework.Edit.Windows
             }
 
             DrawList();
-            TickAutoRefresh();
         }
 
         #endregion
@@ -231,15 +255,6 @@ namespace EasyFramework.Edit.Windows
         {
             _snapshot = new List<ISingleton>(EFC.GetAllSingletons());
             _nextRefresh = EditorApplication.timeSinceStartup + AutoRefreshInterval;
-        }
-
-        private void TickAutoRefresh()
-        {
-            if (!_autoRefresh || EditorApplication.timeSinceStartup < _nextRefresh)
-                return;
-
-            Refresh();
-            Repaint();
         }
 
         private FieldInfo[] GetFields(Type type)

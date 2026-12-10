@@ -216,6 +216,8 @@ namespace EasyFramework.Ui
         private bool _layoutAnimSkipSizeRestore;
         // 正在刷新中 / Refresh in progress
         private bool _refreshing;
+        // 刷新期间登记的待补做全量重建 / Pending full rebuild registered during a refresh
+        private bool _pendingRebuild;
         // 是否已注册 scroll 监听 / Whether the scroll listener is registered
         private bool _scrollListenerAdded;
         // 是否已向 PoolManager 注册池 / Whether the pool is registered with PoolManager
@@ -306,6 +308,7 @@ namespace EasyFramework.Ui
             // 复位瞬时状态，避免禁用/启用窗口内动画标志残留吞掉首个滚动刷新
             _animating = false;
             _refreshing = false;
+            _pendingRebuild = false;
         }
 
         private void OnDestroy()
@@ -427,6 +430,13 @@ namespace EasyFramework.Ui
             finally
             {
                 _refreshing = false;
+
+                // 刷新期间业务回调登记的重建意图：此刻已无外层遍历在跑，可以安全执行
+                if (_pendingRebuild)
+                {
+                    _pendingRebuild = false;
+                    FullRebuild();
+                }
             }
         }
 
@@ -577,6 +587,13 @@ namespace EasyFramework.Ui
         public void RefreshItem(int index)
         {
             if (!IsInitialized || index < 0 || index >= _itemSizes.Count) return;
+            // 回调里重入同样会改写 _activeItems，破坏外层遍历；与 FullRebuild 一致改为延后
+            if (_refreshing)
+            {
+                _pendingRebuild = true;
+                return;
+            }
+
             var go = FindActiveByIndex(index);
             if (go == null) return;
             var ai = new ActiveItem

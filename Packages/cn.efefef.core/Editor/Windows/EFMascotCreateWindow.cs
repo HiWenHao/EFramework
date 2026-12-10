@@ -49,6 +49,10 @@ namespace EasyFramework.Edit.Windows
         public static void OpenWindow()
         {
             var window = GetWindow<EFMascotCreateWindow>(true, LC.Combine("Core.MascotCreateWindow"), true);
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            if (window == null)
+                return;
+
             window.minSize = new Vector2(420f, 150f);
         }
 

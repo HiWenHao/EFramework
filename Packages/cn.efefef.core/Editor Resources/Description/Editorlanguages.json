@@ -2391,6 +2391,294 @@
         "Rule [{0}] will be deleted; this cannot be undone once the config file is saved. Continue?",
         "将删除规则 [{0}]，保存配置文件后不可恢复。是否继续？"
       ]
+    },
+    {
+      "name": "Ppe_PlistReadFailed",
+      "desc": "读取 plist 失败错误",
+      "array": [
+        "[PlayerPrefsEditor] Failed to read the plist [{0}]: {1}",
+        "[PlayerPrefsEditor] 读取 plist [{0}] 失败：{1}"
+      ]
+    },
+    {
+      "name": "Ppe_PlistReadFailedHint",
+      "desc": "读取 plist 失败面板提示",
+      "array": [
+        "Failed to read the PlayerPrefs plist; the list keeps the last data that was read successfully. Fix or delete the file and reopen the window.",
+        "读取 PlayerPrefs plist 失败，列表保留上次成功读取的数据。请修复或删除该文件后重新打开窗口。"
+      ]
+    },
+    {
+      "name": "Ppe_PlistReadFailedImport",
+      "desc": "源 plist 读取失败取消导入",
+      "array": [
+        "[PlayerPrefsEditor] The source plist could not be read; import cancelled.",
+        "[PlayerPrefsEditor] 源 plist 读取失败，已取消导入。"
+      ]
+    },
+    {
+      "name": "Ppe_TypeUnknown",
+      "desc": "无法识别的加密类型列显示",
+      "array": [
+        "unknown",
+        "未知"
+      ]
+    },
+    {
+      "name": "Stw_ScanDependenciesProgress",
+      "desc": "扫描预制体依赖进度条",
+      "array": [
+        "Scanning prefab dependencies {0}/{1}",
+        "正在扫描预制体依赖 {0}/{1}"
+      ]
+    },
+    {
+      "name": "Stw_ScanDependenciesCancelled",
+      "desc": "依赖扫描被用户取消",
+      "array": [
+        "[Script Tools] Dependency scan cancelled at {0}/{1}; partial results are kept.",
+        "[Script Tools] 依赖扫描在 {0}/{1} 处被取消，已保留扫描到的部分结果。"
+      ]
+    },
+    {
+      "name": "Ppc_MissingScript",
+      "desc": "缺失脚本组件的显示名",
+      "array": [
+        "Missing Script",
+        "缺失脚本"
+      ]
+    },
+    {
+      "name": "Ppc_NotPrefabAssetTitle",
+      "desc": "对比对象不是预制体资源时的弹窗标题",
+      "array": [
+        "Not a prefab asset",
+        "不是预制体资源"
+      ]
+    },
+    {
+      "name": "Ppc_NotPrefabAssetMessage",
+      "desc": "对比对象不是预制体资源时的弹窗正文",
+      "array": [
+        "Both sides must be prefab assets in the Project window. Scene objects and other non-asset objects cannot be compared.",
+        "两侧都必须是 Project 窗口中的预制体资源，场景对象等非资源对象无法比较。"
+      ]
+    },
+    {
+      "name": "Ppc_CompareFailed",
+      "desc": "对比失败日志",
+      "array": [
+        "[Prefabs Compare] Compare failed: {0}",
+        "[Prefabs Compare] 对比失败：{0}"
+      ]
+    },
+    {
+      "name": "Bac_NoPrefabAssets",
+      "desc": "打包时未收集到任何预制体",
+      "array": [
+        "[BuildAssetsCommand] No prefab was found under {0}; the AssetBundle was not built.",
+        "[BuildAssetsCommand] 在 {0} 下没有找到任何预制体，未构建 AssetBundle。"
+      ]
+    },
+    {
+      "name": "Bac_BuildAssetBundlesFailed",
+      "desc": "AssetBundle 构建失败",
+      "array": [
+        "[BuildAssetsCommand] BuildPipeline.BuildAssetBundles returned null; the AssetBundle build failed.",
+        "[BuildAssetsCommand] BuildPipeline.BuildAssetBundles 返回 null，AssetBundle 构建失败。"
+      ]
+    },
+    {
+      "name": "Bac_CopyAssetBundleFailed",
+      "desc": "复制 AssetBundle 到 StreamingAssets 失败",
+      "array": [
+        "[BuildAssetsCommand] Failed to copy the AssetBundle {0} -> {1}.",
+        "[BuildAssetsCommand] 复制 AssetBundle 失败：{0} -> {1}。"
+      ]
+    },
+    {
+      "name": "Core.InspectorTargetMissing",
+      "desc": "Inspector 目标已不存在",
+      "array": [
+        "The inspected target no longer exists (destroyed at runtime, or its type does not match this Inspector).",
+        "检查目标已不存在（运行期被销毁，或其类型与本 Inspector 不匹配）。"
+      ]
+    },
+    {
+      "name": "Core.InspectorRefreshFailed",
+      "desc": "Inspector 自动刷新失败日志",
+      "array": [
+        "[Inspector] {0} auto refresh failed and has been stopped: {1}",
+        "[Inspector] {0} 自动刷新失败并已停止：{1}"
+      ]
+    },
+    {
+      "name": "Core.InspectorRefreshFailedHint",
+      "desc": "Inspector 自动刷新已停止的面板提示",
+      "array": [
+        "Auto refresh stopped because the last refresh threw an exception. Fix the cause and click the manual refresh button to retry.",
+        "上一次刷新抛出异常，自动刷新已停止。请排除原因后点击手动刷新重试。"
+      ]
+    },
+    {
+      "name": "Core.DecoratorEditorCreateFailed",
+      "desc": "装饰编辑器实例创建失败",
+      "array": [
+        "[DecoratorEditor] Could not create the decorated editor instance for {0}; falling back to the default Inspector.",
+        "[DecoratorEditor] 无法为 {0} 创建装饰编辑器实例，已降级为默认 Inspector。"
+      ]
+    },
+    {
+      "name": "Core.DecoratorEditorTypeUnresolved",
+      "desc": "装饰编辑器类型解析失败",
+      "array": [
+        "[DecoratorEditor] Could not resolve the decorated editor type \"{0}\"; falling back to the default Inspector.",
+        "[DecoratorEditor] 无法解析装饰编辑器类型「{0}」，已降级为默认 Inspector。"
+      ]
+    },
+    {
+      "name": "Ppe_ImportSkippedUnknownType",
+      "desc": "导入 PlayerPrefs 时类型无法判定而跳过的键",
+      "array": [
+        "[ PlayerPrefsEditor ] Skipped {0} imported key(s) whose type could not be determined: {1}",
+        "[ PlayerPrefsEditor ] 已跳过 {0} 个类型无法判定的导入键：{1}"
+      ]
+    },
+    {
+      "name": "Core.InputWindowCallbackLost",
+      "desc": "输入窗口的确认回调在域重载后丢失",
+      "array": [
+        "[ CustomInputWindow ] The confirm callback was lost (domain reload); the window has been closed. Please open it again.",
+        "[ CustomInputWindow ] 确认回调已丢失（域重载），窗口已关闭，请重新打开。"
+      ]
+    },
+    {
+      "name": "Stw_SkippedLossyDecode",
+      "desc": "脚本无法无损解码时跳过，避免写盘损坏原文件",
+      "array": [
+        "[ ScriptToolkit ] Skipped {0}: its encoding cannot be decoded losslessly (likely GBK/ANSI without BOM). Convert it to UTF-8 first.",
+        "[ ScriptToolkit ] 已跳过 {0}：该文件无法无损解码（很可能是无 BOM 的 GBK/ANSI），请先转换为 UTF-8。"
+      ]
+    },
+    {
+      "name": "Stw_UpdateModifyNone",
+      "desc": "选中的文件里没有可更新的修改信息头部",
+      "array": [
+        "[ ScriptToolkit ] No selected file contains a modify-info header to update.",
+        "[ ScriptToolkit ] 选中的文件里没有可更新的修改信息头部。"
+      ]
+    },
+    {
+      "name": "Stw_UpdateModifyTitle",
+      "desc": "更新修改信息确认弹窗标题",
+      "array": [
+        "Update Modify Info",
+        "更新修改信息"
+      ]
+    },
+    {
+      "name": "Stw_FileEqualsCsharp",
+      "desc": "请选择类型为c#的文件，扩展名为 '.cs'",
+      "array": [
+        "Please select the files of type C# with the extension '.cs'.",
+        "请选择类型为c#的文件，扩展名为 '.cs'。"
+      ]
+    },
+    {
+      "name": "Stw_UpdateModifyConfirm",
+      "desc": "批量改写脚本头部前的确认",
+      "array": [
+        "About to rewrite the modify-info header of {0} script(s). If the write operation fails, a .bak backup file will be generated beside each file. This cannot be undone. Continue?\n\n{1}",
+        "即将改写 {0} 个脚本的修改信息头部，写盘失败则会在每个文件旁生成 .bak 备份。该操作不可撤销，是否继续？\n\n{1}"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressTitle",
+      "desc": "批量压缩动画确认弹窗标题",
+      "array": [
+        "Compress Animation Clips",
+        "压缩动画剪辑"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressConfirm",
+      "desc": "批量压缩动画前的确认",
+      "array": [
+        "About to rewrite {0} animation clip(s) in place: Transform scale curves are removed and key precision is truncated. This cannot be undone. Continue?",
+        "即将原地改写 {0} 个动画剪辑：会删除 Transform 的缩放曲线并截断关键帧精度。该操作不可撤销，是否继续？"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressImportedSkipped",
+      "desc": "跳过 FBX 导入的动画剪辑",
+      "array": [
+        "[ AnimationsToolkit ] Skipped {0}: it is a clip imported from an FBX; edits would be lost on reimport. Extract it to a .anim first.",
+        "[ AnimationsToolkit ] 已跳过 {0}：该剪辑由 FBX 导入，改动会在下次导入时被覆盖，请先提取为 .anim。"
+      ]
+    },
+    {
+      "name": "Core.AnimCompressCurvePropMissing",
+      "desc": "动画剪辑上找不到序列化曲线数组属性",
+      "array": [
+        "[ AnimationsToolkit ] Clip {0}: serialized property {1} was not found; skipped.",
+        "[ AnimationsToolkit ] 剪辑 {0}：未找到序列化属性 {1}，已跳过。"
+      ]
+    },
+    {
+      "name": "Core.AssetsSwitchPathRejected",
+      "desc": "资源开关拒绝越界路径",
+      "array": [
+        "[AssetsSwitch] Refusing to operate on a path outside the allowed root: {0} (root: {1})",
+        "[AssetsSwitch] 拒绝操作不在允许根目录内的路径：{0}（根目录：{1}）"
+      ]
+    },
+    {
+      "name": "Core.AssetsSwitchLineUnsafe",
+      "desc": "资源开关拒绝改写不安全的源码行",
+      "array": [
+        "[AssetsSwitch] Refusing to toggle the comment on {0} line {1} ({2}): the line cannot be commented safely. No file was changed.",
+        "[AssetsSwitch] 拒绝改写 {0} 第 {1} 行（{2}）：该行无法安全地注释，文件未被修改。"
+      ]
+    },
+    {
+      "name": "Stw_AlreadyUtf8",
+      "desc": "脚本已是 UTF-8，无需转换",
+      "array": [
+        "[ ScriptToolkit ] Already UTF-8, no conversion needed: {0}",
+        "[ ScriptToolkit ] 已是 UTF-8，无需转换：{0}"
+      ]
+    },
+    {
+      "name": "Stw_ConvertedUtf8",
+      "desc": "脚本已转换为 UTF-8",
+      "array": [
+        "[ ScriptToolkit ] Converted to UTF-8: {0}",
+        "[ ScriptToolkit ] 已转换为 UTF-8：{0}"
+      ]
+    },
+    {
+      "name": "Stw_ConvertEncodingFailed",
+      "desc": "转换脚本编码失败",
+      "array": [
+        "[ ScriptToolkit ] Failed to convert encoding: {0}\n{1}",
+        "[ ScriptToolkit ] 转换编码失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Stw_UpdateModifyFailed",
+      "desc": "更新脚本修改信息失败",
+      "array": [
+        "[ ScriptToolkit ] Failed to update modify info: {0}\n{1}",
+        "[ ScriptToolkit ] 更新修改信息失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Stw_FileNotFound",
+      "desc": "脚本文件不存在",
+      "array": [
+        "File not found: {0}",
+        "未找到文件：{0}"
+      ]
     }
   ]
 }

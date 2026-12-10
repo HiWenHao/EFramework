@@ -59,6 +59,8 @@ namespace EasyFramework.Pool.Editor
         private List<GameObjectPoolInfo> _gameObjectPoolInfos;
 
         private bool _openDebug;
+        private bool _lastOpenDebug;
+        private bool _openDebugInitialized;
         private bool _showObjectPools = true;
         private bool _showGameObjectPools = true;
 
@@ -98,6 +100,7 @@ namespace EasyFramework.Pool.Editor
 
             _objectPoolInfos = new List<ObjectPoolInfo>();
             _gameObjectPoolInfos = new List<GameObjectPoolInfo>();
+            _openDebugInitialized = false;
         }
 
         protected override void OnEditorUpdate()
@@ -185,8 +188,22 @@ namespace EasyFramework.Pool.Editor
                 return;
             }
 
+            // 运行时状态是唯一真源：首次进入用运行时值初始化开关，之后只在用户改动时回写，
+            // 避免每帧无条件 SetOpenDebug 对运行时产生高频副作用
+            if (!_openDebugInitialized)
+            {
+                _openDebug = Target.OpenDebug;
+                _lastOpenDebug = _openDebug;
+                _openDebugInitialized = true;
+            }
+
             _openDebug = EditorGUILayout.ToggleLeft(LC.Combine("Core.OpenDebug"), _openDebug);
-            Target.SetOpenDebug(_openDebug);
+            if (_openDebug != _lastOpenDebug)
+            {
+                _lastOpenDebug = _openDebug;
+                Target.SetOpenDebug(_openDebug);
+            }
+
             if (_openDebug && GUILayout.Button("Dump Leaks"))
             {
                 Target.DumpAllLeaks();

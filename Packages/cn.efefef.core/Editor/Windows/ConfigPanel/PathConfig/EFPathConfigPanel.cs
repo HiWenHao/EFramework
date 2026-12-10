@@ -97,7 +97,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     if (exit)
                     {
                         property.stringValue = path;
-                        SaveAndRefresh();
+                        // 代码直接改属性不会让 ChangeCheckScope 变脏，必须当场应用；
+                        // 落盘交给 OnDestroy 的 FlushConfig，不在 GUI 回调里触发全工程刷新
+                        ApplyAndMarkDirty();
                     }
                     else
                         EditorUtility.DisplayDialog(LC.Combine("Core.PathSelectError"),

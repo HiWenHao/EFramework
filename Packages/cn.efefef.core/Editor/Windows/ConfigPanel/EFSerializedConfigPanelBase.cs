@@ -57,8 +57,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         }
 
         /// <summary>
-        /// 若本帧有改动则应用 SerializedConfig 并保存刷新（统一收口）
-        /// <para>Apply SerializedConfig and save/refresh when changed this frame.</para>
+        /// 若本帧有改动则应用 SerializedConfig 并把资产标记为脏（不落盘、不触发资产刷新）
+        /// <para>Apply SerializedConfig and mark the asset dirty when changed this frame (no save, no asset refresh).</para>
         /// </summary>
         /// <param name="changed">ChangeCheckScope.changed<para>The ChangeCheckScope.changed flag.</para></param>
         /// <param name="withoutUndo">是否无撤销记录<para>Whether to apply without an undo entry.</para></param>
@@ -69,17 +69,35 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             if (withoutUndo)
                 SerializedConfig?.ApplyModifiedPropertiesWithoutUndo();
             SerializedConfig?.ApplyModifiedProperties();
-            SaveAndRefresh();
+            MarkConfigDirty();
         }
 
         /// <summary>
-        /// 保存并刷新（OnDestroy 中调用，避免未落盘的改动丢失）
-        /// <para>Save and refresh; call from OnDestroy to flush pending changes.</para>
+        /// 应用挂起的序列化改动并标记资产为脏（供 GUI 回调里直接改属性时使用，避免在 OnGUI 内触发全工程刷新）
+        /// <para>Apply pending serialized changes and mark the asset dirty (for code that sets properties inside a GUI callback).</para>
+        /// </summary>
+        protected void ApplyAndMarkDirty()
+        {
+            SerializedConfig?.ApplyModifiedProperties();
+            MarkConfigDirty();
+        }
+
+        /// <summary>
+        /// 保存配置（OnDestroy 中调用，避免未落盘的改动丢失）
+        /// <para>Save the config; call from OnDestroy to flush pending changes.</para>
         /// </summary>
         protected void FlushConfig()
         {
             SerializedConfig?.ApplyModifiedProperties();
-            SaveAndRefresh();
+            MarkConfigDirty();
+            // 只落盘：关闭/切换面板时不需要（也不应该）再触发一次全工程资产扫描
+            AssetDatabase.SaveAssets();
+        }
+
+        private void MarkConfigDirty()
+        {
+            if (SerializedConfig != null && SerializedConfig.targetObject != null)
+                EditorUtility.SetDirty(SerializedConfig.targetObject);
         }
 
         #endregion

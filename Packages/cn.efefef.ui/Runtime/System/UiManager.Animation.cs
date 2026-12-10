@@ -237,10 +237,54 @@ namespace EasyFramework.Ui
                     beforeAnim?.Invoke();
                 }
             }
+            catch (Exception e)
+            {
+                // 业务 Enable / beforeAnim 抛异常：视图已入栈、已激活，并被钉在入场动画起始姿态
+                // （0 缩放 / 屏外偏移），而动画从未启动、OpenViewCore 的排他收尾也不会执行
+                // → 界面卡在一个不可见的视图上，且后续 OpenView 同类型视窗会被它挡住。
+                // 仅当本次 CTS 仍是注册中的那一个时才回滚：回调里重入开/关同一视图会注册新 CTS，
+                // 此时视图已由新流程接管，回滚会与之打架。
+                if (ViewAnimationCts.TryGetValue(uiView, out var current) && ReferenceEquals(current, cts))
+                {
+                    try
+                    {
+                        RollbackFailedViewEnable(uiView, isChild);
+                    }
+                    catch (Exception rollbackError)
+                    {
+                        // 回滚本身失败不能掩盖原始异常
+                        D.Error("[ UiManager ] Rollback after failed Enable of [" + uiView.GetType().Name +
+                                "] threw: " + rollbackError.Message);
+                    }
+                }
+
+                D.Error("[ UiManager ] Enable of [" + uiView.GetType().Name + "] threw: " + e.Message);
+                throw;
+            }
             finally
             {
                 EndViewAnimation(uiView, cts);
             }
+        }
+
+        /// <summary>
+        /// 打开链路失败回滚：把已入栈、已激活、被钉在入场动画起始姿态的视图收回到未打开状态。
+        /// <para>Rolls back a failed open: returns the pushed/activated view pinned at the open-animation start pose to the closed state.</para>
+        /// </summary>
+        /// <param name="uiView">目标视窗<para>The target view</para></param>
+        /// <param name="isChild">是否为子面板模式<para>Whether this is a child view</para></param>
+        private void RollbackFailedViewEnable(IUiView uiView, bool isChild)
+        {
+            if (uiView == null || uiView.View == null || uiView.View.gameObject == null) return;
+
+            // 复位入场动画起始姿态（0 缩放 / 屏外偏移），否则回缓存或复用后界面不可见
+            ResetViewTransform(uiView);
+
+            // callDisable 传 false：Enable 已抛异常，再触发 Disable 可能二次抛出并掩盖原始异常
+            if (isChild)
+                CloseChildView(uiView, false);
+            else
+                ViewClose(uiView, true, false, false);
         }
 
         /// <summary>

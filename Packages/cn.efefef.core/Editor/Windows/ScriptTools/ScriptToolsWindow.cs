@@ -78,6 +78,10 @@ namespace EasyFramework.Windows.ScriptTools
         private static void OpenWindow()
         {
             ScriptToolsWindow window = GetWindow<ScriptToolsWindow>(false, "Script Tools");
+            // 基类的安全 GetWindow 在刷新/编译期间返回 null，需判空避免空引用
+            if (window == null)
+                return;
+
             window.minSize = new Vector2(360.0f, 200.0f);
             window.Show();
         }
@@ -201,7 +205,9 @@ namespace EasyFramework.Windows.ScriptTools
             {
                 _dependenciesScroll = EditorGUILayout.BeginScrollView(_dependenciesScroll);
 
-                for (int i = 0; i < _dependenciesMaxCount; i++)
+                // 计数与实际结果数不一致时（异常中断后的残留状态）按较小值绘制，避免越界
+                int resultCount = Math.Min(_dependenciesMaxCount, _results.Count);
+                for (int i = 0; i < resultCount; i++)
                 {
                     string res = _results[i];
                     EditorGUILayout.BeginHorizontal(EditorStyles.boldLabel);
@@ -228,22 +234,44 @@ namespace EasyFramework.Windows.ScriptTools
             string[] allPrefabs = GetAllPrefabs();
 
             _results.Clear();
-            _dependenciesMaxCount = allPrefabs.Length;
-            for (int i = 0; i < _dependenciesMaxCount; i++)
+            // 先归零再扫描：循环中途抛异常时不能让 _dependenciesMaxCount 大于 _results.Count，
+            // 否则 DependenciesListInfoShow 的 _results[i] 必然越界，重试也会复现同一个异常
+            _dependenciesMaxCount = 0;
+            try
             {
-                string prefab = allPrefabs[i];
-                string[] single = { prefab };
-                string[] dependencies = AssetDatabase.GetDependencies(single, _shouldRecurse);
-                foreach (string dependentAsset in dependencies)
+                for (int i = 0; i < allPrefabs.Length; i++)
                 {
-                    if (dependentAsset == targetPath)
+                    string prefab = allPrefabs[i];
+                    if (EditorUtility.DisplayCancelableProgressBar(
+                            LC.Format("Stw_ScanDependenciesProgress", i + 1, allPrefabs.Length),
+                            prefab, (float)i / allPrefabs.Length))
                     {
-                        _results.Add(prefab);
+                        D.Warning(LC.Format("Stw_ScanDependenciesCancelled", i + 1, allPrefabs.Length));
+                        return;
+                    }
+
+                    string[] single = { prefab };
+                    string[] dependencies = AssetDatabase.GetDependencies(single, _shouldRecurse);
+                    foreach (string dependentAsset in dependencies)
+                    {
+                        if (dependentAsset == targetPath)
+                        {
+                            _results.Add(prefab);
+                        }
                     }
                 }
             }
+            finally
+            {
+                _dependenciesMaxCount = _results.Count;
+                EditorUtility.ClearProgressBar();
+            }
+        }
 
-            _dependenciesMaxCount = _results.Count;
+        protected override void ResetWindowState()
+        {
+            _results.Clear();
+            _dependenciesMaxCount = 0;
         }
 
         public static string[] GetAllPrefabs()

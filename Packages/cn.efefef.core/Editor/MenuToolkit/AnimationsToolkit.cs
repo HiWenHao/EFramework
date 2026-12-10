@@ -3,13 +3,14 @@
  * Describe:        The class to used clip animations.
  * Author:          Faquan.Xue
  * CreationTime:    2023-04-19-17:34:01
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-01 15:48:00
- * ScriptVersion:   0.2
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-10 10:06:19
+ * ScriptVersion:   0.1
  * ===============================================
  */
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using UnityEditor;
@@ -23,6 +24,7 @@ namespace EasyFramework.Edit.MenuToolkit
         [MenuItem("Assets/EF/Animation/Compress One Clip", false, 50)]
         private static void CompressAnimation()
         {
+            var clips = new List<AnimationClip>();
             foreach (Object obj in Selection.GetFiltered(typeof(Object), SelectionMode.Assets))
             {
                 if (obj is DefaultAsset)
@@ -34,13 +36,17 @@ namespace EasyFramework.Edit.MenuToolkit
                     continue;
                 }
 
-                CullCurves(clip);
+                clips.Add(clip);
             }
+
+            if (!ConfirmCompress(clips)) return;
+            CompressBatch(clips);
         }
 
         [MenuItem("Assets/EF/Animation/Compress All Clips", false, 51)]
         private static void CompressAnimations()
         {
+            var clips = new List<AnimationClip>();
             foreach (var obj in Selection.GetFiltered<Object>(SelectionMode.Assets))
             {
                 var path = AssetDatabase.GetAssetPath(obj);
@@ -60,9 +66,74 @@ namespace EasyFramework.Edit.MenuToolkit
                     string relativePath = ToAssetPath(file.FullName);
                     if (string.IsNullOrEmpty(relativePath)) continue;
                     AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(relativePath);
-                    if (clip != null) CullCurves(clip);
+                    if (clip != null) clips.Add(clip);
                 }
             }
+
+            if (!ConfirmCompress(clips)) return;
+            CompressBatch(clips);
+        }
+
+        /// <summary>
+        /// 批量压缩前的过滤与确认：剔除 FBX 导入的 clip（改写会在下次导入时被覆盖），再让用户确认数量。
+        /// <para>Filters out FBX-imported clips and asks for confirmation before the batch rewrite.</para>
+        /// </summary>
+        private static bool ConfirmCompress(List<AnimationClip> clips)
+        {
+            for (int i = clips.Count - 1; i >= 0; i--)
+            {
+                if (!IsImportedClip(clips[i])) continue;
+
+                D.Warning(LC.Format("Core.AnimCompressImportedSkipped", AssetDatabase.GetAssetPath(clips[i])));
+                clips.RemoveAt(i);
+            }
+
+            if (clips.Count == 0) return false;
+
+            return EditorUtility.DisplayDialog(
+                LC.Combine("Core.AnimCompressTitle"),
+                LC.Format("Core.AnimCompressConfirm", clips.Count),
+                LC.Combine("Core.Continue"),
+                LC.Combine("Cancel"));
+        }
+
+        /// <summary>
+        /// clip 是否来自导入器（FBX 子资产）：这类资产的改动无法保存到工程。
+        /// </summary>
+        private static bool IsImportedClip(AnimationClip clip)
+        {
+            string path = AssetDatabase.GetAssetPath(clip);
+            if (string.IsNullOrEmpty(path)) return false;
+
+            return AssetImporter.GetAtPath(path) is ModelImporter;
+        }
+
+        /// <summary>
+        /// 批量压缩：整批包在一次资产编辑事务里，结束后统一落盘。
+        /// </summary>
+        private static void CompressBatch(List<AnimationClip> clips)
+        {
+            try
+            {
+                // 批量包裹：避免每个 clip 各自触发一次完整导入流程
+                AssetDatabase.StartAssetEditing();
+                for (int i = 0; i < clips.Count; i++)
+                {
+                    if (EditorUtility.DisplayCancelableProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"),
+                            i / (float)clips.Count))
+                        break;
+
+                    CullCurves(clips[i]);
+                }
+            }
+            finally
+            {
+                // 异常路径也必须成对收尾，否则 AssetDatabase 会一直处于锁定编辑状态
+                AssetDatabase.StopAssetEditing();
+                EditorUtility.ClearProgressBar();
+            }
+
+            AssetDatabase.SaveAssets();
         }
 
         [MenuItem("Assets/EF/Animation/Extract Clips Compress", false, 52)]
@@ -182,11 +253,18 @@ namespace EasyFramework.Edit.MenuToolkit
         private static void CullCurves(AnimationClip clip)
         {
             if (clip == null) return;
+
+            // 改的是已有资产：登记 Undo，用户可 Ctrl+Z 回退（内存中的临时 clip 无需登记）
+            if (EditorUtility.IsPersistent(clip))
+                Undo.RecordObject(clip, "Compress Animation");
+
             EditorCurveBinding[] binds = AnimationUtility.GetCurveBindings(clip);
 
             foreach (var bind in binds)
             {
-                if (bind.propertyName.Contains("Scale"))
+                // 只删 Transform 的 m_LocalScale.*：Contains("Scale") 会误伤 material._MainTex_Scale / UVScale 等无关曲线
+                if (bind.type == typeof(Transform) &&
+                    bind.propertyName.StartsWith("m_LocalScale", StringComparison.Ordinal))
                 {
                     AnimationUtility.SetEditorCurve(clip, bind, null);
                     continue;
@@ -212,11 +290,22 @@ namespace EasyFramework.Edit.MenuToolkit
             }
 
             SerializedObject so = new SerializedObject(clip);
-            so.FindProperty("m_EditorCurves").arraySize = 0;
-            so.FindProperty("m_EulerEditorCurves").arraySize = 0;
+            ClearCurveArray(so, "m_EditorCurves", clip);
+            ClearCurveArray(so, "m_EulerEditorCurves", clip);
             so.ApplyModifiedProperties();
             EditorUtility.SetDirty(clip);
-            AssetDatabase.SaveAssets();
+        }
+
+        private static void ClearCurveArray(SerializedObject so, string propertyName, AnimationClip clip)
+        {
+            SerializedProperty property = so.FindProperty(propertyName);
+            if (property == null)
+            {
+                D.Warning(LC.Format("Core.AnimCompressCurvePropMissing", clip.name, propertyName));
+                return;
+            }
+
+            property.arraySize = 0;
         }
 
         #region Helpers

@@ -299,6 +299,18 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     D.Error($"[AssetsSwitch] Source not found: {sourcePath}");
                     confirmed = false;
                 }
+                else if (!TryGetAssetPath(path, out _))
+                {
+                    // info.Name 来自可被替换的 AssetsInfo.json：目标必须落在 Assets 内，否则可越界写入
+                    D.Error(LC.Format("Core.AssetsSwitchPathRejected", path, Application.dataPath));
+                    confirmed = false;
+                }
+                else if (!IsInsideRoot(sourcePath, _assetsPath))
+                {
+                    // 源必须落在配置根内（该根在 Packages/ 下，不能用 Assets 边界判定）
+                    D.Error(LC.Format("Core.AssetsSwitchPathRejected", sourcePath, _assetsPath));
+                    confirmed = false;
+                }
                 else
                 {
                     // 导入会写入/覆盖目标目录，同样先确认
@@ -326,6 +338,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
                     if (actionSucceeded)
                     {
+                        // 源码改写失败时不得翻转 IsLoad / 落盘，否则配置与磁盘分叉
+                        bool monoSucceeded = true;
                         if (isManager)
                         {
                             string monoPath = Path.Combine(Application.dataPath,
@@ -339,8 +353,16 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                                 if (manager.MonoIndex >= 0 && manager.MonoIndex < lines.Length)
                                 {
                                     string line = lines[manager.MonoIndex];
-                                    if (isLoad && !line.TrimStart().StartsWith("//"))
+                                    if (!IsSafeToToggleComment(lines, manager.MonoIndex))
+                                    {
+                                        D.Error(LC.Format("Core.AssetsSwitchLineUnsafe",
+                                            monoPath, manager.MonoIndex, line));
+                                        monoSucceeded = false;
+                                    }
+                                    else if (isLoad && !line.TrimStart().StartsWith("//"))
+                                    {
                                         lines[manager.MonoIndex] = "//" + line;
+                                    }
                                     else if (!isLoad && line.TrimStart().StartsWith("//"))
                                     {
                                         int commentAt = line.IndexOf("//", StringComparison.Ordinal);
@@ -348,15 +370,26 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                                             ? line.Remove(commentAt, 2) : line;
                                     }
 
-                                    File.WriteAllLines(monoPath, lines);
+                                    if (monoSucceeded)
+                                    {
+                                        // 原地改源码不可撤销：先留一份 .bak
+                                        FileToolkit.BackupFile(monoPath);
+                                        File.WriteAllLines(monoPath, lines);
+                                    }
                                 }
                                 else
+                                {
                                     D.Error($"[AssetsSwitch] MonoIndex {manager.MonoIndex} out of range in {monoPath}");
+                                    monoSucceeded = false;
+                                }
                             }
                         }
 
-                        info.IsLoad = !isLoad;
-                        SaveAssetsInfo();
+                        if (monoSucceeded)
+                        {
+                            info.IsLoad = !isLoad;
+                            SaveAssetsInfo();
+                        }
                     }
                 }
             }
@@ -411,6 +444,70 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             {
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 路径是否严格位于指定根目录内（解析绝对路径后比较，防止 ".." 越界）。
+        /// </summary>
+        static bool IsInsideRoot(string path, string root)
+        {
+            if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(root))
+                return false;
+
+            try
+            {
+                string fullPath = Path.GetFullPath(path).Replace('\\', '/');
+                string fullRoot = Path.GetFullPath(root).Replace('\\', '/').TrimEnd('/');
+                return fullPath.StartsWith(fullRoot + "/", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// 目标行能否安全地前置 / 移除 "//"：空行、预处理指令、块注释行、处于未闭合块注释内的行一律拒绝。
+        /// <para>判定偏保守：只要无法确认安全就拒绝，宁可不改也不吞掉后续代码。</para>
+        /// </summary>
+        static bool IsSafeToToggleComment(string[] lines, int index)
+        {
+            if (lines == null || index < 0 || index >= lines.Length) return false;
+
+            string trimmed = lines[index].TrimStart();
+            if (trimmed.Length == 0) return false;
+            if (trimmed.StartsWith("#", StringComparison.Ordinal)) return false;
+            if (trimmed.StartsWith("/*", StringComparison.Ordinal) ||
+                trimmed.StartsWith("*", StringComparison.Ordinal) ||
+                trimmed.StartsWith("*/", StringComparison.Ordinal))
+                return false;
+
+            // 目标行之前若存在未闭合的块注释，则该行处于块注释内，前置 // 会吞掉后续整片代码
+            bool inBlockComment = false;
+            for (int i = 0; i < index; i++)
+            {
+                string line = lines[i];
+                int pos = 0;
+                while (pos < line.Length)
+                {
+                    if (!inBlockComment)
+                    {
+                        int open = line.IndexOf("/*", pos, StringComparison.Ordinal);
+                        if (open < 0) break;
+                        inBlockComment = true;
+                        pos = open + 2;
+                    }
+                    else
+                    {
+                        int close = line.IndexOf("*/", pos, StringComparison.Ordinal);
+                        if (close < 0) break;
+                        inBlockComment = false;
+                        pos = close + 2;
+                    }
+                }
+            }
+
+            return !inBlockComment;
         }
 
         void SaveAssetsInfo()

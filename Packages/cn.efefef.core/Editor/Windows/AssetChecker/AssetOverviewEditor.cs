@@ -20,7 +20,8 @@ namespace EasyFramework.Edit.Windows.AssetChecker
     /// </summary>
     internal class AssetOverviewEditor : EditorWindowBase
     {
-        private int _tabIndex = 0;
+        // 序列化后域重载不会丢当前页签；面板实例不可序列化，由 LoadWindowData 重建
+        [SerializeField] private int _tabIndex = 0;
 
         private OverviewPanelBase _currentPanel;
         private ConfigSettingPanel _configSettingPanel;
@@ -44,6 +45,15 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         {
             AssetsCheckerConfig.Initialize();
             _currentPanel = CreatePanel(_tabIndex);
+        }
+
+        /// <inheritdoc/>
+        protected override void LoadWindowData()
+        {
+            // 域重载后菜单入口不会再跑、面板字段（非序列化）已丢：这里重建，
+            // 否则 _currentPanel 为 null、OnSmartGUI 的 `_currentPanel?.OnGUI()` 静默跳过 → 窗口空白
+            if (_currentPanel == null)
+                Initialize();
         }
 
         void OnDestroy()

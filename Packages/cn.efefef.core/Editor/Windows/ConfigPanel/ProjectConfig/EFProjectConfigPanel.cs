@@ -61,6 +61,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private const float MarqueeDotSize = 4f;         // 光点方块边长
         private const int MarqueeHeadCount = 3;          // 同时流动的光团数量
         private const int MarqueeTrail = 6;              // 每个光团的拖尾格数
+        private const int MarqueeMaxDots = 96;           // 光点数量上限（宽窗口下不再线性增长）
         private const float MarqueeInset = 4f;           // 光点距卡片内边缘的距离
         private const float MarqueeMinAlpha = 0.06f;     // 光点最暗透明度
         private const float MarqueeMaxAlpha = 1f;        // 光点最亮透明度
@@ -110,6 +111,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
         public override void OnDestroy()
         {
+            FlushConfig();
             _cat.Dispose();
             ReleaseBannerAssets();
             base.OnDestroy();
@@ -441,8 +443,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 return;
 
             float perimeter = 2f * (width + height);
-            int dotCount = Mathf.Max(1, Mathf.FloorToInt(perimeter / MarqueeDotSpacing));
-            float headDot = (float)(EditorApplication.timeSinceStartup * MarqueeSpeed);
+            int dotCount = Mathf.Clamp(Mathf.FloorToInt(perimeter / MarqueeDotSpacing), 1, MarqueeMaxDots);
+            // 光团头部位置按「一个光团间距」取模：timeSinceStartup 持续累加，直接乘速度会让 headDot 无限增长，
+            // 转成 float 后尾数精度衰减，窗口开久了光点会一顿一顿
+            float cycle = dotCount / (float)MarqueeHeadCount;
+            float headDot = (float)((EditorApplication.timeSinceStartup * MarqueeSpeed) % cycle);
 
             for (int i = 0; i < dotCount; i++)
             {

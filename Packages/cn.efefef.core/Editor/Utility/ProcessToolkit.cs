@@ -6,9 +6,9 @@
  *                    • RunCaptured 阻塞启动并捕获输出，返回 ProcessResult
  * Author:          Alvin8412
  * CreationTime:    2026-07-07 14:42:57
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-07-08 16:25:00
- * ScriptVersion:   1.3
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-10 10:33:06
+ * ScriptVersion:   0.1
  * ================================================
  */
 
@@ -51,10 +51,11 @@ namespace EasyFramework.Edit
 
         /// <summary>
         /// 非阻塞启动外部进程（脚本自动包裹 shell）。进程在后台线程等待退出并捕获输出，
-        /// 退出后通过 <see cref="EditorApplication.delayCall"/> 回到主线程调用 <paramref name="onExited"/> 回调，
-        /// 因此回调内可安全调用 <c>AssetDatabase.Refresh()</c> 等必须在主线程执行的 Unity API。
+        /// 退出后回到主线程调用 <paramref name="onExited"/> 回调（主线程轮询 <see cref="EditorApplication.update"/>，
+        /// 注册与注销都在主线程完成），因此回调内可安全调用 <c>AssetDatabase.Refresh()</c> 等必须在主线程执行的 Unity API。
         /// <para>Launch a process without blocking the editor. Waits and drains output on a background thread,
-        /// then invokes <paramref name="onExited"/> on the main thread (via EditorApplication.delayCall),
+        /// then invokes <paramref name="onExited"/> on the main thread (polled via EditorApplication.update;
+        /// registration and removal both happen on the main thread),
         /// so it is safe to call Unity APIs such as AssetDatabase.Refresh inside the callback.</para>
         /// </summary>
         /// <param name="command">可执行文件或脚本（.bat/.cmd/.sh）路径<para>Executable or script (.bat/.cmd/.sh) path.</para></param>
@@ -87,9 +88,7 @@ namespace EasyFramework.Edit
                     RedirectStandardOutput = !useShell,
                     RedirectStandardError = !useShell,
                     // 显示窗口分支（Shell 执行）显式 Normal；隐藏分支 Hidden（CreateNoWindow 也会兜底）。
-                    WindowStyle = useShell
-                        ? (showWindow ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden)
-                        : ProcessWindowStyle.Hidden,
+                    WindowStyle = useShell ? ProcessWindowStyle.Normal : ProcessWindowStyle.Hidden,
                 };
 
                 if (!useShell)
@@ -122,7 +121,9 @@ namespace EasyFramework.Edit
 
                 // 后台线程等待 + 读输出，避免阻塞 Unity 主线程（编辑器工具绝不能卡 UI）。
                 // 注意：此处不能用 using 包裹 process，否则方法返回即释放句柄，后台线程读取会抛 ObjectDisposedException。
-                Task.Run(() =>
+                // 后台线程只产出结果；EditorApplication 的委托列表不是线程安全的，
+                // += / -= 必须留在主线程，因此改为在主线程轮询任务完成后再触发回调。
+                Task<ProcessResult> waitTask = Task.Run(() =>
                 {
                     int exitCode;
                     string stdout = string.Empty;
@@ -148,22 +149,33 @@ namespace EasyFramework.Edit
                         process.Dispose();
                     }
 
-                    ProcessResult result = new ProcessResult
+                    return new ProcessResult
                     {
                         ExitCode = exitCode,
                         Output = stdout,
                         Error = stderr,
                         TimedOut = timedOut,
                     };
-
-                    EditorApplication.CallbackFunction handler = null;
-                    handler = () =>
-                    {
-                        EditorApplication.delayCall -= handler;
-                        onExited?.Invoke(result);
-                    };
-                    EditorApplication.delayCall += handler;
                 });
+
+                EditorApplication.CallbackFunction poll = null;
+                poll = () =>
+                {
+                    if (!waitTask.IsCompleted) return;
+
+                    EditorApplication.update -= poll;
+
+                    if (waitTask.IsFaulted || waitTask.IsCanceled)
+                    {
+                        // 原实现把异常留在无人观察的 Task 里，回调永不触发；这里改为记录并给出失败结果
+                        if (waitTask.Exception != null) D.Error(waitTask.Exception);
+                        onExited?.Invoke(new ProcessResult { ExitCode = -1 });
+                        return;
+                    }
+
+                    onExited?.Invoke(waitTask.Result);
+                };
+                EditorApplication.update += poll;
             }
             catch (Exception e)
             {
@@ -182,7 +194,8 @@ namespace EasyFramework.Edit
         public static ProcessResult RunCaptured(string command, string workingDirectory = ".",
             string[] arguments = null, int timeoutMs = -1)
         {
-            string message = $"cmd:\n{command}\nargs:\n{string.Join("\n", arguments ?? Array.Empty<string>())}\nwd:\n{workingDirectory}";
+            string message =
+                $"cmd:\n{command}\nargs:\n{string.Join("\n", arguments ?? Array.Empty<string>())}\nwd:\n{workingDirectory}";
             //D.Log(LC.Tr(
             //    "[ ProcessToolkit ] 捕获输出启动进程 RunCaptured：\n{0}",
             //    "[ ProcessToolkit ] Process RunCaptured:\n{0}",
@@ -307,30 +320,31 @@ namespace EasyFramework.Edit
         private static void ReadOutput(Process process, int timeoutMs, out string stdout, out string stderr,
             out bool timedOut)
         {
-            var outBuilder = new StringBuilder();
-            var errBuilder = new StringBuilder();
-
-            // 在独立线程读取，防止主线程 WaitForExit 与子进程写管道相互阻塞。
-            Task outTask = Task.Run(() =>
+            // 在独立线程读取，防止主线程 WaitForExit 与子进程写管道相互阻塞；
+            // 每个读取线程各自产出完整字符串，不再共享 StringBuilder：
+            // 超时后写线程可能仍在跑，主线程同时 ToString() 会与 Append 竞态。
+            Task<string> outTask = Task.Run(() =>
             {
                 try
                 {
-                    outBuilder.Append(process.StandardOutput.ReadToEnd());
+                    return process.StandardOutput.ReadToEnd();
                 }
                 catch
                 {
                     /* 进程已被终止时忽略 */
+                    return string.Empty;
                 }
             });
-            Task errTask = Task.Run(() =>
+            Task<string> errTask = Task.Run(() =>
             {
                 try
                 {
-                    errBuilder.Append(process.StandardError.ReadToEnd());
+                    return process.StandardError.ReadToEnd();
                 }
                 catch
                 {
                     /* 进程已被终止时忽略 */
+                    return string.Empty;
                 }
             });
 
@@ -344,15 +358,16 @@ namespace EasyFramework.Edit
 
             try
             {
-                Task.WaitAll(new[] { outTask, errTask }, 2000);
+                Task.WaitAll(new Task[] { outTask, errTask }, 2000);
             }
             catch
             {
                 /* 读取线程兜底等待 */
             }
 
-            stdout = outBuilder.ToString();
-            stderr = errBuilder.ToString();
+            // 只读已完成任务的结果：Result 在任务完成后不会阻塞，未完成的任务直接给空串
+            stdout = outTask.Status == TaskStatus.RanToCompletion ? outTask.Result : string.Empty;
+            stderr = errTask.Status == TaskStatus.RanToCompletion ? errTask.Result : string.Empty;
         }
 
         /// <summary>

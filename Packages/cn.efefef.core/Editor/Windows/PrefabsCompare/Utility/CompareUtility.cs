@@ -282,7 +282,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                     {
                         var rightComponent = _rightComponentList[i];
 
-                        var childInfo = AddComponentInfo(info, null, rightComponent, rightComponent.GetType().FullName,
+                        var childInfo = AddComponentInfo(info, null, rightComponent, ComponentName(rightComponent),
                             MissType.missLeft);
 
                         if (!childInfo.AllEqual())
@@ -299,7 +299,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                     {
                         var leftComponent = _leftComponentList[i];
 
-                        var childInfo = AddComponentInfo(info, leftComponent, null, leftComponent.GetType().FullName,
+                        var childInfo = AddComponentInfo(info, leftComponent, null, ComponentName(leftComponent),
                             MissType.missRight);
 
                         if (!childInfo.AllEqual())
@@ -320,7 +320,9 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                     {
                         var rightComponent = _rightComponentList[i];
 
-                        if (leftComponent.GetType() == rightComponent.GetType())
+                        // 缺失脚本的组件在 GetComponents 结果里是 null，取 GetType() 会 NRE
+                        if (leftComponent != null && rightComponent != null &&
+                            leftComponent.GetType() == rightComponent.GetType())
                         {
                             index = i;
                             break;
@@ -329,7 +331,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
                     if (index == -1)
                     {
-                        var childInfo = AddComponentInfo(info, leftComponent, null, leftComponent.GetType().FullName,
+                        var childInfo = AddComponentInfo(info, leftComponent, null, ComponentName(leftComponent),
                             MissType.missRight);
 
                         if (!childInfo.AllEqual())
@@ -350,7 +352,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                             // 其余缺失组件永远不显示。
                             rightComponent = _rightComponentList[i];
 
-                            childInfo = AddComponentInfo(info, null, rightComponent, rightComponent.GetType().FullName,
+                            childInfo = AddComponentInfo(info, null, rightComponent, ComponentName(rightComponent),
                                 MissType.missLeft);
 
                             if (!childInfo.AllEqual())
@@ -362,7 +364,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                         rightComponent = _rightComponentList[index];
 
                         childInfo = AddComponentInfo(info, leftComponent, rightComponent,
-                            leftComponent.GetType().FullName, MissType.allExist);
+                            ComponentName(leftComponent), MissType.allExist);
 
                         if (!childInfo.AllEqual())
                         {
@@ -408,6 +410,28 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
         }
 
         /// <summary>
+        /// 组件显示名：缺失脚本的组件在 GetComponents 结果里是 null，取不到类型名
+        /// </summary>
+        private static string ComponentName(Component component)
+        {
+            return component == null ? LC.Combine("Ppc_MissingScript") : component.GetType().FullName;
+        }
+
+        /// <summary>
+        /// 比较时必须跳过的属性：它们指向组件自身或其 Prefab 归属，
+        /// 左右两侧来自两个独立的 LoadPrefabContents 预览场景，实例必然不同，比较它们只会让 contentEqual 恒为 false。
+        /// </summary>
+        private static readonly HashSet<string> SkippedPropertyPaths = new HashSet<string>
+        {
+            "m_Script",
+            "m_ObjectHideFlags",
+            "m_CorrespondingSourceObject",
+            "m_PrefabInstance",
+            "m_PrefabAsset",
+            "m_GameObject",
+        };
+
+        /// <summary>
         /// 对比组件
         /// </summary>
         /// <param name="left"></param>
@@ -428,7 +452,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
             bool contentEqual = true;
 
-            if (missType == MissType.allExist)
+            if (missType == MissType.allExist && left != null && right != null)
             {
                 using (SerializedObject leftSO = new SerializedObject(left))
                 using (SerializedObject rightSO = new SerializedObject(right))
@@ -447,8 +471,8 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                             if (string.IsNullOrWhiteSpace(path))
                                 continue;
 
-                            // m_Script 两侧相同（调用方已确保组件类型一致），无需比较
-                            if (path == "m_Script")
+                            // m_Script 两侧相同（调用方已确保组件类型一致），其余自身/归属引用见 SkippedPropertyPaths
+                            if (SkippedPropertyPaths.Contains(path))
                                 continue;
 
                             var rightProp = rightSO.FindProperty(path);
@@ -484,7 +508,7 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
 
         /// <summary>
         /// 比较两个同路径 SerializedProperty 的值是否相等。
-        /// 对象引用比较实例 ID（跨 Prefab 时用 GUID/fileID 更准确，此处以引用目标是否为同一对象为准）。
+        /// 对象引用不比较实例 ID（两侧是两个预览场景里的不同实例），而是按资产路径比较。
         /// </summary>
         private static bool SerializedPropertiesEqual(SerializedProperty a, SerializedProperty b)
         {
@@ -564,7 +588,22 @@ namespace EasyFramework.Edit.Windows.PrefabsCompare
                 case SerializedPropertyType.ArraySize:
                     return a.intValue == b.intValue;
                 case SerializedPropertyType.ObjectReference:
-                    return a.objectReferenceInstanceIDValue == b.objectReferenceInstanceIDValue;
+                {
+                    // 两侧来自两个独立的 LoadPrefabContents 预览场景，实例 ID 必然不同，不能直接比 ID：
+                    // 引用资产时按资产路径比较；引用预览场景内的对象时无法跨场景对应，保守判为不等。
+                    var oa = a.objectReferenceValue;
+                    var ob = b.objectReferenceValue;
+                    if (oa == null && ob == null) return true;
+                    if (oa == null || ob == null) return false;
+                    if (oa == ob) return true;
+
+                    string pathA = AssetDatabase.GetAssetPath(oa);
+                    string pathB = AssetDatabase.GetAssetPath(ob);
+                    if (!string.IsNullOrEmpty(pathA) || !string.IsNullOrEmpty(pathB))
+                        return pathA == pathB;
+
+                    return false;
+                }
                 case SerializedPropertyType.Generic:
                 case SerializedPropertyType.FixedBufferSize:
                     // 容器/固定缓冲区本身无标量值，交给子节点递归比较

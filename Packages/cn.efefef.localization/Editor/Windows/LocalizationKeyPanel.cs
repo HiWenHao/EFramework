@@ -1337,7 +1337,7 @@ namespace EasyFramework.Localization.Edit
 
             foreach (var language in languages)
             {
-                var table = LocalizationValueTable.Load(language);
+                var table = LocalizationValueTable.Load(language, out _);
                 int total = table.rows.Count;
                 int translated = table.TranslatedCount;
 
