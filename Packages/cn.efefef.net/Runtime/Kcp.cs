@@ -28,6 +28,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 namespace EasyFramework.Systems.Net
 {
@@ -323,9 +324,12 @@ namespace EasyFramework.Systems.Net
 
         #region Methods
 
-        // 当前时间（TickCount，与 kcp.c 的 iclock 一致按 32 位回绕处理）
-        // Current time (TickCount, 32-bit wrap like kcp.c's iclock).
-        private static long Now() => Environment.TickCount & 0xFFFFFFFFL;
+        // 当前时间（单调时钟，进程启动起算的毫秒数；与 kcp.c 的 iclock 一致按 32 位回绕处理）
+        // Current time (monotonic clock in ms since process start; 32-bit wrap like kcp.c's iclock).
+        // 不用 Environment.TickCount：它在 Windows 上约 15.6ms 精度且跨进程不单调，会让 RTT 采样呈阶梯状。
+        private static readonly Stopwatch Clock = Stopwatch.StartNew();
+
+        private static long Now() => Clock.ElapsedMilliseconds & 0xFFFFFFFFL;
 
         // 回绕安全的差值
         // Wrap-safe difference.

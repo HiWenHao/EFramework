@@ -1,6 +1,6 @@
 /*
  * ================================================
- * Describe:        简单加密器：多字节 XOR 混淆 + Base64 编码，防止明文直接可见
+ * Describe:        简单混淆器：多字节 XOR 混淆 + Base64 编码，防止明文直接可见（类名沿用 Crypto 历史命名）
  * Author:          Alvin5100
  * CreationTime:    2026-11-03 16:35:00
  * ModifyAuthor:    Alvin5100
@@ -15,9 +15,13 @@ using Newtonsoft.Json;
 namespace EasyFramework.Preference
 {
     /// <summary>
-    /// 简单加密器：字符串逐字节 XOR 混淆后经 Base64 编码，仅防明文直接可见，非安全实现；安全需求请自行实现 <see cref="IPreferenceCrypto"/> 接入 AES 等算法
-    /// <para>Simple crypto: per-byte XOR obfuscation with Base64 encoding, hides plain text only, NOT secure; implement <see cref="IPreferenceCrypto"/> with AES for real security</para>
+    /// 简单混淆器：字符串逐字节 XOR 混淆后经 Base64 编码，仅防明文直接可见，非安全实现；安全需求请自行实现 <see cref="IPreferenceCrypto"/> 接入 AES 等算法
+    /// <para>Simple obfuscator: per-byte XOR obfuscation with Base64 encoding, hides plain text only, NOT secure; implement <see cref="IPreferenceCrypto"/> with AES for real security</para>
     /// </summary>
+    /// <remarks>
+    /// 类名与 <c>Encrypt</c> / <c>Decrypt</c> 方法名来自 <see cref="IPreferenceCrypto"/> 契约的历史命名，
+    /// 语义上是混淆而非加密；保留原名只为不破坏公共 API。
+    /// </remarks>
     public sealed class XorPreferenceCrypto : IPreferenceCrypto
     {
         #region 字段 / Fields

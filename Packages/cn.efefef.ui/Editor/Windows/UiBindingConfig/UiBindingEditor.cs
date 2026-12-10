@@ -278,7 +278,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                         GUILayout.MinWidth(BindRowFieldMinWidth));
                     if (EditorGUI.EndChangeCheck())
                     {
-                        string filtered = FilterIdentifier(editedName);
+                        string filtered = CodeGenGuard.SanitizeIdentifier(editedName);
                         if (filtered != bindData.ScriptName)
                         {
                             Undo.RecordObject(_builder, "Rename BindData ScriptName");
@@ -419,89 +419,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
         #region ScriptName 校验. 字段名合法性（生成代码的 C# 标识符）
 
-        /// <summary> C# 关键字集合（字段名命中则生成代码无法编译） </summary>
-        private static readonly HashSet<string> CsharpKeywords = new HashSet<string>
-        {
-            "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
-            "continue", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false",
-            "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
-            "internal",
-            "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
-            "private",
-            "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc",
-            "static",
-            "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked",
-            "unsafe",
-            "ushort", "using", "virtual", "void", "volatile", "while", "var", "nameof"
-        };
-
-        /// <summary>
-        /// 实时过滤用户输入，仅保留合法标识符字符（字母/数字/下划线，首字符须为字母或下划线）。
-        /// 非法字符在输入时即被丢弃，避免生成不可编译代码。
-        /// </summary>
-        private static string FilterIdentifier(string raw)
-        {
-            if (string.IsNullOrEmpty(raw)) return string.Empty;
-            var sb = new StringBuilder(raw.Length);
-            for (int k = 0; k < raw.Length; k++)
-            {
-                char c = raw[k];
-                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
-                          (k > 0 && c >= '0' && c <= '9');
-                if (ok) sb.Append(c);
-            }
-
-            return sb.ToString();
-        }
-
-        /// <summary> 判断是否为合法 C# 标识符（与 FilterIdentifier 规则一致） </summary>
-        private static bool IsValidIdentifier(string name)
-        {
-            if (string.IsNullOrEmpty(name)) return false;
-            char first = name[0];
-            if (!(first == '_' || (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z'))) return false;
-            for (int k = 1; k < name.Length; k++)
-            {
-                char c = name[k];
-                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
-                    return false;
-            }
-
-            return true;
-        }
+        // 标识符 / 命名空间的字符集、关键字与合法化规则统一走 core 的 CodeGenGuard，避免与其它生成器各写一份而漂移
 
         /// <summary> 命名空间过滤后仍为空时的兜底值（保证生成代码可编译） </summary>
         private const string FallbackNamespace = "EasyFramework.Ui";
-
-        /// <summary>
-        /// 将命名空间过滤为可编译的 C# 命名空间：按 '.' 分段，每段仅保留字母/数字/下划线，
-        /// 丢弃空段（如默认值 "PleaseModifyTheNamespace." 的尾点）与前导数字，命中关键字时补 '_'；
-        /// 全部无效时回退为 <see cref="FallbackNamespace"/>。
-        /// </summary>
-        private static string FilterNamespace(string raw)
-        {
-            if (string.IsNullOrEmpty(raw)) return FallbackNamespace;
-
-            var result = new StringBuilder(raw.Length);
-            string[] segments = raw.Split('.');
-            foreach (var str in segments)
-            {
-                string segment = FilterIdentifier(str);
-                int start = 0;
-                while (start < segment.Length && segment[start] >= '0' && segment[start] <= '9')
-                    start++;
-                if (start > 0)
-                    segment = segment[start..];
-                if (segment.Length == 0) continue;
-                if (CsharpKeywords.Contains(segment))
-                    segment += "_";
-
-                if (result.Length > 0) result.Append('.');
-                result.Append(segment);
-            }
-
-            return result.Length > 0 ? result.ToString() : FallbackNamespace;
-        }
 
         /// <summary>
         /// 校验所有绑定字段名，返回会导致生成代码编译失败的问题列表（空/重复/关键字/非法字符）。
@@ -521,9 +442,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     continue;
                 }
 
-                if (CsharpKeywords.Contains(name))
+                if (CodeGenGuard.IsKeyword(name))
                     issues.Add($"{idx} {LC.Combine("Row")}: {LC.Combine("Ui.NameIs")} C# {LC.Combine("Ui.KeywordCompileError")}");
-                if (!IsValidIdentifier(name))
+                if (!CodeGenGuard.IsIdentifierSyntax(name))
                     issues.Add($"{idx} {LC.Combine("Row")}: {LC.Combine("NameIllegalChars")}, {LC.Combine("Ui.FirstCharLetterOrUnderscore")}");
                 if (seen.TryGetValue(name, out int first))
                     issues.Add($"{idx} {LC.Combine("Row")}: {LC.Combine("Ui.NameAnd")} {first} {LC.Combine("Ui.DuplicateRowCompileError")}");
@@ -545,11 +466,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 foreach (var rule in _setting.RulePrefixes)
                 {
                     if (rule.FullName == componentTypeName)
-                        return FilterIdentifier(rule.Prefix);
+                        return CodeGenGuard.SanitizeIdentifier(rule.Prefix);
                 }
             }
 
-            return FilterIdentifier(componentTypeName);
+            return CodeGenGuard.SanitizeIdentifier(componentTypeName);
         }
 
         /// <summary>
@@ -566,12 +487,12 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             // ① 空：缩写_对象名
             if (string.IsNullOrEmpty(currentScriptName))
             {
-                string objPart = FilterIdentifier(objectName);
+                string objPart = CodeGenGuard.SanitizeIdentifier(objectName);
                 return string.IsNullOrEmpty(objPart) ? prefix : prefix + "_" + objPart;
             }
 
             // ② 合法：替换首个“_”之前的旧前缀，保留其后自定义部分
-            if (IsValidIdentifier(currentScriptName))
+            if (CodeGenGuard.IsIdentifierSyntax(currentScriptName))
             {
                 int idx = currentScriptName.IndexOf('_');
                 string rest = idx >= 0 ? currentScriptName.Substring(idx + 1) : currentScriptName;
@@ -825,7 +746,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 : UiBindingConfig.Instance.UICodePath;
 
             string className = _builder.name;
-            if (!IsValidIdentifier(className) || CsharpKeywords.Contains(className))
+            if (!CodeGenGuard.IsValidIdentifier(className))
             {
                 D.Error(LC.Tr(
                     "[ UiManager ] [ UiBindingEditor ] 预制件名 [{0}] 不是合法的 C# 类名，已终止生成。",
@@ -919,7 +840,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             commonSb.AppendLine();
             string rawNamespace =
                 !string.IsNullOrEmpty(_builder.Namespace) ? _builder.Namespace : ConfigManager.Project?.ScriptNamespace;
-            string commonNamespace = FilterNamespace(rawNamespace);
+            string commonNamespace = CodeGenGuard.SanitizeNamespace(rawNamespace, FallbackNamespace);
             if (!string.IsNullOrEmpty(rawNamespace) && commonNamespace != rawNamespace)
                 D.Warning(LC.Tr(
                     "[ UiManager ] [ UiBindingEditor ] 命名空间 [{0}] 含不支持的字符，已自动过滤为 [{1}]",

@@ -335,12 +335,14 @@ float GetEffectVolume();
 /// <param name="targetVolume">目标音量</param>
 /// <param name="duration">淡变时长（秒）</param>
 /// <param name="token">取消令牌</param>
-UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default);
+/// <param name="ignoreTimeScale">true 时不受 Time.timeScale 影响（游戏暂停仍继续淡变）</param>
+UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default, bool ignoreTimeScale = true);
 
 /// <summary>背景音乐淡出并停止</summary>
 /// <param name="duration">淡变时长（秒）</param>
 /// <param name="token">取消令牌</param>
-UniTask FadeOutBGM(float duration, CancellationToken token = default);
+/// <param name="ignoreTimeScale">true 时不受 Time.timeScale 影响（游戏暂停仍继续淡变）</param>
+UniTask FadeOutBGM(float duration, CancellationToken token = default, bool ignoreTimeScale = true);
 
 /// <summary>淡入淡出 AudioSource 音量</summary>
 /// <param name="source">目标播放器</param>
@@ -348,7 +350,8 @@ UniTask FadeOutBGM(float duration, CancellationToken token = default);
 /// <param name="to">目标音量</param>
 /// <param name="duration">淡变时长（秒）</param>
 /// <param name="token">取消令牌</param>
-UniTask FadeVolume(AudioSource source, float from, float to, float duration, CancellationToken token = default);
+/// <param name="ignoreTimeScale">true 时不受 Time.timeScale 影响（游戏暂停仍继续淡变）</param>
+UniTask FadeVolume(AudioSource source, float from, float to, float duration, CancellationToken token = default, bool ignoreTimeScale = true);
 ```
 
 ---

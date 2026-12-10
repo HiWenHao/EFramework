@@ -13,7 +13,7 @@ EF 框架核心库：单例底座、事件总线、对象池、流程栈、资�
 - **对象池** `PoolManager` / `ObjectPool<T>` / `GameObjectPool`：可挂载池、占用计数、分帧预热、泄漏转储。
 - **流程栈** `ProcedureManager`：注册流程类型（无参构造或工厂），`Switch<T>` 同步清栈后启动根流程。
 - **资源门面** `AssetsManager`：句柄化加载，可切 `Default`（Resources）/ `YooAsset` / `Other`。
-- **绑定属性** `BindableProperty<T>`：值变更通知，约束 `T : IEquatable<T>`。
+- **绑定属性** `BindableProperty<T>`：值变更通知，`T` 无约束（内部用 `EqualityComparer<T>.Default` 比较）。
 - **项目配置** `ProjectConfig`：`ResourcesArea` 是全工程 CDN 地址唯一真源。
 
 > `[Manager]` 单例首次访问 `Instance` 才走 `Init`，热更 DLL 加载前不要访问热更层单例。
@@ -385,7 +385,7 @@ string ResourcesArea.StandbyUrl { get; }
 
 ## 边界与注意
 
-> 事件类型必须是 `struct`；`BindableProperty<T>` 的 `T` 必须实现 `IEquatable<T>`。
+> 事件类型必须是 `struct`；`BindableProperty<T>` 的 `T` 无约束，实现 `IEquatable<T>` 时比较不装箱。
 
 - `[Manager]` 单例首次访问 `Instance` 才走 `Init`，热更 DLL 加载前不要访问热更层单例。
 - `AssetHandle<T>` 必须 `Dispose()`，之后 `Asset` 返回 null。

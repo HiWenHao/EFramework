@@ -1410,10 +1410,18 @@
     },
     {
       "name": "Encrypt",
-      "desc": "加密",
+      "desc": "新建条目时是否混淆。SimpleEncryption 用 ECB + 源码内密钥，只防明文直接可见，不是加密。",
       "array": [
-        "Encrypt",
-        "加密"
+        "Obfuscate (not secure)",
+        "混淆（非加密）"
+      ]
+    },
+    {
+      "name": "EncryptTooltip",
+      "desc": "混淆开关的悬停说明。",
+      "array": [
+        "Stored key and value are obfuscated with SimpleEncryption (AES-ECB + bundled key). This only stops plain text from being read at a glance; it is not a security boundary.",
+        "键与值会经 SimpleEncryption（AES-ECB + 源码内密钥）混淆，只防止明文一眼可见，不构成安全边界。"
       ]
     },
     {

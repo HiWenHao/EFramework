@@ -377,6 +377,14 @@
       ]
     },
     {
+      "name": "Ui.InvalidProjectNamespace",
+      "desc": "新建 Ui View 时工程命名空间不是合法 C# 命名空间的告警。",
+      "array": [
+        "[ UiManager ] [ CreateUITemplatePrefab ] Project namespace [{0}] is not a valid C# namespace; it will be filtered automatically when generating code.",
+        "[ UiManager ] [ CreateUITemplatePrefab ] 工程命名空间 [{0}] 不是合法的 C# 命名空间，生成代码时会自动过滤。"
+      ]
+    },
+    {
       "name": "Ui.ImportConfig",
       "desc": "导入配置",
       "array": [

@@ -13,7 +13,7 @@ Core library of the EF framework: singleton base, event bus, object pools, proce
 - **Object pools** `PoolManager` / `ObjectPool<T>` / `GameObjectPool`: mountable pools, retain counts, frame-sliced warmup, leak dump.
 - **Procedure stack** `ProcedureManager`: register procedure types (parameterless ctor or factory), `Switch<T>` clears the stack then starts a root procedure.
 - **Asset facade** `AssetsManager`: handle-based loading, switchable between `Default` (Resources) / `YooAsset` / `Other`.
-- **Bindable property** `BindableProperty<T>`: value-change notification, constrained to `T : IEquatable<T>`.
+- **Bindable property** `BindableProperty<T>`: value-change notification, `T` is unconstrained (compared via `EqualityComparer<T>.Default`).
 - **Project config** `ProjectConfig`: `ResourcesArea` is the single source of truth for the project's CDN address.
 
 > `[Manager]` singletons run `Init` only on first `Instance` access; do not access hot-update singletons before hot-update DLLs load.
@@ -385,7 +385,7 @@ string ResourcesArea.StandbyUrl { get; }
 
 ## Boundaries and Notes
 
-> Event types must be `struct`; `BindableProperty<T>`'s `T` must implement `IEquatable<T>`.
+> Event types must be `struct`; `BindableProperty<T>`'s `T` is unconstrained, and comparison avoids boxing when `T` implements `IEquatable<T>`.
 
 - `[Manager]` singletons run `Init` only on first `Instance` access; do not access hot-update singletons before hot-update DLLs load.
 - `AssetHandle<T>` must be `Dispose()`d; `Asset` returns null afterwards.

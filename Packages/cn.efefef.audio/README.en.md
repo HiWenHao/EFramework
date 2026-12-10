@@ -335,12 +335,14 @@ float GetEffectVolume();
 /// <param name="targetVolume">Target volume</param>
 /// <param name="duration">Fade duration in seconds</param>
 /// <param name="token">Cancellation token</param>
-UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default);
+/// <param name="ignoreTimeScale">When true the fade ignores Time.timeScale (keeps fading while paused)</param>
+UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default, bool ignoreTimeScale = true);
 
 /// <summary>Fade out BGM and stop.</summary>
 /// <param name="duration">Fade duration in seconds</param>
 /// <param name="token">Cancellation token</param>
-UniTask FadeOutBGM(float duration, CancellationToken token = default);
+/// <param name="ignoreTimeScale">When true the fade ignores Time.timeScale (keeps fading while paused)</param>
+UniTask FadeOutBGM(float duration, CancellationToken token = default, bool ignoreTimeScale = true);
 
 /// <summary>Fade an AudioSource volume</summary>
 /// <param name="source">Target AudioSource</param>
@@ -348,7 +350,8 @@ UniTask FadeOutBGM(float duration, CancellationToken token = default);
 /// <param name="to">Target volume</param>
 /// <param name="duration">Fade duration in seconds</param>
 /// <param name="token">Cancellation token</param>
-UniTask FadeVolume(AudioSource source, float from, float to, float duration, CancellationToken token = default);
+/// <param name="ignoreTimeScale">When true the fade ignores Time.timeScale (keeps fading while paused)</param>
+UniTask FadeVolume(AudioSource source, float from, float to, float duration, CancellationToken token = default, bool ignoreTimeScale = true);
 ```
 
 ---

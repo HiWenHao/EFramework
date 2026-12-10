@@ -66,6 +66,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         /// <summary>
         /// 组件的缩略名字映射
         /// </summary>
+        /// <remarks>
+        /// 字段名 <c>_rulePrefixes</c> 同样被序列化进资产，改名会让用户已保存的规则静默丢失；
+        /// <see cref="RulePrefixes"/> 的字段名同理。两者都禁止重命名。
+        /// </remarks>
         [SerializeField, HeaderPro("组件的缩略名字映射", "Component rule settings")]
         [Space]
         private List<RulePrefixes> _rulePrefixes = new List<RulePrefixes>()

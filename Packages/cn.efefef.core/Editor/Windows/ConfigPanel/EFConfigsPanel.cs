@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-10 14:39:19
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-21 16:50:00
+ * ModifyTime:    2026-12-10 11:26:30
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -29,8 +29,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private string _assetsPath;
         private Vector2 _scrollPositionL;
 
-        // 持续重绘面板（跑马灯等动画）统一节流到约 30fps：IMGUI 窗口在每帧 Repaint 下会跑到上百 fps，
-        // 远高于动画所需，且每次重绘都要把整棵面板重画一遍
+        // 持续重绘面板（跑马灯等动画）统一节流到约 30fps
         private const double ContinuousRepaintInterval = 1.0 / 30.0;
         private double _lastContinuousRepaint;
 
@@ -42,6 +41,27 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         private static void OpenWindow()
         {
             Open<EFProjectConfigPanel>();
+        }
+
+        /// <summary>
+        /// 窗口启用时挂载持续重绘驱动，与基类的刷新监控回调并列。
+        /// <para>Hook the continuous-repaint driver on enable, alongside the base refresh monitor.</para>
+        /// </summary>
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+            EditorApplication.update -= DriveContinuousRepaint; // 防御域重载后重复订阅
+            EditorApplication.update += DriveContinuousRepaint;
+        }
+
+        /// <summary>
+        /// 窗口禁用时摘掉持续重绘驱动，避免窗口关闭后继续请求重绘。
+        /// <para>Unhook the continuous-repaint driver on disable so a closed window stops requesting repaints.</para>
+        /// </summary>
+        protected override void OnDisable()
+        {
+            EditorApplication.update -= DriveContinuousRepaint;
+            base.OnDisable();
         }
 
         protected override void LoadWindowData()
@@ -130,17 +150,6 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             #endregion
 
             EditorGUILayout.EndHorizontal();
-
-            // 由宿主窗口统一驱动重绘：当前面板声明需要动画时才请求下一帧（按 ~30fps 节流），窗口不可见时 IMGUI 不绘制故无开销
-            if (_settings[_panelIndex].NeedsContinuousRepaint)
-            {
-                double now = EditorApplication.timeSinceStartup;
-                if (now - _lastContinuousRepaint >= ContinuousRepaintInterval)
-                {
-                    _lastContinuousRepaint = now;
-                    Repaint();
-                }
-            }
         }
 
         private void OnDestroy()
@@ -160,6 +169,32 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
             _settings.Clear();
             _settings = null;
+        }
+
+        /// <summary>
+        /// 由全局 update 回调驱动重绘：与 OnGUI 的鼠标事件解耦，窗口静止时动画仍持续。
+        /// <para>Drive repaint from the global update callback: decoupled from OnGUI mouse events, so animation continues while idle.</para>
+        /// </summary>
+        private void DriveContinuousRepaint()
+        {
+            if (_settings == null || _settings.Count == 0)
+                return;
+            if (_panelIndex < 0 || _panelIndex >= _settings.Count)
+                return;
+            if (IsRefreshing || !_settings[_panelIndex].NeedsContinuousRepaint)
+                return;
+
+            double now = EditorApplication.timeSinceStartup;
+            double elapsed = now - _lastContinuousRepaint;
+            if (elapsed < ContinuousRepaintInterval)
+                return;
+
+            // 累积推进而非 now 重置，消除 update 频率与阈值同量级时的边界降频；
+            // 后台停留导致 elapsed 远大于阈值时钳位到 now，避免恢复可见瞬间连续补帧
+            _lastContinuousRepaint = elapsed > ContinuousRepaintInterval * 2.0
+                ? now
+                : _lastContinuousRepaint + ContinuousRepaintInterval;
+            Repaint();
         }
 
         private void DrawButton(int index, EFConfigPanelBase configPanel)

@@ -182,14 +182,15 @@ namespace EasyFramework.Audio
 
         #region 淡入淡出
 
-        public async UniTask FadeBGM(float targetVolume, float duration, CancellationToken token)
+        public async UniTask FadeBGM(float targetVolume, float duration, CancellationToken token,
+            bool ignoreTimeScale = true)
         {
             if (_context == null || !_context.BgmSource) return;
             float start = _context.BgmSource.volume;
-            await FadeVolume(_context.BgmSource, start, targetVolume, duration, token);
+            await FadeVolume(_context.BgmSource, start, targetVolume, duration, token, ignoreTimeScale);
         }
 
-        public async UniTask FadeOutBGM(float duration, CancellationToken token)
+        public async UniTask FadeOutBGM(float duration, CancellationToken token, bool ignoreTimeScale = true)
         {
             if (_context == null || !_context.BgmSource) return;
             var source = _context.BgmSource;
@@ -201,7 +202,7 @@ namespace EasyFramework.Audio
             while (elapsed < duration)
             {
                 if (source.clip != clipAtStart) return;
-                elapsed += Time.deltaTime;
+                elapsed += ignoreTimeScale ? Time.unscaledDeltaTime : Time.deltaTime;
                 source.volume = Mathf.Lerp(from, 0f, elapsed / duration);
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
@@ -212,7 +213,7 @@ namespace EasyFramework.Audio
         }
 
         public async UniTask FadeVolume(AudioSource source, float from, float to, float duration,
-            CancellationToken token)
+            CancellationToken token, bool ignoreTimeScale = true)
         {
             if (!source) return;
 
@@ -225,7 +226,7 @@ namespace EasyFramework.Audio
             float elapsed = 0f;
             while (elapsed < duration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += ignoreTimeScale ? Time.unscaledDeltaTime : Time.deltaTime;
                 source.volume = Mathf.Lerp(from, to, elapsed / duration);
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
             }

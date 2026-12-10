@@ -39,7 +39,12 @@ namespace EasyFramework.Ui
                 return;
             
             UiBinding uiBinding = rect.gameObject.AddComponent<UiBinding>();
-            uiBinding.Namespace = ConfigManager.Project.ScriptNamespace;
+            // Project 可能尚未创建配置资产：直接取会在半途抛 NRE，留下一个没销毁 Image、没设锚点的半成品节点
+            string projectNamespace = ConfigManager.Project?.ScriptNamespace;
+            // 非法命名空间不阻断创建（生成代码时会自动过滤并告警），这里只提前提醒去配置面板修正
+            if (!string.IsNullOrEmpty(projectNamespace) && !CodeGenGuard.IsValidNamespace(projectNamespace))
+                D.Warning(LC.Format("Ui.InvalidProjectNamespace", projectNamespace));
+            uiBinding.Namespace = projectNamespace;
             uiBinding.PrefabPath = UiBindingConfig.Instance.UIPrefabPath;
             UnityEngine.Object.DestroyImmediate(rect.GetComponent<Image>());
 

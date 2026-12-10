@@ -18,7 +18,10 @@ namespace EasyFramework
     /// The event trigger with on value changed.
     /// <para>值改变触发器</para>
     /// </summary>
-    public class BindableProperty<T> where T : IEquatable<T>
+    // 刻意不加 `where T : IEquatable<T>`：内部已用 EqualityComparer<T>.Default，
+    // 实现了 IEquatable<T> 的类型照样走无装箱路径，未实现的类型退化为 object.Equals。
+    // 加约束只会让使用方多写一个接口实现，不会带来任何正确性收益。
+    public class BindableProperty<T>
     {
         // 当前值 / Current value
         private T _value = default;

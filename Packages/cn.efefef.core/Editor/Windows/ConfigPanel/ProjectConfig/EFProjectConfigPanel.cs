@@ -11,7 +11,6 @@
 
 using System;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -188,7 +187,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                     _scriptNamespace.stringValue);
                 if (!string.Equals(namespaceInput, _scriptNamespace.stringValue, StringComparison.Ordinal))
                 {
-                    if (IsValidNamespace(namespaceInput))
+                    if (CodeGenGuard.IsValidNamespace(namespaceInput))
                     {
                         _scriptNamespace.stringValue = namespaceInput;
                         _namespaceRejected = null;
@@ -221,12 +220,6 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             EditorGUILayout.Space(EditorGUIUtility.singleLineHeight);
             ApplyConfigIfChanged(configChanged, withoutUndo: true);
         }
-
-        private static readonly Regex NamespacePattern =
-            new Regex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$");
-
-        private static bool IsValidNamespace(string value) =>
-            !string.IsNullOrEmpty(value) && NamespacePattern.IsMatch(value);
 
         /// <summary>
         /// 绘制编辑器语言选择行：下拉 + 新增语言 + 刷新，附当前语言摘要（复合语句）

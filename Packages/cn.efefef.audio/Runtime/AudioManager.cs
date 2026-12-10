@@ -888,8 +888,12 @@ namespace EasyFramework.Audio
         /// <param name="targetVolume">目标音量 <para>Target volume</para></param>
         /// <param name="duration">淡变时长（秒） <para>Fade duration in seconds</para></param>
         /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        public UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default)
-            => IsSettingsUnavailable() ? UniTask.CompletedTask : CurrentSettings.FadeBGM(targetVolume, duration, token);
+        /// <param name="ignoreTimeScale">true 时不受 Time.timeScale 影响（游戏暂停仍继续淡变） <para>When true the fade ignores Time.timeScale (keeps fading while paused)</para></param>
+        public UniTask FadeBGM(float targetVolume, float duration, CancellationToken token = default,
+            bool ignoreTimeScale = true)
+            => IsSettingsUnavailable()
+                ? UniTask.CompletedTask
+                : CurrentSettings.FadeBGM(targetVolume, duration, token, ignoreTimeScale);
 
         /// <summary>
         /// 背景音乐淡出并停止
@@ -897,8 +901,11 @@ namespace EasyFramework.Audio
         /// </summary>
         /// <param name="duration">淡变时长（秒） <para>Fade duration in seconds</para></param>
         /// <param name="token">取消令牌 <para>Cancellation token</para></param>
-        public UniTask FadeOutBGM(float duration, CancellationToken token = default)
-            => IsSettingsUnavailable() ? UniTask.CompletedTask : CurrentSettings.FadeOutBGM(duration, token);
+        /// <param name="ignoreTimeScale">true 时不受 Time.timeScale 影响（游戏暂停仍继续淡变） <para>When true the fade ignores Time.timeScale (keeps fading while paused)</para></param>
+        public UniTask FadeOutBGM(float duration, CancellationToken token = default, bool ignoreTimeScale = true)
+            => IsSettingsUnavailable()
+                ? UniTask.CompletedTask
+                : CurrentSettings.FadeOutBGM(duration, token, ignoreTimeScale);
 
         /// <summary>
         /// 淡入淡出 AudioSource 音量
@@ -909,11 +916,12 @@ namespace EasyFramework.Audio
         /// <param name="to">目标音量 <para>Target volume</para></param>
         /// <param name="duration">淡变时长（秒） <para>Fade duration in seconds</para></param>
         /// <param name="token">取消令牌 <para>Cancellation token</para></param>
+        /// <param name="ignoreTimeScale">true 时不受 Time.timeScale 影响（游戏暂停仍继续淡变） <para>When true the fade ignores Time.timeScale (keeps fading while paused)</para></param>
         public UniTask FadeVolume(AudioSource source, float from, float to, float duration,
-            CancellationToken token = default)
+            CancellationToken token = default, bool ignoreTimeScale = true)
             => IsSettingsUnavailable()
                 ? UniTask.CompletedTask
-                : CurrentSettings.FadeVolume(source, from, to, duration, token);
+                : CurrentSettings.FadeVolume(source, from, to, duration, token, ignoreTimeScale);
 
         #endregion
 

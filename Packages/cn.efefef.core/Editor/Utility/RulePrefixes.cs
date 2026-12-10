@@ -16,6 +16,11 @@ namespace EasyFramework.Edit
     /// <summary>
     /// 规则前缀
     /// </summary>
+    /// <remarks>
+    /// 字段名 <c>Prefix</c> / <c>FullName</c> 已被 Unity 序列化进所有已保存的 <c>UiBindingConfig</c> 资产：
+    /// 改名会让用户自定义的前缀规则**静默丢失**（反序列化得到空串，不报错）。
+    /// 需要调整时只能新增字段并做迁移，禁止重命名或改类型。
+    /// </remarks>
     [Serializable]
     public struct RulePrefixes
     {

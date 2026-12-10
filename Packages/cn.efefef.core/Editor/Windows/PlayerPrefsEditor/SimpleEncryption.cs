@@ -11,6 +11,10 @@ namespace Sabresaurus.PlayerPrefsUtilities
     /// 若需保护敏感数据，请改用带随机 IV 与 HMAC 的方案并提供独立密钥，同时迁移已有存档。
     /// <para>Lightweight PlayerPrefs obfuscation. ECB + bundled default key hides plain text only; NOT a security boundary.</para>
     /// </summary>
+    /// <remarks>
+    /// 类型名与 <c>Encrypt*</c> / <c>SetEncrypted*</c> 方法名是历史命名，语义上是混淆而非加密；
+    /// 保留原名只为不破坏公共 API 与已存档数据的读写路径。
+    /// </remarks>
     public static class SimpleEncryption
     {
         // IMPORTANT: Make sure to change this key for each project you use this encryption in to help secure your
@@ -30,6 +34,14 @@ namespace Sabresaurus.PlayerPrefsUtilities
             get { return _customKeyApplied; }
         }
 
+        /// <summary>
+        /// 以字符串形式设置自定义密钥（必须正好 32 个 ASCII 字符）。
+        /// <para>Sets a custom key from a string (must be exactly 32 ASCII characters).</para>
+        /// </summary>
+        /// <remarks>
+        /// 按 ASCII 取字节：非 ASCII 字符会被静默替换为 '?'，导致不同密钥得到相同字节序列，
+        /// 自定义密钥请只用 ASCII 字符。这只提高明文窥视门槛，不构成安全边界。
+        /// </remarks>
         public static void SetCustomKey(string keyString)
         {
             SetCustomKey(Encoding.ASCII.GetBytes(keyString));

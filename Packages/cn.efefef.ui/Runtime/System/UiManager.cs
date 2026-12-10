@@ -30,6 +30,10 @@ namespace EasyFramework.Ui
         /// </summary>
         public Camera UICamera { get; private set; }
 
+        /// <summary>
+        /// 自身轮询是否暂停；当前无置位点，恒为 false（UI 系统不自行暂停，框架整体的运行/停止由 EFC 控制）
+        /// <para>Whether this manager pauses its own ticking; never set today, always false.</para>
+        /// </summary>
         public bool IsPaused { get; private set; }
 
         /// <summary>

@@ -1018,7 +1018,8 @@ namespace Sabresaurus.PlayerPrefsEditor
             {
                 // UI for whether the new PlayerPref is encrypted and what type it is
                 EditorGUILayout.BeginHorizontal();
-                _newEntryIsEncrypted = GUILayout.Toggle(_newEntryIsEncrypted, LC.Combine("Encrypt"));
+                _newEntryIsEncrypted = GUILayout.Toggle(_newEntryIsEncrypted,
+                    new GUIContent(LC.Combine("Encrypt"), LC.Combine("EncryptTooltip")));
 
                 _newEntryType = (PlayerPrefType)GUILayout.Toolbar((int)_newEntryType, new[] { "float", "int", "string" });
 

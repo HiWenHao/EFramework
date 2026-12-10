@@ -111,8 +111,9 @@ namespace EasyFramework.Edit.Create
 
                     string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(newScriptPath);
 
-                    // 文件名会直接成为类名：含空格、连字符或数字开头时生成的文件必然编译失败，此时中止而不是留下坏文件
-                    if (!Regex.IsMatch(fileNameWithoutExtension, "^[A-Za-z_][A-Za-z0-9_]*$"))
+                    // 文件名会直接成为类名：含空格、连字符、数字开头或命中 C# 关键字时生成的文件必然编译失败，
+                    // 此时中止而不是留下坏文件
+                    if (!CodeGenGuard.IsValidIdentifier(fileNameWithoutExtension))
                     {
                         D.Error(LC.Tr(
                             "[ CreateTemplateScript ] 文件名 '{0}' 不是合法的 C# 标识符，已放弃生成。",

@@ -161,7 +161,7 @@ namespace EasyFramework.RedDot
 
             if (_children.Count == 0)
             {
-                // 叶子节点没有子节点可聚合，Refresh 的聚合分支进不去，强制值会一直残留。
+                // 叶子节点无子节点可聚合，强制值会一直残留 → 归零
                 SetNumber(0);
                 return;
             }
@@ -252,8 +252,7 @@ namespace EasyFramework.RedDot
             if (oldParent != null)
             {
                 Context.DirtySystem.MarkDirty(oldParent);
-                // 与 RemoveFromParent 一致：旧父失去最后一个子节点且非强制态时，Refresh 的聚合分支进不去，
-                // 旧的聚合值会永久残留，需要主动清零。
+                // 统一规则：旧父失去最后一个子节点且非强制态时归零（与 RemoveFromParent 一致）
                 if (!oldParent._hasOverride && oldParent._children.Count == 0 && oldParent.Number != 0)
                     oldParent.SetNumber(0);
             }
@@ -299,12 +298,9 @@ namespace EasyFramework.RedDot
             Parent = null;
             UpdateDepth(0);
 
-            // 对齐 SetParent：标记旧父为脏，使下次 Flush 重新聚合。
-            // 原实现漏了这一步，删除最后一个子节点后父节点数值永不归零。
+            // 统一规则：旧父失去最后一个子节点且非强制态时归零（与 SetParent 一致）
             if (oldParent == null) return;
             Context.DirtySystem.MarkDirty(oldParent);
-            // 父节点已无子节点且非强制态时，主动清零旧的聚合值。
-            // 不改 Refresh 的通用逻辑，避免误伤用 SetNumber 设值的叶子节点。
             if (!oldParent._hasOverride && oldParent._children.Count == 0 && oldParent.Number != 0)
                 oldParent.SetNumber(0);
         }
