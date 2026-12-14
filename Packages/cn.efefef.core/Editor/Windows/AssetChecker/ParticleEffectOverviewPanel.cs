@@ -236,9 +236,20 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             SetGUIColor(effect.ParticeScore);
             GUILayout.Label(effect.ParticelCount.ToString(), AssetCheckerStyles.Label, GUILayout.Width(width));
 
-            int lv = AssetsCheckerConfig.CalScoreLevel(effect.Score);
-            GUI.color = AssetsCheckerConfig.ScoreColors[lv];
-            GUILayout.Label(AssetsCheckerConfig.ScoreNames[lv], AssetCheckerStyles.Label, GUILayout.Width(width));
+            // 解析失败时计数全为 0 → Score=0 → 会被渲染成绿色「完 美」，把没测到的资产伪装成满分；
+            // 解析失败必须单独标识，不走评分配色（控件数量不变，仍是一个 Label）
+            if (effect.Unparsed)
+            {
+                GUI.color = Color.gray;
+                GUILayout.Label(LC.Combine("Core.Unparsed"), AssetCheckerStyles.Label, GUILayout.Width(width));
+            }
+            else
+            {
+                int lv = AssetsCheckerConfig.CalScoreLevel(effect.Score);
+                GUI.color = AssetsCheckerConfig.ScoreColors[lv];
+                GUILayout.Label(AssetsCheckerConfig.ScoreNames[lv], AssetCheckerStyles.Label, GUILayout.Width(width));
+            }
+
             GUI.color = Color.white;
         }
 
@@ -269,10 +280,18 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             };
 
             Object obj = AssetDatabase.LoadAssetAtPath<Object>(filePath);
-            if (obj == null) return effect;
+            if (obj == null)
+            {
+                effect.Unparsed = true;
+                return effect;
+            }
 
             GameObject go = Object.Instantiate(obj) as GameObject;
-            if (go == null) return effect;
+            if (go == null)
+            {
+                effect.Unparsed = true;
+                return effect;
+            }
 
             ParticleSystem[] particleArr = go.GetComponentsInChildren<ParticleSystem>();
 

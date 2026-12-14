@@ -32,8 +32,8 @@ namespace EasyFramework.RedDot
             _context = context;
         }
 
-        // 延迟解析上下文 / Lazy context resolution
-        private IRedDotContext Context => _context ?? RedDotSystem.Instance;
+        // 延迟解析上下文（框架未运行时回退空上下文，避免解引用 null）/ Lazy context resolution
+        private IRedDotContext Context => _context ?? RedDotSystem.Instance ?? NullRedDotContext.Instance;
 
         /// <summary>
         /// 是否处于批处理模式

@@ -27,6 +27,8 @@ namespace EasyFramework.Ui
         private RectTransform _rt;
         // 缓存 ContentSizeFitter / Cached ContentSizeFitter
         private ContentSizeFitter _csf;
+        // 缺 CSF 的告警只打一次：列表可能有几百个 item，逐个打会刷屏
+        private static bool _warnedMissingCsf;
 
         float IScrollProItem.MeasuredSize { get; set; }
 
@@ -77,6 +79,14 @@ namespace EasyFramework.Ui
                     : ContentSizeFitter.FitMode.PreferredSize;
                 // 清空滚动轴让 CSF 用 preferred size 重算；拉伸轴保持 0
                 _rt.sizeDelta = horizontal ? new Vector2(0f, 0f) : new Vector2(_rt.sizeDelta.x, 0f);
+            }
+            else if (!_warnedMissingCsf)
+            {
+                // 没有 CSF 时清零后的尺寸没人填回来，量出来必然是 0（被兜成 1），整表会静默塌成一条线
+                _warnedMissingCsf = true;
+                D.Warning("[ UiManager ] [ ScrollListPro ] Item '" + name + "' 没有 ContentSizeFitter：" +
+                          "autoRebuildLayout 开启时量不出高度，item 会被压成 1 像素。" +
+                          "请给 item 预制体挂上 ContentSizeFitter，或关闭 autoRebuildLayout。");
             }
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_rt);

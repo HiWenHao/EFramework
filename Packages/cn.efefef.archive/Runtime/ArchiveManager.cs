@@ -116,7 +116,13 @@ namespace EasyFramework
                     ? MissingMemberHandling.Error
                     : MissingMemberHandling.Ignore,
                 NullValueHandling = NullValueHandling.Include,
-                DefaultValueHandling = DefaultValueHandling.Include
+                DefaultValueHandling = DefaultValueHandling.Include,
+                // Json.NET 默认把形如 ISO 8601 的字符串解析成 DateTime：object / Dictionary<string,object> 这类
+                // 无类型成员里存的日期串会被悄悄换掉类型，带时区偏移的写法还会在下次落盘时按本地时区重写，
+                // 存档文本被静默改写。关闭后强类型 DateTime / DateTimeOffset 字段不受影响（已实测）。
+                // Json.NET parses ISO-8601-looking strings into DateTime by default: untyped members silently change
+                // type and offset forms get rewritten to local time on the next save. Typed date members are unaffected.
+                DateParseHandling = DateParseHandling.None
             };
 
             StartAutoSave();

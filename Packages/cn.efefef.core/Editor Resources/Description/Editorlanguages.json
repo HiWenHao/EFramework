@@ -1289,6 +1289,14 @@
       ]
     },
     {
+      "name": "Core.Unparsed",
+      "desc": "资产无法解析（缺失或不是 GameObject），评分列的占位文案。",
+      "array": [
+        "Unparsed",
+        "未解析"
+      ]
+    },
+    {
       "name": "Core.VertexCount",
       "desc": "顶点数量",
       "array": [
@@ -2734,6 +2742,38 @@
       "array": [
         "File not found: {0}",
         "未找到文件：{0}"
+      ]
+    },
+    {
+      "name": "Core.ConfigAssetMissing",
+      "desc": "配置面板：配置资产缺失",
+      "array": [
+        "[ConfigPanel] The config asset is missing, this panel is disabled. Please create it first.",
+        "[ConfigPanel] 配置资产缺失，本面板已停用，请先创建该配置。"
+      ]
+    },
+    {
+      "name": "Core.ConfigFieldMissing",
+      "desc": "配置面板：配置字段缺失",
+      "array": [
+        "[ConfigPanel] Some config fields are missing (was the config asset field renamed?). This panel is disabled.",
+        "[ConfigPanel] 部分配置字段缺失（配置资产字段被改名？），本面板已停用。"
+      ]
+    },
+    {
+      "name": "Core.NoLanguageOption",
+      "desc": "配置面板：没有可用语言",
+      "array": [
+        "[ConfigPanel] No language is available. Please add or refresh a language file.",
+        "[ConfigPanel] 没有可用语言，请先新增或刷新语言文件。"
+      ]
+    },
+    {
+      "name": "Core.ConfigAssetMissingLog",
+      "desc": "配置面板：配置资产缺失（日志）",
+      "array": [
+        "[ConfigPanel] {0} is missing, this panel is disabled. Please create it first.",
+        "[ConfigPanel] {0} 缺失，本面板已停用，请先创建该配置。"
       ]
     }
   ]

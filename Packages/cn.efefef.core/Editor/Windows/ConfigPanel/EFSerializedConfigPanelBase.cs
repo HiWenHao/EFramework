@@ -41,6 +41,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         /// <param name="target">配置资产<para>The config asset.</para></param>
         protected void BindConfig(T target)
         {
+            // 面板每次切换都会重建 SerializedObject，旧实例不释放会泄漏原生内存
+            SerializedConfig?.Dispose();
             SerializedConfig = new SerializedObject(target);
             SerializedConfig.Update();
         }
@@ -66,9 +68,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         {
             if (!changed)
                 return;
+            // 二选一：WithoutUndo 版本已经清空待应用队列，再跟一次普通版本必然空转
             if (withoutUndo)
                 SerializedConfig?.ApplyModifiedPropertiesWithoutUndo();
-            SerializedConfig?.ApplyModifiedProperties();
+            else
+                SerializedConfig?.ApplyModifiedProperties();
             MarkConfigDirty();
         }
 

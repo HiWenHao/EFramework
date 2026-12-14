@@ -239,9 +239,19 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             GUILayout.Label($"{model.TextureSize.x} x {model.TextureSize.y}", AssetCheckerStyles.Label, GUILayout.Width(width));
 
-            int lv = AssetsCheckerConfig.CalScoreLevel(model.Score);
-            GUI.color = AssetsCheckerConfig.ScoreColors[lv];
-            GUILayout.Label(AssetsCheckerConfig.ScoreNames[lv], AssetCheckerStyles.Label, GUILayout.Width(width));
+            // 解析失败时计数全为 0 → Score=0 → 会被渲染成绿色「完 美」，把没测到的资产伪装成满分；
+            // 解析失败必须单独标识，不走评分配色（控件数量不变，仍是一个 Label）
+            if (model.Unparsed)
+            {
+                GUI.color = Color.gray;
+                GUILayout.Label(LC.Combine("Core.Unparsed"), AssetCheckerStyles.Label, GUILayout.Width(width));
+            }
+            else
+            {
+                int lv = AssetsCheckerConfig.CalScoreLevel(model.Score);
+                GUI.color = AssetsCheckerConfig.ScoreColors[lv];
+                GUILayout.Label(AssetsCheckerConfig.ScoreNames[lv], AssetCheckerStyles.Label, GUILayout.Width(width));
+            }
 
             GUI.color = Color.white;
         }
@@ -273,10 +283,18 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             };
 
             Object resObj = AssetDatabase.LoadAssetAtPath<Object>(filePath);
-            if (resObj == null) return modelInfo;
+            if (resObj == null)
+            {
+                modelInfo.Unparsed = true;
+                return modelInfo;
+            }
 
             GameObject go = Object.Instantiate(resObj) as GameObject;
-            if (go == null) return modelInfo;
+            if (go == null)
+            {
+                modelInfo.Unparsed = true;
+                return modelInfo;
+            }
 
             try
             {

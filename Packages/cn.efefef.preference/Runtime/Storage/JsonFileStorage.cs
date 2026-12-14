@@ -65,7 +65,7 @@ namespace EasyFramework.Preference
         {
             try
             {
-                return JsonConvert.DeserializeObject(text);
+                return JsonConvert.DeserializeObject(text, PreferenceJson.Settings);
             }
             catch
             {
@@ -88,7 +88,7 @@ namespace EasyFramework.Preference
             // 且 Quit 中的 Flush 抛异常会中断退出流程
             try
             {
-                var file = JsonConvert.DeserializeObject<FileData>(File.ReadAllText(_filePath));
+                var file = JsonConvert.DeserializeObject<FileData>(File.ReadAllText(_filePath), PreferenceJson.Settings);
                 if (file?.PreferenceItems == null)
                 {
                     _loadFailed = true; // 结构无效，Flush 前需备份原文件

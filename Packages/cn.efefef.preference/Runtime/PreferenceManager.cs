@@ -118,7 +118,7 @@ namespace EasyFramework.Preference
                 return fallback;
             try
             {
-                return JsonConvert.DeserializeObject<T>(raw);
+                return JsonConvert.DeserializeObject<T>(raw, PreferenceJson.Settings);
             }
             catch (Exception e)
             {
@@ -134,6 +134,10 @@ namespace EasyFramework.Preference
         {
             try
             {
+                // 这里必须沿用默认的日期解析：日期串读成 DateTime 后落到 object，而 object 与任何请求类型都兼容；
+                // 若按 string 探测，跨会话的 Get<DateTime> / Set<DateTime> 会被类型守卫判为不符而读不到、写不进。
+                // Must keep default date parsing: date strings land in object, which the type guard accepts for any
+                // requested type; probing them as string would make cross-session DateTime reads and writes mismatch.
                 var value = JsonConvert.DeserializeObject<object>(raw);
                 return value switch
                 {

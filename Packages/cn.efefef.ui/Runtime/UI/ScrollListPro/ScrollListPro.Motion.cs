@@ -178,6 +178,7 @@ namespace EasyFramework.Ui
                 {
                     SetContentScrollOffset(to);
                     RefreshVisibleItems(true);
+                    CheckEdgeReached();
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

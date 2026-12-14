@@ -105,8 +105,8 @@ namespace EasyFramework.RedDot
             _context = context;
         }
 
-        // 延迟解析上下文：构造时未注入则首次访问时取门面单例 / Lazy context resolution: falls back to the facade singleton when not injected
-        private IRedDotContext Context => _context ?? RedDotSystem.Instance;
+        // 延迟解析上下文：构造时未注入则首次访问时取门面单例，框架未运行时回退空上下文 / Lazy context resolution: facade singleton when not injected, null context when the framework is not running
+        private IRedDotContext Context => _context ?? RedDotSystem.Instance ?? NullRedDotContext.Instance;
 
         /// <summary>
         /// 精灵异步加载委托（透传自上下文，供渲染器使用）

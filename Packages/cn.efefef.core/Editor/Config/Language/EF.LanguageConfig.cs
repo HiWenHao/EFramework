@@ -49,6 +49,10 @@ namespace EasyFramework.Edit
         private static readonly Regex ScopedKeyPattern = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.Compiled); // 语言键词法校验（允许 "包名.键"；枚举生成前键尚不存在，不能依赖 TryParse）
         private static readonly object _lock = new object();   // 加载线程锁
 
+        // 语言文件的未知字段走 [JsonExtensionData] Dictionary<string, JToken>，并会被同步器原样回写：
+        // Json.NET 默认把 ISO 8601 串读成 JValue(Date)，回写时按本地时区重写文本。关闭日期解析后已知字段（全是 string）不受影响。
+        private static readonly JsonSerializerSettings ReadSettings = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
+
         private static List<LanguageRuntime> _languages;       // 语言注册表：内置 zh/en 在前 + 外部按 code 排序
         private static List<LanguageOption> _optionsCache;     // 语言选项缓存（持续重绘时避免每帧重建）
         private static bool _optionsCacheIsChinese;            // 缓存构建时是否为中文（语言切换需失效）
@@ -445,7 +449,7 @@ namespace EasyFramework.Edit
                 return null;
             try
             {
-                var model = JsonConvert.DeserializeObject<LanguageFileModel>(json);
+                var model = JsonConvert.DeserializeObject<LanguageFileModel>(json, ReadSettings);
                 if (model?.entries == null)
                 {
                     D.Warning(Tr($"无效的语言文件（缺少 entries），已跳过：{fallbackCode}",
@@ -1014,7 +1018,7 @@ namespace EasyFramework.Edit
             }
             try
             {
-                var model = JsonConvert.DeserializeObject<LanguageFileModel>(File.ReadAllText(path));
+                var model = JsonConvert.DeserializeObject<LanguageFileModel>(File.ReadAllText(path), ReadSettings);
                 if (model?.entries == null)
                 {
                     error = Tr($"{Path.GetFileName(path)} 格式无效（entries 缺失）。", $"Invalid {Path.GetFileName(path)} (entries missing).");

@@ -46,8 +46,8 @@ namespace EasyFramework.RedDot
         // 是否已订阅节点事件：防止 Initialize 异步窗口与 AddRenderer 双重订阅 / Subscribed flag: prevents double subscription across Initialize's async window and AddRenderer
         private bool _subscribed;
 
-        // 延迟解析上下文 / Lazy context resolution
-        private IRedDotContext Context => _context ?? RedDotSystem.Instance;
+        // 延迟解析上下文 / Lazy context resolution（框架未运行时回退空上下文，避免解引用 null）
+        private IRedDotContext Context => _context ?? RedDotSystem.Instance ?? NullRedDotContext.Instance;
 
         /// <summary>
         /// 注入子系统上下文（用于测试或自定义门面；null 恢复默认单例）

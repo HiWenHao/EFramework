@@ -118,11 +118,21 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
         public override void LoadWindowData()
         {
-            BindConfig(ConfigManager.Project);
-            _appConstConfig = FindConfigProperty("_appConst");
-            _scriptVersion = FindConfigProperty("_scriptVersion");
-            _resourcesArea = FindConfigProperty("_resourcesArea");
-            _scriptNamespace = FindConfigProperty("_scriptNamespace");
+            // ConfigManager.Get 在重入或创建失败时返回 null，new SerializedObject(null) 会让整个设置窗口进错误覆盖层
+            var projectConfig = ConfigManager.Project;
+            if (projectConfig != null)
+            {
+                BindConfig(projectConfig);
+                _appConstConfig = FindConfigProperty("_appConst");
+                _scriptVersion = FindConfigProperty("_scriptVersion");
+                _resourcesArea = FindConfigProperty("_resourcesArea");
+                _scriptNamespace = FindConfigProperty("_scriptNamespace");
+            }
+            else
+            {
+                D.Error(LC.Format("Core.ConfigAssetMissingLog", nameof(ProjectConfig)));
+            }
+
             _authorInput = LocalUserSettings.Author;
 
             // Unity 未公开 API 逐级判空：版本升级后类型/方法/属性任一改名即静默降级，
@@ -175,41 +185,50 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             if (!string.Equals(_authorInput, LocalUserSettings.Author, System.StringComparison.Ordinal))
                 LocalUserSettings.SaveAuthor(_authorInput);
 
-            bool configChanged;
-            bool namespaceChanged = false;
-            using (var changeCheckScope = new EditorGUI.ChangeCheckScope())
+            bool configChanged = false;
+            if (_scriptVersion == null || _scriptNamespace == null || _appConstConfig == null ||
+                _resourcesArea == null)
             {
-                _scriptVersion.stringValue = EditorGUILayout.TextField(LC.Combine("Core.ScriptVersion"),
-                    _scriptVersion.stringValue);
-
-                // 非法命名空间（尾点、空段、数字开头等）会让后续所有模板脚本编译失败，必须拦在写进资产之前
-                string namespaceInput = EditorGUILayout.DelayedTextField(LC.Combine("ScriptNamespace"),
-                    _scriptNamespace.stringValue);
-                if (!string.Equals(namespaceInput, _scriptNamespace.stringValue, StringComparison.Ordinal))
+                // 配置字段被改名后 FindConfigProperty 返回 null，直接解引用会让整个设置面板进错误覆盖层
+                EditorGUILayout.HelpBox(LC.Combine("Core.ConfigFieldMissing"), MessageType.Warning);
+            }
+            else
+            {
+                bool namespaceChanged = false;
+                using (var changeCheckScope = new EditorGUI.ChangeCheckScope())
                 {
-                    if (CodeGenGuard.IsValidNamespace(namespaceInput))
+                    _scriptVersion.stringValue = EditorGUILayout.TextField(LC.Combine("Core.ScriptVersion"),
+                        _scriptVersion.stringValue);
+
+                    // 非法命名空间（尾点、空段、数字开头等）会让后续所有模板脚本编译失败，必须拦在写进资产之前
+                    string namespaceInput = EditorGUILayout.DelayedTextField(LC.Combine("ScriptNamespace"),
+                        _scriptNamespace.stringValue);
+                    if (!string.Equals(namespaceInput, _scriptNamespace.stringValue, StringComparison.Ordinal))
                     {
-                        _scriptNamespace.stringValue = namespaceInput;
-                        _namespaceRejected = null;
-                        namespaceChanged = true;
+                        if (CodeGenGuard.IsValidNamespace(namespaceInput))
+                        {
+                            _scriptNamespace.stringValue = namespaceInput;
+                            _namespaceRejected = null;
+                            namespaceChanged = true;
+                        }
+                        else
+                        {
+                            _namespaceRejected = namespaceInput;
+                        }
                     }
-                    else
-                    {
-                        _namespaceRejected = namespaceInput;
-                    }
+
+                    if (_namespaceRejected != null)
+                        EditorGUILayout.HelpBox(LC.Format("Core.NamespaceInvalid", _namespaceRejected),
+                            MessageType.Error);
+
+                    EditorGUILayout.PropertyField(_appConstConfig);
+
+                    EditorGUILayout.Space(6);
+                    EditorGUILayout.PropertyField(_resourcesArea);
+                    EditorGUILayout.Space(20);
+
+                    configChanged = changeCheckScope.changed || namespaceChanged;
                 }
-
-                if (_namespaceRejected != null)
-                    EditorGUILayout.HelpBox(LC.Format("Core.NamespaceInvalid", _namespaceRejected),
-                        MessageType.Error);
-
-                EditorGUILayout.PropertyField(_appConstConfig);
-
-                EditorGUILayout.Space(6);
-                EditorGUILayout.PropertyField(_resourcesArea);
-                EditorGUILayout.Space(20);
-
-                configChanged = changeCheckScope.changed || namespaceChanged;
             }
 
             // 硬件信息并入同一滚动视窗：折叠时标题仍留在视窗内，不再掉到最下方
@@ -238,17 +257,24 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             }
 
             EditorGUILayout.BeginHorizontal();
-            int previousIndex = LC.GetSelectedIndex();
-            int selectedIndex = EditorGUILayout.Popup(
-                LC.Combine("Core.DisplayLanguage"), previousIndex, _languageDisplayNames);
+            if (options.Count == 0)
+            {
+                // 空数组下 Popup 会返回 -1，随后 options[selectedIndex] 越界
+                EditorGUILayout.HelpBox(LC.Combine("Core.NoLanguageOption"), MessageType.Warning);
+            }
+            else
+            {
+                int previousIndex = LC.GetSelectedIndex();
+                int selectedIndex = EditorGUILayout.Popup(
+                    LC.Combine("Core.DisplayLanguage"), previousIndex, _languageDisplayNames);
+                if (selectedIndex != previousIndex && selectedIndex >= 0 && selectedIndex < options.Count)
+                    LC.EditorLanguageCode = options[selectedIndex].Code;
+            }
             if (GUILayout.Button("+", EditorStyles.miniButton, GUILayout.Width(22f)))
                 EFEditorLanguageCreateWindow.OpenWindow();
             if (GUILayout.Button("↻", EditorStyles.miniButton, GUILayout.Width(22f)))
                 LC.ReloadLanguages();
             EditorGUILayout.EndHorizontal();
-
-            if (selectedIndex != previousIndex)
-                LC.EditorLanguageCode = options[selectedIndex].Code;
         }
 
         // 纹理与样式均为懒加载

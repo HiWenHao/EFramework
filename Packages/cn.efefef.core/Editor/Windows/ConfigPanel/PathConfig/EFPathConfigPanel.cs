@@ -9,6 +9,7 @@
  * ===============================================
  */
 
+using System;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -32,7 +33,15 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         public override void LoadWindowData()
         {
             //PathConfig pathConfig = EditorUtils.LoadSettingAtPath<PathConfig>();
-            BindConfig(ConfigManager.Path);
+            var pathConfig = ConfigManager.Path;
+            if (pathConfig == null)
+            {
+                // new SerializedObject(null) 会抛 ArgumentNullException，整个设置窗口进错误覆盖层
+                D.Error(LC.Format("Core.ConfigAssetMissingLog", nameof(PathConfig)));
+                return;
+            }
+
+            BindConfig(pathConfig);
 
             _sublimePath = FindConfigProperty("_sublimePath");
             _notepadPath = FindConfigProperty("_notepadPath");
@@ -41,6 +50,19 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
         protected override void OnPanelGUI()
         {
+            if (SerializedConfig == null)
+            {
+                EditorGUILayout.HelpBox(LC.Combine("Core.ConfigAssetMissing"), MessageType.Warning);
+                return;
+            }
+
+            if (_extractPath == null || _sublimePath == null || _notepadPath == null)
+            {
+                // 字段改名后 FindConfigProperty 返回 null，下面的绘制会直接 NRE
+                EditorGUILayout.HelpBox(LC.Combine("Core.ConfigFieldMissing"), MessageType.Warning);
+                return;
+            }
+
             SerializedConfig.Update();
             using var changeCheckScope = new EditorGUI.ChangeCheckScope();
             ScrollPosition = EditorGUILayout.BeginScrollView(ScrollPosition, GUIUtils.ScrollViewBackground());
@@ -85,12 +107,13 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 if (!string.IsNullOrEmpty(path))
                 {
                     bool exit = false;
-                    for (int i = containsName.Length - 1; i >= 0; i--)
+                    for (int i = 0; i < containsName.Length; i++)
                     {
-                        if (path.Contains(containsName[i]))
+                        // 大小写不敏感：NOTEPAD++.EXE 这类写法不该被误判为非法
+                        if (path.IndexOf(containsName[i], StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             exit = true;
-                            continue;
+                            break;
                         }
                     }
 

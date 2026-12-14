@@ -51,6 +51,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         public float TriangleScore;
         public float BondScore;
         public float Score;
+
+        /// <summary> 解析失败（资产缺失或不是 GameObject）：计数全为 0，评分列不得按 Score=0 显示「完 美」 </summary>
+        public bool Unparsed;
     }
 
     /// <summary>
@@ -69,5 +72,8 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         public float DrawCallScore;
         public float ParticeScore;
         public float Score;
+
+        /// <summary> 解析失败（资产缺失或不是 GameObject）：计数全为 0，评分列不得按 Score=0 显示「完 美」 </summary>
+        public bool Unparsed;
     }
 }
