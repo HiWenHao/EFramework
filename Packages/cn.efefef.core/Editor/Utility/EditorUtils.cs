@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2023-04-20 19:57:04
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-06-01 15:40:00
+ * ModifyTime:      2026-12-15 12:30:00
  * ScriptVersion:   0.2
  * ===============================================
 */
@@ -133,6 +133,8 @@ namespace EasyFramework.Edit
         /// <returns>应插入的位置索引<para>Insertion position index</para></returns>
         public static int GetIndexWithLengthSort(int nameLength, List<string> strList, int startIndex, int endIndex)
         {
+            if (strList == null)
+                throw new ArgumentNullException(nameof(strList));
             if (endIndex < 0)
                 return 0;
 
@@ -147,9 +149,12 @@ namespace EasyFramework.Edit
 
             // 方法名沿用历史命名，实际为线性扫描（列表规模很小，二分收益可忽略），并非二分查找
             // The name is historical: this is a linear scan (lists are small), not a binary search.
-            for (int i = startIndex; i < endIdx; i++)
+            // 负的起始下标会让 strList[i] 抛 ArgumentOutOfRangeException；null 元素不参与长度比较
+            int startIdx = Math.Max(0, startIndex);
+            for (int i = startIdx; i < endIdx; i++)
             {
-                if (nameLength < strList[i].Length)
+                string item = strList[i];
+                if (item != null && nameLength < item.Length)
                     return i;
             }
             return endIdx;

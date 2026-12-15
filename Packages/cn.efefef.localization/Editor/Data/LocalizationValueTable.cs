@@ -114,6 +114,9 @@ namespace EasyFramework.Localization.Edit
         // 本表绝对路径
         internal string path = string.Empty;
 
+        // Load 时实际读到译文的文件（旧目录兼容时可能不是 path；两个位置都没有表时为 null）
+        internal string sourcePath;
+
         #endregion
 
         #region Properties
@@ -300,16 +303,15 @@ namespace EasyFramework.Localization.Edit
             var readPath = File.Exists(table.path) ? table.path
                 : File.Exists(legacyPath) ? legacyPath : null;
 
+            // 记下译文来源：导出计划要靠它判断「确认期间文件是否被外部改过」
+            table.sourcePath = readPath;
+
             // 文件不存在属正常的首次导出，不是失败
             if (readPath == null) return table;
 
             if (readPath != table.path && LegacyWarned.Add(language))
             {
-                D.Warning(LC.Tr(
-                    "[ Localization ] 检测到旧目录的 value 表，已从旧位置带回译文（导出后写入新目录）：{0}",
-                    "[ Localization ] Found a value table in the legacy folder; translations were read from it " +
-                    "(the next export writes them to the new folder): {0}",
-                    readPath));
+                D.Warning(LC.Format("Localization.ValueTableLegacyFolderFound", readPath));
             }
 
             try
@@ -331,12 +333,25 @@ namespace EasyFramework.Localization.Edit
                     if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                         Directory.CreateDirectory(dir);
 
+                    // 原地覆写自身（读的就是新目录里的表）前先留一份 .bak：自愈是整份重写，
+                    // 编码判断万一有误，原文还能从备份找回。从旧目录读来的表本来就不动原文件，无需备份。
+                    // 备份不成就不碰文件：ok=false 只会让该语言的导出中止（其它语言照常规划），译文与原始字节都保持原样
+                    if (readPath == table.path)
+                    {
+                        try
+                        {
+                            FileToolkit.BackupFile(table.path);
+                        }
+                        catch (Exception e)
+                        {
+                            D.Error(LC.Format("Localization.ValueTableBackupFailed", table.path, e.Message));
+                            ok = false;
+                            return table;
+                        }
+                    }
+
                     FileToolkit.WriteAllTextAtomic(table.path, text, new UTF8Encoding(UseUtf8Bom), keepTempOnFailure: false);
-                    D.Warning(LC.Tr(
-                        "[ Localization ] value 表编码已自动修复并回写为 UTF-8 BOM（原文件为非 UTF-8，常见于 Excel 另存降级）：{0}",
-                        "[ Localization ] value table encoding was auto-repaired and rewritten as UTF-8 BOM " +
-                        "(the original file was not UTF-8, often caused by saving from Excel): {0}",
-                        table.path));
+                    D.Warning(LC.Format("Localization.ValueTableEncodingRepaired", table.path));
                 }
 
                 var rows = ParseCsv(text);
@@ -348,11 +363,7 @@ namespace EasyFramework.Localization.Edit
                     || !IsMarkerRow(rows[0])
                     || !IsTypeMarkerRow(rows[1]))
                 {
-                    D.Error(LC.Tr(
-                        "[ Localization ] value 表格式不正确（缺少 Luban 标记行），已按空表处理：{0}\n请用面板重新导出，不要手工增删标记行。",
-                        "[ Localization ] value table is malformed (missing Luban marker rows), treated as empty: {0}\n" +
-                        "Re-export it from the panel; do not add or remove marker rows by hand.",
-                        readPath));
+                    D.Error(LC.Format("Localization.ValueTableMalformed", readPath));
                     ok = false;
                     return table;
                 }
@@ -365,10 +376,7 @@ namespace EasyFramework.Localization.Edit
 
                 if (iKey < 0 || iValue < 0)
                 {
-                    D.Error(LC.Tr(
-                        "[ Localization ] value 表缺少 {0} 或 {1} 列，已按空表处理：{2}",
-                        "[ Localization ] value table is missing the {0} or {1} column, treated as empty: {2}",
-                        ColKey, ColValue, readPath));
+                    D.Error(LC.Format("Localization.ValueTableMissingColumn", ColKey, ColValue, readPath));
                     ok = false;
                     return table;
                 }
@@ -399,14 +407,28 @@ namespace EasyFramework.Localization.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr(
-                    "[ Localization ] 读取 value 表失败：{0}\n{1}",
-                    "[ Localization ] Failed to read the value table: {0}\n{1}",
-                    readPath, e.Message));
+                D.Error(LC.Format("Localization.ValueTableReadFailed", readPath, e.Message));
                 ok = false;
             }
 
             return table;
+        }
+
+        // 磁盘指纹（长度 + 最后写入时间）：文件不存在时返回 null
+        // 导出计划用它判断「确认期间文件是否被外部改过」——计划是快照，盲目覆写会静默丢掉这期间填的译文
+        internal static string ReadDiskStamp(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+
+            try
+            {
+                var info = new FileInfo(path);
+                return $"{info.Length}:{info.LastWriteTimeUtc.Ticks}";
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         // 编码自愈解码：BOM 嗅探 → 严格 UTF-8 → GBK 回退。
@@ -426,7 +448,23 @@ namespace EasyFramework.Localization.Edit
 
             // BOM 嗅探：UTF-16 LE（Excel「Unicode 文本」格式，罕见但可识别）
             if (raw.Length >= 2 && raw[0] == 0xFF && raw[1] == 0xFE)
-                return (Encoding.Unicode.GetString(raw, 2, raw.Length - 2), true);
+            {
+                var utf16 = Encoding.Unicode;
+                var body = new byte[raw.Length - 2];
+                Array.Copy(raw, 2, body, 0, body.Length);
+
+                var utf16Text = utf16.GetString(body);
+
+                // BOM 只是线索：字节必须能被原样编码回去，才算真的是 UTF-16 LE
+                if (!IsByteIdentical(utf16.GetBytes(utf16Text), body))
+                {
+                    D.Error(LC.Format("Localization.ValueTableEncodingUnknown", path));
+                    return (null, false);
+                }
+
+                WarnIfPolluted(utf16Text, path);
+                return (utf16Text, true);
+            }
 
             // 无 BOM：严格 UTF-8 优先（throwOnInvalidBytes=true，非法序列抛异常而非静默替换）
             try
@@ -443,27 +481,46 @@ namespace EasyFramework.Localization.Edit
             try
             {
                 // 936 = GBK（GB2312 超集）；仅编辑器运行，Unity 编辑器的 Mono 自带 I18N.CJK 可解析
-                return (Encoding.GetEncoding(936).GetString(raw), true);
+                var gbk = Encoding.GetEncoding(936);
+                var gbkText = gbk.GetString(raw);
+
+                // 往返校验：GBK 几乎不拒绝任何字节序列，乱码文件也会「解码成功」并被整份重写成 UTF-8。
+                // 重新编码后必须与原始字节完全一致，否则它根本不是 GBK（别的 ANSI 代码页 / 已损坏），
+                // 此时只报错不改文件——自愈只允许在能证明原编码的前提下发生
+                if (!IsByteIdentical(gbk.GetBytes(gbkText), raw))
+                {
+                    D.Error(LC.Format("Localization.ValueTableEncodingUnknown", path));
+                    return (null, false);
+                }
+
+                WarnIfPolluted(gbkText, path);
+                return (gbkText, true);
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr(
-                    "[ Localization ] value 表不是 UTF-8，且当前运行时不支持 GBK 解码，无法自愈：{0}\n{1}",
-                    "[ Localization ] value table is not UTF-8 and GBK decoding is unavailable, cannot self-heal: {0}\n{1}",
-                    path, e.Message));
+                D.Error(LC.Format("Localization.ValueTableGbkUnavailable", path, e.Message));
                 return (null, false);
             }
+        }
+
+        // 逐字节比较（不用 Span / 序列相等，兼容旧版 Mono）
+        private static bool IsByteIdentical(byte[] a, byte[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length) return false;
+
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+
+            return true;
         }
 
         // 污染检测：合法 UTF-8 但含 U+FFFD = 曾被错误解码后固化，中文内容已不可恢复
         private static void WarnIfPolluted(string text, string path)
         {
             if (text.Contains('\uFFFD'))
-                D.Error(LC.Tr(
-                    "[ Localization ] value 表包含无法恢复的乱码字符（U+FFFD），中文内容已损坏，请从 git 历史恢复该文件：{0}",
-                    "[ Localization ] value table contains unrecoverable replacement characters (U+FFFD); " +
-                    "the content is corrupted, restore it from git history: {0}",
-                    path));
+                D.Error(LC.Format("Localization.ValueTableCorrupted", path));
         }
 
         // 覆写磁盘 CSV（自动创建目录，UTF-8 + 可选 BOM；直接产出 Luban 可吃的格式：
@@ -503,10 +560,7 @@ namespace EasyFramework.Localization.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr(
-                    "[ Localization ] 写入 value 表失败：{0}\n{1}",
-                    "[ Localization ] Failed to write the value table: {0}\n{1}",
-                    path, e.Message));
+                D.Error(LC.Format("Localization.ValueTableWriteFailed", path, e.Message));
                 return false;
             }
         }
@@ -560,6 +614,55 @@ namespace EasyFramework.Localization.Edit
         // 本表已翻译行数
         internal int translatedCount;
 
+        // Plan 阶段算好、尚未写盘的表（Commit 时原样写入，保证「确认时看到的」与「实际写入的」一致）
+        internal LocalizationValueTable pending;
+
+        // Plan 时读到译文的那个文件（旧目录兼容时可能不是 path）
+        internal string sourcePath;
+
+        // Plan 时的磁盘指纹：译文来源与目标文件各一份，Commit 前比对，确认期间被外部改过就不写盘
+        internal string sourceStamp;
+        internal string targetStamp;
+
+        // Commit 因磁盘被外部改动而中止（一个字节都没写）
+        internal bool diskChanged;
+
+        #endregion
+
+        #region Methods
+
+        // 写盘：把 Plan 阶段算好的表原样落盘；pending 为 null 表示计划阶段就失败（清单为空 / 旧表读不出来），不写盘
+        internal bool Commit()
+        {
+            if (pending == null)
+            {
+                success = false;
+                return false;
+            }
+
+            // 计划是快照：确认期间翻译可能在 Excel 里又存了一次，直接覆写会静默丢掉这些改动
+            if (!string.Equals(sourceStamp, LocalizationValueTable.ReadDiskStamp(sourcePath), StringComparison.Ordinal)
+                || !string.Equals(targetStamp, LocalizationValueTable.ReadDiskStamp(path), StringComparison.Ordinal))
+            {
+                diskChanged = true;
+                success = false;
+                D.Error(LC.Format("Localization.ExportBlockedDiskChanged", language, path));
+                return false;
+            }
+
+            totalCount = pending.rows.Count;
+            translatedCount = pending.TranslatedCount;
+            success = pending.Save();
+
+            if (removedKeys.Count > 0)
+                D.Warning(LC.Format("Localization.ValueTableRemovedKeys", language, removedKeys.Count, string.Join(", ", removedKeys)));
+
+            foreach (var skip in skippedKeys)
+                D.Warning(LC.Format("Localization.ValueTableSkipped", language, skip));
+
+            return success;
+        }
+
         #endregion
 
         #region Properties
@@ -568,11 +671,10 @@ namespace EasyFramework.Localization.Edit
         // 双语：跟随 LC 当前显示语言（属性每次求值 → 语言切换后立即生效）
         internal string Summary =>
             $"[{language}] {(success ? "OK" : "FAIL")}  " +
-            LC.Tr("新增 {0} / 保留 {1} / 剔除 {2} / 跳过 {3}", "Added {0} / Kept {1} / Removed {2} / Skipped {3}",
-                addedCount, keptCount, removedKeys.Count, skippedKeys.Count) +
-            LC.Tr("  共 {0} 条，已翻译 {1} 条", "  {0} total, {1} translated", totalCount, translatedCount) +
+            LC.Format("Localization.ExportSummaryCounts", addedCount, keptCount, removedKeys.Count, skippedKeys.Count) +
+            LC.Format("Localization.ExportSummaryTotal", totalCount, translatedCount) +
             (translatedCount < totalCount
-                ? LC.Tr("，未翻译 {0} 条", ", {0} untranslated", totalCount - translatedCount)
+                ? LC.Format("Localization.ExportSummaryUntranslated", totalCount - translatedCount)
                 : string.Empty);
 
         #endregion
@@ -586,8 +688,20 @@ namespace EasyFramework.Localization.Edit
     {
         #region Methods
 
-        // 导出一个语言的 value 表
-        internal static LocalizationExportReport Export(LocalizationKeyFile keys, string language)
+        // kind 列只写合法枚举名：越界枚举值（手改 JSON 写入的数字）按 Static 落表并点名，
+        // 不让 ToString() 的脏值写进 CSV 再随 Luban 导进包。
+        // 正常路径下不可达——清单入口都会先 EnsureDefaults() 归一化，这里是纵深防御
+        private static string KindToCsv(LocalizationKeyKind kind, string key)
+        {
+            if (Enum.IsDefined(typeof(LocalizationKeyKind), kind)) return kind.ToString();
+
+            D.Warning(LC.Format("Localization.KeyKindInvalid", key, (int)kind));
+            return LocalizationKeyKind.Static.ToString();
+        }
+
+        // 规划一个语言的 value 表：读旧表取已有译文、按清单重建，**不写盘**
+        // 调用方先看 removedKeys（清单里已删除的 key 会被剔除 = 破坏性写盘），确认后再 Commit
+        internal static LocalizationExportReport Plan(LocalizationKeyFile keys, string language)
         {
             var report = new LocalizationExportReport
             {
@@ -597,9 +711,7 @@ namespace EasyFramework.Localization.Edit
 
             if (keys?.keys == null)
             {
-                D.Error(LC.Tr(
-                    "[ Localization ] Key 清单为空，无法导出 value 表。",
-                    "[ Localization ] Key manifest is empty, cannot export value tables."));
+                D.Error(LC.Combine("Localization.KeyManifestEmptyCannotExport"));
                 return report;
             }
 
@@ -614,6 +726,11 @@ namespace EasyFramework.Localization.Edit
             }
 
             var oldValues = old.BuildValueMap();
+
+            // 记下计划所依据的磁盘状态：Commit 前要确认这段时间没人动过表
+            report.sourcePath = old.sourcePath;
+            report.sourceStamp = LocalizationValueTable.ReadDiskStamp(old.sourcePath);
+            report.targetStamp = LocalizationValueTable.ReadDiskStamp(report.path);
 
             var fresh = new List<LocalizationValueRow>();
             var written = new HashSet<string>(StringComparer.Ordinal);
@@ -657,7 +774,7 @@ namespace EasyFramework.Localization.Edit
                     key = name,
                     des = entry.des ?? string.Empty,
                     group = entry.group ?? string.Empty,
-                    kind = entry.kind.ToString(),
+                    kind = KindToCsv(entry.kind, name),
                     note = entry.note ?? string.Empty,
                     value = value ?? string.Empty,
                 });
@@ -678,27 +795,14 @@ namespace EasyFramework.Localization.Edit
                 rows = fresh,
             };
 
-            report.totalCount = fresh.Count;
-            report.translatedCount = output.TranslatedCount;
-            report.success = output.Save();
-
-            if (report.removedKeys.Count > 0)
-                D.Warning(LC.Tr(
-                    "[ Localization ] value 表 [{0}] 剔除了 {1} 个清单中已不存在的 key：{2}",
-                    "[ Localization ] value table [{0}] removed {1} key(s) that no longer exist in the manifest: {2}",
-                    language, report.removedKeys.Count, string.Join(", ", report.removedKeys)));
-
-            foreach (var skip in report.skippedKeys)
-                D.Warning(LC.Tr(
-                    "[ Localization ] value 表 [{0}] 跳过 {1}",
-                    "[ Localization ] value table [{0}] skipped {1}",
-                    language, skip));
+            // 只把表挂到计划上，写盘留给 Commit（剔除已删除 key 属破坏性写盘，调用方必须先让人确认）
+            report.pending = output;
 
             return report;
         }
 
-        // 批量导出所有语言
-        internal static List<LocalizationExportReport> ExportAll(LocalizationKeyFile keys,
+        // 批量规划所有语言（不写盘）
+        internal static List<LocalizationExportReport> PlanAll(LocalizationKeyFile keys,
             List<string> languages)
         {
             var reports = new List<LocalizationExportReport>();
@@ -707,7 +811,7 @@ namespace EasyFramework.Localization.Edit
             foreach (var language in languages)
             {
                 if (string.IsNullOrEmpty(language)) continue;
-                reports.Add(Export(keys, language));
+                reports.Add(Plan(keys, language));
             }
 
             return reports;

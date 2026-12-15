@@ -85,6 +85,31 @@ namespace EasyFramework.Localization.Edit
     }
 
     /// <summary>
+    /// Key 清单的读取结果：把「文件还没创建」与「文件存在但读不出来」分开
+    /// <para>Load result of the key manifest: tells "not created yet" apart from "exists but unreadable".</para>
+    /// </summary>
+    public enum LocalizationKeyLoadState
+    {
+        /// <summary>
+        /// 读取成功
+        /// <para>Loaded.</para>
+        /// </summary>
+        Loaded,
+
+        /// <summary>
+        /// 文件不存在（尚未创建）
+        /// <para>The file does not exist.</para>
+        /// </summary>
+        NotFound,
+
+        /// <summary>
+        /// 文件存在但读取 / 解析失败（JSON 损坏、被占用、字段值非法）：调用方绝不能按「未创建」处理
+        /// <para>The file exists but could not be read or parsed; callers must not treat it as "not created".</para>
+        /// </summary>
+        Failed,
+    }
+
+    /// <summary>
     /// 多语言 Key 清单文件（唯一手写源，只罗列 key 元信息，value 由另一套 value 表管理）
     /// <para>The key manifest file; the single hand-written source of keys.</para>
     /// </summary>
@@ -116,7 +141,7 @@ namespace EasyFramework.Localization.Edit
         /// 未登记语言时使用的默认语言集合（与 core 编辑器 LC 的内置语言保持一致）
         /// <para>Default languages used when meta.languages is empty.</para>
         /// </summary>
-        public static readonly List<string> DefaultLanguages = new List<string> { "en", "zh" };
+        public static readonly IReadOnlyList<string> DefaultLanguages = Array.AsReadOnly(new[] { "en", "zh" });
 
         /// <summary>
         /// 兜底语言代码：运行时找不到目标语言表时回落到它，因此该语言必须始终可用。
@@ -147,6 +172,13 @@ namespace EasyFramework.Localization.Edit
                 entry.des ??= string.Empty;
                 entry.group ??= "Default";
                 entry.note ??= string.Empty;
+
+                // 手改 JSON 写入越界数字（StringEnumConverter 默认接受整数）会让脏值随导出流进 Luban 表
+                if (!Enum.IsDefined(typeof(LocalizationKeyKind), entry.kind))
+                {
+                    D.Warning(LC.Format("Localization.KeyKindInvalid", entry.name, (int)entry.kind));
+                    entry.kind = LocalizationKeyKind.Static;
+                }
             }
         }
 
@@ -162,6 +194,7 @@ namespace EasyFramework.Localization.Edit
                 return new List<string>(meta.groups);
 
             // 否则从 key 反推，保持首次出现顺序
+            keys ??= new List<LocalizationKeyEntry>();
             var inferred = new List<string>();
             foreach (var entry in keys)
             {
@@ -183,6 +216,7 @@ namespace EasyFramework.Localization.Edit
         {
             if (string.IsNullOrEmpty(group)) return 0;
 
+            keys ??= new List<LocalizationKeyEntry>();
             int count = 0;
             foreach (var entry in keys)
             {
@@ -311,31 +345,39 @@ namespace EasyFramework.Localization.Edit
         }
 
         /// <summary>
-        /// 从磁盘读取
-        /// <para>Loads the manifest from disk.</para>
+        /// 从磁盘读取，并把「文件还没创建」与「文件存在但读不出来」分开返回
+        /// <para>Loads the manifest from disk, telling "not created yet" apart from "exists but unreadable".</para>
         /// </summary>
         /// <param name="path">json 绝对路径<para>Absolute path of the JSON file.</para></param>
-        /// <returns>读取结果；文件不存在返回 null（调用方据此决定是否建模板）<para>The loaded file, or null when it does not exist.</para></returns>
-        public static LocalizationKeyFile Load(string path)
+        /// <param name="file">读取成功时的清单；NotFound / Failed 时为 null<para>The manifest on success; null otherwise.</para></param>
+        /// <returns>读取结果；只有 NotFound 才允许按「尚未创建」建模板<para>The load result; only NotFound may be treated as "not created yet".</para></returns>
+        public static LocalizationKeyLoadState Load(string path, out LocalizationKeyFile file)
         {
+            file = null;
+
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
-                return null;
+                return LocalizationKeyLoadState.NotFound;
 
             try
             {
                 var json = File.ReadAllText(path);
-                var file = JsonConvert.DeserializeObject<LocalizationKeyFile>(json);
-                if (file == null) return null;
+                var parsed = JsonConvert.DeserializeObject<LocalizationKeyFile>(json);
 
-                file.EnsureDefaults();
-                return file;
+                // 内容是 JSON null：文件确实存在且没读出东西，同样不能当「未创建」
+                if (parsed == null)
+                {
+                    D.Error(LC.Format("Localization.KeyManifestReadFailed", path, LC.Combine("Localization.IsEmpty")));
+                    return LocalizationKeyLoadState.Failed;
+                }
+
+                parsed.EnsureDefaults();
+                file = parsed;
+                return LocalizationKeyLoadState.Loaded;
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ Localization ] 读取 Key 清单失败：{0}\n{1}",
-                    "[ Localization ] Failed to read the Key manifest: {0}\n{1}",
-                    path, e.Message));
-                return null;
+                D.Error(LC.Format("Localization.KeyManifestReadFailed", path, e.Message));
+                return LocalizationKeyLoadState.Failed;
             }
         }
 
@@ -366,9 +408,7 @@ namespace EasyFramework.Localization.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ Localization ] 写入 Key 清单失败：{0}\n{1}",
-                    "[ Localization ] Failed to write the Key manifest: {0}\n{1}",
-                    path, e.Message));
+                D.Error(LC.Format("Localization.KeyManifestWriteFailed", path, e.Message));
                 return false;
             }
         }
@@ -380,6 +420,7 @@ namespace EasyFramework.Localization.Edit
         /// <returns>key 名列表<para>The key name list.</para></returns>
         public List<string> GetKeyNames()
         {
+            keys ??= new List<LocalizationKeyEntry>();
             var names = new List<string>(keys.Count);
             foreach (var entry in keys)
             {

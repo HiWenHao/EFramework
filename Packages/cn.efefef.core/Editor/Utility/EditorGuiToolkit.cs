@@ -86,14 +86,6 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
-        /// 随意选择任意文件夹，selectPath 使用绝对路径。
-        /// </summary>
-        /// <param name="label">选择框上方的提示文本</param>
-        /// <param name="selectPath">选择的地址</param>
-        /// <param name="showCopy">显示复制按钮</param>
-        /// <param name="showOpen">显示打开按钮</param>
-        /// <returns>本次是否成功重新选择了文件夹</returns>
-        /// <summary>
         /// 选择 Assets 目录下的文件夹并写回 SerializedProperty（配置面板专用重载）
         /// <para>Pick a folder under Assets and write it back to a SerializedProperty (config-panel overload).</para>
         /// </summary>
@@ -163,6 +155,14 @@ namespace EasyFramework.Edit
             return changed;
         }
 
+        /// <summary>
+        /// 随意选择任意文件夹，selectPath 使用绝对路径。
+        /// </summary>
+        /// <param name="label">选择框上方的提示文本</param>
+        /// <param name="selectPath">选择的地址</param>
+        /// <param name="showCopy">显示复制按钮</param>
+        /// <param name="showOpen">显示打开按钮</param>
+        /// <returns>本次是否成功重新选择了文件夹</returns>
         public static bool SelectionFolderPath(string label, ref string selectPath, bool showCopy = true, bool showOpen = true)
         {
             EditorGUILayout.LabelField(label, GUIUtils.ColorText(textColor: Color.white));

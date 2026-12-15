@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-04-24 20:26:01
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-09 16:11
+ * ModifyTime:    2026-12-15 11:49:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -94,6 +94,17 @@ namespace EasyFramework.Edit.MenuToolkit
         /// <param name="defaultPaths">默认搜索路径列表<para>Default search path list</para></param>
         private static void OpenIdeWithPath(string appPath, IEnumerable<string> filePaths, string[] defaultPaths)
         {
+            // Selection.objects 非空但选中的不是资产（层级里的 GameObject）时 GetAssetPath 返回空，
+            // 参数为空直接启动 IDE 只会开一个空窗口；菜单项没有 validate 函数，这里统一拦下
+            var paths = filePaths?.ToList() ?? new List<string>();
+            if (paths.Count == 0)
+            {
+                EditorUtility.DisplayDialog(LC.Combine("Error"),
+                    LC.Combine("Core.OpenIdeNoSelection"),
+                    LC.Combine("Ok"));
+                return;
+            }
+
             string path = appPath;
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 path = defaultPaths?.FirstOrDefault(File.Exists);
@@ -116,7 +127,7 @@ namespace EasyFramework.Edit.MenuToolkit
             }
 
             var info = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = false };
-            foreach (string filePath in filePaths)
+            foreach (string filePath in paths)
                 info.ArgumentList.Add(filePath);
 
             using var process = System.Diagnostics.Process.Start(info);

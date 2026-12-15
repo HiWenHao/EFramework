@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Cysharp.Threading.Tasks;
 using EasyFramework.Edit;
 using EasyFramework.Dataable;
 using UnityEditor;
@@ -52,7 +53,7 @@ namespace EasyFramework.Localization.Edit
         // 语言列表缓存对应的导出目录时间戳
         private static DateTime _diskLanguagesStamp;
 
-        // 主通道语言表缓存：语言 → 表（key → 译文）
+        // 主通道语言表缓存：语言 → 表（key → 译文）；按 MaxCachedTables 做最近最少使用淘汰
         private static readonly Dictionary<string, Dictionary<string, string>> DiskTables =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
 
@@ -60,8 +61,32 @@ namespace EasyFramework.Localization.Edit
         private static readonly Dictionary<string, DateTime> DiskTableStamps =
             new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
+        // 语言表缓存上限：一次取值最多用到「当前预览语言 + en 兜底」两张表，
+        // 超出的按最近最少使用淘汰，避免编辑器内存随预览过的语言数线性增长。
+        // 上限必须 ≥ 一次取值触及的语言数（当前 Get 最多 2 张），新增取词入口时要一并调整
+        private const int MaxCachedTables = 2;
+
+        // 语言表缓存的最近使用顺序（队首最新；与 DiskTables / DiskTableStamps 同步增删）
+        // DiskReadRetryAt 故意不在这个同步集合里：首次读盘就失败的语言从未进过本列表，
+        // 它的冷却不能被淘汰逻辑清掉，否则会退化成每帧重读
+        private static readonly List<string> DiskTableOrder = new List<string>();
+
         // 各格式产物的探测优先序：bytes 优先（当前导表格式），json 兜底（旧产物 / 未切格式工程）
         private static readonly string[] TableExtensions = { ".bytes", ".json" };
+
+        // 主通道读取失败按路径去重：Inspector 每帧重绘，同一路径只报一次；Invalidate 时清空
+        private static readonly HashSet<string> DiskReadFailuresReported =
+            new HashSet<string>(StringComparer.Ordinal);
+
+        // 目录扫描失败后的重试时间点（EditorApplication.timeSinceStartup 秒）
+        private static double _diskScanRetryAt;
+
+        // 单文件读取失败后的重试时间点：语言 → EditorApplication.timeSinceStartup 秒
+        private static readonly Dictionary<string, double> DiskReadRetryAt =
+            new Dictionary<string, double>(StringComparer.Ordinal);
+
+        // 主通道读取失败后的冷却间隔（秒）：冷却期内不重试，异常不会每帧重抛；冷却过后自动重试
+        private const double DiskRetryInterval = 2.0;
 
         #endregion
 
@@ -124,8 +149,38 @@ namespace EasyFramework.Localization.Edit
         /// </summary>
         public static void TrySwitchRuntimeLanguage(string language)
         {
-            if (Application.isPlaying && I18NManager.Instance != null)
-                _ = I18NManager.Instance.SwitchLanguage(language);
+            if (!Application.isPlaying || I18NManager.Instance == null) return;
+            if (string.IsNullOrEmpty(language)) return;
+
+            var manager = I18NManager.Instance;
+
+            SwitchAndReport(manager, language).Forget();
+        }
+
+        // 观察切换结果：既不能丢掉返回值（false = 没切过去），也不能丢掉异常
+        // （丢弃的 UniTask 异常会变成 UnobservedTaskException 污染日志，用户看不到是哪次切换出的问题）
+        private static async UniTaskVoid SwitchAndReport(I18NManager manager, string language)
+        {
+            try
+            {
+                // false 有两种含义：装载失败，或被更新的切换请求抢占（最终生效的是别的语言），
+                // 因此措辞不写死「失败」，同时用 CurrentLanguage 排除「已切到目标语言」的情况
+                if (!await manager.SwitchLanguage(language) && manager.CurrentLanguage != language)
+                    D.Warning(LC.Format("Localization.SwitchLanguageNotApplied", language));
+            }
+            catch (Exception e)
+            {
+                // 异常可能来自提交语言之后的广播 / 持久化，此时语言其实已经切过去了，不能报「未生效」
+                // 退出 Play 模式时在途装载会因单例已销毁而抛异常，切换本就作废，不留红字
+                if (Application.isPlaying)
+                    D.Error(LC.Format("Localization.SwitchLanguageException", language,
+                        e.GetType().Name + ": " + e.Message));
+            }
+            finally
+            {
+                // 切换是异步的：完成（成功或失败）后重绘一次，让下拉框立刻回到真实语言
+                UnityEditorInternal.InternalEditorUtility.RepaintAllViews();
+            }
         }
 
         /// <summary>
@@ -175,9 +230,15 @@ namespace EasyFramework.Localization.Edit
         {
             // 配置资产也可能刚创建（首次导表前不存在），一并触发重探测
             _config = null;
+            // 清掉探测节流：否则刚点完刷新还要再等最多一个间隔才重新找配置资产
+            _nextConfigProbe = 0;
             _diskLanguages = null;
+            _diskScanRetryAt = 0;
+            DiskReadRetryAt.Clear();
+            DiskReadFailuresReported.Clear();
             DiskTables.Clear();
             DiskTableStamps.Clear();
+            DiskTableOrder.Clear();
             L10nTableStore.Invalidate();
         }
 
@@ -220,27 +281,46 @@ namespace EasyFramework.Localization.Edit
         // 扫描导出目录，从文件名发现语言（目录时间戳变化才重扫；en 优先排序；.json/.bytes 等格式均参与发现）
         private static List<string> GetDiskLanguages(string dir)
         {
-            var stamp = Directory.GetLastWriteTimeUtc(dir);
-            if (_diskLanguages != null && stamp == _diskLanguagesStamp) return _diskLanguages;
+            // 扫描失败后的冷却期内不重扫（否则每帧构造一次异常），沿用上一次成功的语言列表
+            if (EditorApplication.timeSinceStartup < _diskScanRetryAt) return _diskLanguages ?? new List<string>();
 
-            var languages = new List<string>();
-            foreach (string file in Directory.GetFiles(dir, TableFilePrefix + "*"))
+            try
             {
-                if (file.EndsWith(".meta", StringComparison.Ordinal)) continue;
+                var stamp = Directory.GetLastWriteTimeUtc(dir);
+                if (_diskLanguages != null && stamp == _diskLanguagesStamp) return _diskLanguages;
 
-                var name = Path.GetFileNameWithoutExtension(file);
-                var language = name.StartsWith(TableFilePrefix, StringComparison.Ordinal)
-                    ? name[TableFilePrefix.Length..]
-                    : string.Empty;
+                var languages = new List<string>();
+                foreach (string file in Directory.GetFiles(dir, TableFilePrefix + "*"))
+                {
+                    if (file.EndsWith(".meta", StringComparison.Ordinal)) continue;
 
-                if (string.IsNullOrEmpty(language) || languages.Contains(language)) continue;
-                languages.Add(language);
+                    var name = Path.GetFileNameWithoutExtension(file);
+                    var language = name.StartsWith(TableFilePrefix, StringComparison.Ordinal)
+                        ? name[TableFilePrefix.Length..]
+                        : string.Empty;
+
+                    if (string.IsNullOrEmpty(language) || languages.Contains(language)) continue;
+                    languages.Add(language);
+                }
+
+                languages.Sort(CompareLanguages);
+                _diskLanguages = languages;
+                _diskLanguagesStamp = stamp;
+                // 扫成功就把这条路径的告警摘掉：之后同一路径再出问题能重新报出来
+                DiskReadFailuresReported.Remove(dir);
+                return languages;
             }
-
-            languages.Sort(CompareLanguages);
-            _diskLanguages = languages;
-            _diskLanguagesStamp = stamp;
-            return languages;
+            catch (Exception e)
+            {
+                // 目录在探测后被删 / 权限不足 / 导表正在写：异常绝不能冒泡进 OnGUI（每帧抛异常会刷屏并让预览整体不可用）。
+                // 失败态只按时间预算冷却，不写 _diskLanguagesStamp：瞬时故障恢复后目录时间戳不会变，
+                // 若把失败态按时间戳缓存，空列表会被永久钉死（Invalidate 全仓无调用者，没有手动逃生口）。
+                // 回落上一次成功的列表（与 TryGetFromDisk 的旧缓存回落一致）：瞬时故障期间继续显示上一版语言集合，
+                // 比把下拉框整体翻到 Resources 通道更接近事实
+                ReportDiskReadFailure(dir, e);
+                _diskScanRetryAt = EditorApplication.timeSinceStartup + DiskRetryInterval;
+                return _diskLanguages ?? new List<string>();
+            }
         }
 
         // 语言排序：兜底语言（en）最前，其余按字典序
@@ -250,6 +330,23 @@ namespace EasyFramework.Localization.Edit
             if (string.Equals(a, LanguageCode.En, StringComparison.Ordinal)) return -1;
             if (string.Equals(b, LanguageCode.En, StringComparison.Ordinal)) return 1;
             return string.CompareOrdinal(a, b);
+        }
+
+        // 维护语言表缓存的最近使用顺序并按上限淘汰（被淘汰的语言下次取词时按文件时间戳重读）
+        private static void TouchTableOrder(string language)
+        {
+            DiskTableOrder.Remove(language);
+            DiskTableOrder.Insert(0, language);
+
+            while (DiskTableOrder.Count > MaxCachedTables)
+            {
+                var evicted = DiskTableOrder[DiskTableOrder.Count - 1];
+                DiskTableOrder.RemoveAt(DiskTableOrder.Count - 1);
+                DiskTables.Remove(evicted);
+                DiskTableStamps.Remove(evicted);
+                // 被淘汰的语言已无旧表可回落：保留冷却只会让它在冷却期内静默按缺词返回
+                DiskReadRetryAt.Remove(evicted);
+            }
         }
 
         // 主通道取词（文件时间戳缓存：导表重写后自动重读，未变直接用缓存）
@@ -271,15 +368,47 @@ namespace EasyFramework.Localization.Edit
             if (path == null) return null;
 
             var stamp = File.GetLastWriteTimeUtc(path);
-            if (!DiskTables.TryGetValue(language, out var table) || DiskTableStamps[language] != stamp)
+            if (DiskTables.TryGetValue(language, out var table) && DiskTableStamps[language] == stamp)
             {
-                // 格式无关：json / Luban bytes 等由解析层按内容分发
+                // 缓存命中同样说明这条路径现在读得到：把之前的告警摘掉
+                DiskReadFailuresReported.Remove(path);
+                TouchTableOrder(language);
+                return table.GetValueOrDefault(key);
+            }
+
+            // 读取失败后的冷却期内不重试：文件被占用 / 导表写了一半时，异常不该每帧重抛
+            if (DiskReadRetryAt.TryGetValue(language, out var retryAt) &&
+                EditorApplication.timeSinceStartup < retryAt)
+                return table != null ? table.GetValueOrDefault(key) : null;
+
+            // 格式无关：json / Luban bytes 等由解析层按内容分发
+            try
+            {
                 table = L10nTableParser.Parse(File.ReadAllBytes(path), Path.GetFileName(path));
                 DiskTables[language] = table;
                 DiskTableStamps[language] = stamp;
+                TouchTableOrder(language);
+                // 读成功就把这条路径的告警与冷却摘掉：之后同一路径再出问题能重新报出来
+                DiskReadFailuresReported.Remove(path);
+                DiskReadRetryAt.Remove(language);
+            }
+            catch (Exception e)
+            {
+                // 文件被占用 / 导表写了一半 / 目录消失：回落旧缓存（没有就当缺词），不让异常冒泡进 OnGUI
+                ReportDiskReadFailure(path, e);
+                DiskReadRetryAt[language] = EditorApplication.timeSinceStartup + DiskRetryInterval;
+                return table != null ? table.GetValueOrDefault(key) : null;
             }
 
             return table.GetValueOrDefault(key);
+        }
+
+        // 主通道读取失败按路径去重：Inspector 每帧重绘，同一路径只报一次
+        private static void ReportDiskReadFailure(string path, Exception e)
+        {
+            if (path == null || !DiskReadFailuresReported.Add(path)) return;
+
+            D.Error(LC.Format("Localization.PreviewReadFailed", path, e.GetType().Name + ": " + e.Message));
         }
 
         #endregion

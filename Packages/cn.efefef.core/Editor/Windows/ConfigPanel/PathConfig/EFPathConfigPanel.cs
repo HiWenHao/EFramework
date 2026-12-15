@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-16 16:39:56
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-10-23 16:30:00
+ * ModifyTime:    2026-12-15 11:11:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -36,7 +36,10 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             var pathConfig = ConfigManager.Path;
             if (pathConfig == null)
             {
-                // new SerializedObject(null) 会抛 ArgumentNullException，整个设置窗口进错误覆盖层
+                // new SerializedObject(null) 会抛 ArgumentNullException，整个设置窗口进错误覆盖层；
+                // 重新加载时还要解绑，否则面板会继续编辑上一份资产
+                UnbindConfig();
+                _sublimePath = _notepadPath = _extractPath = null;
                 D.Error(LC.Format("Core.ConfigAssetMissingLog", nameof(PathConfig)));
                 return;
             }

@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-14 17:42:00
+ * ModifyTime:    2026-12-15 11:00:00
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -179,6 +179,10 @@ namespace EasyFramework.Audio
         // StopAllEffects / IsPlayingEffect / StopLoopEffect 共用——Destroy 之后、下一帧 Tick 之前的
         // 窗口内调这些 API，裸访问 effect.Source 会抛 MissingReferenceException。
         // 归还路径跳过 ReturnEffectToPool：物体已被销毁，无事可还。
+        // 查询类 API（IsPlayingEffect / StopLoopEffect）也在这里清理是有意的：死条目只靠 Tick 清，
+        // 一旦 Tick 当帧没跑就会堆积，且后续任何访问都可能撞上 fake-null。
+        // CompletionSource 用 TrySetResult 而非 TrySetCanceled：被外部销毁的音效对 WaitEffectComplete
+        // 而言算「已结束」，与 Tick 的既有语义一致（StopEffect 主动停止才走 TrySetCanceled）。
         private void RemoveDeadEffect(ActiveEffect effect)
         {
             effect.CompletionSource?.TrySetResult();
@@ -558,7 +562,15 @@ namespace EasyFramework.Audio
             }
 
             foreach (var effect in toUnpause)
+            {
+                // 收集与使用之间若被插入 await，死条目就会重新变成裸访问；守卫保持与收集段一致
+                if (!effect.Source)
+                {
+                    RemoveDeadEffect(effect);
+                    continue;
+                }
                 effect.Source.UnPause();
+            }
 
             await UniTask.Yield(PlayerLoopTiming.Update);
 

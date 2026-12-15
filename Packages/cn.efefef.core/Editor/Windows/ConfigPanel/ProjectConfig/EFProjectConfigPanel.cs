@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-17 14:02:47
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-09 16:01
+ * ModifyTime:    2026-12-15 11:49:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -130,6 +130,9 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             }
             else
             {
+                // 重新加载时配置可能已缺失：留着旧 SerializedObject 会让面板继续编辑上一份资产
+                UnbindConfig();
+                _appConstConfig = _scriptVersion = _resourcesArea = _scriptNamespace = null;
                 D.Error(LC.Format("Core.ConfigAssetMissingLog", nameof(ProjectConfig)));
             }
 
@@ -189,8 +192,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             if (_scriptVersion == null || _scriptNamespace == null || _appConstConfig == null ||
                 _resourcesArea == null)
             {
-                // 配置字段被改名后 FindConfigProperty 返回 null，直接解引用会让整个设置面板进错误覆盖层
-                EditorGUILayout.HelpBox(LC.Combine("Core.ConfigFieldMissing"), MessageType.Warning);
+                // 配置字段被改名后 FindConfigProperty 返回 null，直接解引用会让整个设置面板进错误覆盖层；
+                // 资产缺失时属性同样全为 null（已 UnbindConfig），两种原因要分开提示，否则排查方向会被带偏
+                EditorGUILayout.HelpBox(
+                    LC.Combine(SerializedConfig == null ? "Core.ConfigAssetMissing" : "Core.ConfigFieldMissing"),
+                    MessageType.Warning);
             }
             else
             {
@@ -347,6 +353,16 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             _cardStyle = null;
             _heroTitleStyle = null;
             _poweredByStyle = null;
+        }
+
+        // 面板是普通托管对象，OnDestroy 只由宿主窗口 EFConfigsPanel 转发，域重载不会触发；
+        // _cardTexture 带 HideFlags.HideAndDontSave，托管静态引用被重置后原生纹理仍在，
+        // 每重载一次就泄漏一张 64×64 纹理，必须在重载前主动释放
+        [InitializeOnLoadMethod]
+        private static void RegisterBannerRelease()
+        {
+            AssemblyReloadEvents.beforeAssemblyReload -= ReleaseBannerAssets;
+            AssemblyReloadEvents.beforeAssemblyReload += ReleaseBannerAssets;
         }
 
         // 生成圆角矩形纹理；end 不为空时按横向做 start→end 渐变

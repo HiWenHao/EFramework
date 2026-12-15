@@ -4,14 +4,13 @@
  * Author:          Faquan.Xue
  * CreationTime:    2023-04-19-17:34:01
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-10 10:06:19
+ * ModifyTime:      2026-12-15 11:25:00
  * ScriptVersion:   0.1
  * ===============================================
  */
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -53,13 +52,15 @@ namespace EasyFramework.Edit.MenuToolkit
                 if (string.IsNullOrEmpty(path))
                     continue;
 
-                if (!Directory.Exists(path))
+                // AssetDatabase 给的是资源相对路径，磁盘判存必须先解析成绝对路径（batchmode 下 CWD 不一定是工程根）
+                string fullPath = ToFullPath(path);
+                if (!Directory.Exists(fullPath))
                 {
                     D.Error($"The << {obj.name} >> is not a folder, please reselection.");
                     continue;
                 }
 
-                DirectoryInfo directoryInfo = new DirectoryInfo(path);
+                DirectoryInfo directoryInfo = new DirectoryInfo(fullPath);
                 FileInfo[] files = directoryInfo.GetFiles("*.anim");
                 foreach (FileInfo file in files)
                 {
@@ -145,9 +146,11 @@ namespace EasyFramework.Edit.MenuToolkit
                 if (string.IsNullOrEmpty(path))
                     continue;
 
-                if (Directory.Exists(path))
+                // 同上：磁盘操作一律用绝对路径，DirectoryInfo.FullName 才不会跟着 CWD 漂
+                string fullPath = ToFullPath(path);
+                if (Directory.Exists(fullPath))
                 {
-                    DirectoryInfo directoryInfo = new DirectoryInfo(path);
+                    DirectoryInfo directoryInfo = new DirectoryInfo(fullPath);
                     if (string.IsNullOrEmpty(ToAssetPath(directoryInfo.FullName))) continue;
                     // 以资源相对路径为基准解析为磁盘绝对路径，兼容配置值有/无尾斜杠
                     string pt = Path.Combine(ToFullPath(ConfigManager.Path.ExtractPath), directoryInfo.Name);
@@ -237,9 +240,19 @@ namespace EasyFramework.Edit.MenuToolkit
 
             int clipIndex = 0;
             const int maxIndex = 10000;
-            while (File.Exists($"{path}_{clipIndex}.anim") && clipIndex < maxIndex)
+            // 判存必须用磁盘绝对路径：path 是资源相对路径，File.Exists 依赖进程 CWD
+            string fullPath = ToFullPath(path);
+            while (File.Exists($"{fullPath}_{clipIndex}.anim") && clipIndex < maxIndex)
             {
                 clipIndex++;
+            }
+
+            if (clipIndex >= maxIndex)
+            {
+                // 撞上限还继续写会覆盖已有 .anim；临时 clip 未落盘，直接销毁避免泄漏
+                D.Error(LC.Format("Core.AnimExtractIndexOverflow", path));
+                Object.DestroyImmediate(tempClip);
+                return;
             }
 
             AssetDatabase.CreateAsset(tempClip, $"{path}_{clipIndex}.anim");
@@ -394,12 +407,12 @@ namespace EasyFramework.Edit.MenuToolkit
         }
 
         /// <summary>
-        /// 用不随区域变化的小数点格式化并回读，截断到 3 位精度
-        /// <para>Format and re-parse with an invariant decimal separator, truncating to 3 decimal places.</para>
+        /// 四舍五入到 3 位小数（不做字符串往返，万级关键帧下省掉大量临时字符串）
+        /// <para>Round to 3 decimals without a string round-trip, avoiding per-keyframe allocations.</para>
         /// </summary>
         private static float RoundTo3(float value)
         {
-            return float.Parse(value.ToString("f3", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            return Mathf.Round(value * 1000f) / 1000f;
         }
 
         #endregion

@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using EasyFramework.Edit;
 using EasyFramework.Edit.Windows;
 using EasyFramework.Edit.Windows.ConfigPanel;
@@ -128,6 +129,18 @@ namespace EasyFramework.Localization.Edit
         // 当前数据
         private LocalizationKeyFile _file;
 
+        // 磁盘指纹：读盘 / 落盘后记录，写盘前比对，用来发现外部改动（搜索窗新建 key、VCS 拉取、手改 JSON）
+        private string _diskFingerprint;
+
+        // 磁盘被外部改过、等待用户在面板里显式选择「重新读取 / 覆盖」
+        private bool _conflictPending;
+
+        // 清单文件存在却读不出来（JSON 损坏 / 被占用 / 手改写错）：此时绝不能当「未创建」处理
+        private bool _loadFailed;
+
+        // 待确认的导出计划：剔除清单里已删除的 key 属于破坏性写盘，先在面板里摆出来，显式点按钮才落盘
+        private List<LocalizationExportReport> _pendingExport;
+
         // 当前子页
         private SubTab _tab = SubTab.Keys;
 
@@ -232,17 +245,93 @@ namespace EasyFramework.Localization.Edit
         // 加载清单；不存在时保持空状态，等待用户点击创建
         private void LoadOrCreate()
         {
-            _file = LocalizationKeyFile.Load(LocalizationData.JsonPath);
+            var state = LocalizationKeyFile.Load(LocalizationData.JsonPath, out _file);
             _dirty = false;
+
+            // 清单损坏必须与「尚未创建」区分，否则创建按钮会用模板整份覆写真实清单
+            _loadFailed = state == LocalizationKeyLoadState.Failed;
+
+            // 记录磁盘指纹供保存前的冲突检测比对；外部写盘标志与冲突提示也在这里一并清掉
+            _diskFingerprint = ReadDiskFingerprint();
+            ExternalManifestChanged = false;
+            _conflictPending = false;
+
+            // 清单换了，之前算好的导出计划就作废（计划里的剔除项来自旧清单）
+            _pendingExport = null;
 
             // 重新读盘后同步失效 Inspector 缓存，保证下拉/搜索窗与清单一致
             LocalizedTextEditor.InvalidateCache();
+        }
+
+        // 磁盘上清单内容的指纹；文件不存在或读不到时返回 null（读不到一律按「已变化」处理，绝不盲目覆写）
+        private static string ReadDiskFingerprint()
+        {
+            string path = LocalizationData.JsonPath;
+            if (!File.Exists(path)) return null;
+
+            try
+            {
+                using var stream = File.OpenRead(path);
+                using var sha = SHA256.Create();
+                return Convert.ToBase64String(sha.ComputeHash(stream));
+            }
+            catch (Exception e)
+            {
+                D.Warning(LC.Format("Localization.KeyManifestFingerprintFailed", path, e.Message));
+                return null;
+            }
+        }
+
+        // 磁盘内容是否与面板上次读盘 / 落盘时不一致
+        private bool DiskChanged()
+        {
+            // 文件被外部删掉：之前读到过内容就算变化
+            if (!File.Exists(LocalizationData.JsonPath)) return _diskFingerprint != null;
+
+            string current = ReadDiskFingerprint();
+
+            // 读不到磁盘内容一律按「已变化」处理：宁可多一次冲突确认，也不能盲目覆写
+            if (current == null) return true;
+
+            return !string.Equals(current, _diskFingerprint, StringComparison.Ordinal);
+        }
+
+        // 写盘前的冲突闸门：磁盘被外部改过时不允许直接覆写，返回 true 才允许继续写盘。
+        // 交互路径只亮出面板内的冲突提示，由用户点按钮显式选择（模态框会把「重新读取 / 覆盖」绑到回车 / ESC 上，
+        // 误触一次就毁数据）；静默路径（离开面板、导出前自动落盘）直接拒绝，避免无声抹掉外部新增的 key
+        private bool ResolveDiskConflict(bool silent)
+        {
+            if (!DiskChanged()) return true;
+
+            _conflictPending = true;
+
+            if (silent)
+                D.Error(LC.Format("Localization.DiskConflictNotWritten", LocalizationData.JsonPath));
+
+            return false;
+        }
+
+        // 重新读取磁盘：会整份替换内存清单，所以有未保存改动时必须先让用户确认
+        private void RefreshWithConfirm()
+        {
+            if (!_dirty ||
+                EditorUtility.DisplayDialog(LC.Combine("Tips"), LC.Combine("Localization.RefreshText"),
+                    LC.Combine("Confirm"), LC.Combine("Cancel")))
+                LoadOrCreate();
         }
 
         // 创建清单文件并写入模板内容
         private void CreateFile()
         {
             if (_file != null) return;
+
+            // 磁盘上已有清单却没读进内存（损坏 / 被占用 / 刚被外部写入）：拒绝用模板覆写，交给空状态提示用户先修复
+            if (File.Exists(LocalizationData.JsonPath))
+            {
+                _loadFailed = true;
+                D.Error(LC.Format("Localization.KeyManifestCorrupted", LocalizationData.JsonPath));
+                return;
+            }
 
             var template = LocalizationKeyFile.CreateTemplate();
             template.EnsureDefaults();
@@ -255,14 +344,24 @@ namespace EasyFramework.Localization.Edit
             }
 
             AssetDatabase.Refresh();
-            _file = LocalizationKeyFile.Load(LocalizationData.JsonPath);
-            _dirty = false;
+            LoadOrCreate();
         }
 
-        // 覆写 JSON
-        private bool Save(bool silent = false)
+        // 覆写 JSON（refresh：编译前兜底落盘时传 false，避免在 beforeAssemblyReload 里触发资源刷新）
+        private bool Save(bool silent = false, bool force = false, bool refresh = true)
         {
             if (_file == null) return false;
+
+            // 面板手里是内存快照，整份覆写会无声抹掉外部新增的 key，写盘前必须先过冲突闸门
+            // （force 只由面板里的「覆盖磁盘」按钮传入，表示用户已显式接受丢掉外部改动）
+            if (!force && !_dirty && DiskChanged())
+            {
+                // 没有未保存改动时不存在「丢改动」的问题，磁盘被外部改过就直接重新读取，不必让用户选
+                LoadOrCreate();
+                return false;
+            }
+
+            if (!force && !ResolveDiskConflict(silent)) return false;
 
             SyncGroupsFromKeys();
 
@@ -274,14 +373,20 @@ namespace EasyFramework.Localization.Edit
                 if (!silent)
                     EditorUtility.DisplayDialog(
                         LC.Combine("Localization.SaveFailed"),
-                        LC.Tr("无法写入 Key 清单文件，请查看 Console。",
-                            "Failed to write the Key manifest file, see Console for details."),
+                        LC.Combine("Localization.KeyManifestWriteFailedDialog"),
                         LC.Combine("Confirm"));
                 return false;
             }
 
             _dirty = false;
-            AssetDatabase.Refresh();
+            _diskFingerprint = ReadDiskFingerprint();
+            ExternalManifestChanged = false;
+            _conflictPending = false;
+
+            // 清单内容变了，之前算好的导出计划就作废（计划里的剔除项来自旧清单），不能再让它被确认提交
+            _pendingExport = null;
+
+            if (refresh) AssetDatabase.Refresh();
 
             // 让 Inspector 的 key 下拉 / 搜索窗立刻反映最新清单
             LocalizedTextEditor.InvalidateCache();
@@ -312,7 +417,8 @@ namespace EasyFramework.Localization.Edit
                 LoadOrCreate();
             }
 
-            if (_file == null) LoadOrCreate();
+            // 清单损坏时不再每帧重试：Load 失败会写 Console，帧帧重试会刷屏；改由空状态里的「重新读取磁盘」显式触发
+            if (_file == null && !_loadFailed) LoadOrCreate();
 
             // 首次进入：只显示引导页，点创建后才出现表格内容
             if (_file == null)
@@ -347,6 +453,20 @@ namespace EasyFramework.Localization.Edit
         private void DrawEmptyState()
         {
             EditorGUILayout.Space(SpaceSection);
+
+            // 文件存在却读不出来：只给重试入口，绝不提供「创建」——那会用 4 条模板 key 整份覆写真实清单
+            if (_loadFailed)
+            {
+                EditorGUILayout.HelpBox(LC.Format("Localization.KeyManifestCorrupted", LocalizationData.JsonPath),
+                    MessageType.Error);
+                EditorGUILayout.Space(SpaceSection);
+
+                if (GUILayout.Button(LC.Combine("Localization.ReloadFromDisk"), GUILayout.Width(AvailableWidth)))
+                    LoadOrCreate();
+
+                return;
+            }
+
             EditorGUILayout.HelpBox(LC.Combine("Localization.MultilingualConfigNotExist"), MessageType.Warning);
             EditorGUILayout.Space(SpaceSection);
 
@@ -675,12 +795,7 @@ namespace EasyFramework.Localization.Edit
             // （显式宽度：裸 Button 会按整行宽撑开，比表格列宽多出左侧菜单那部分，导致右侧被裁）
             if (GUILayout.Button(LC.Combine("Localization.RefreshAllContent"),
                     GUILayout.Width(half), GUILayout.Height(MainBtnHeight)))
-            {
-                if (!_dirty ||
-                    EditorUtility.DisplayDialog(LC.Combine("Tips"), LC.Combine("Localization.RefreshText"),
-                        LC.Combine("Confirm"), LC.Combine("Cancel")))
-                    LoadOrCreate();
-            }
+                RefreshWithConfirm();
 
             var prevColor = GUI.contentColor;
             GUI.contentColor = GUIUtils.LightGreen;
@@ -695,6 +810,34 @@ namespace EasyFramework.Localization.Edit
             GUILayout.Label(_dirty ? LC.Combine("Localization.NeedSaveText") : "",
                 GUIUtils.ColorText(textColor: Color.yellow));
             GUILayout.Space(COL_BTN);
+            EditorGUILayout.EndHorizontal();
+
+            DrawConflictNotice();
+        }
+
+        // 冲突提示：磁盘被外部改过时亮出。两个按钮都只能显式点击，不给破坏性操作绑默认按键
+        private void DrawConflictNotice()
+        {
+            if (!_conflictPending) return;
+
+            EditorGUILayout.Space(SpaceRow);
+            EditorGUILayout.HelpBox(LC.Combine("Localization.DiskConflictNotice"),
+                MessageType.Warning);
+
+            EditorGUILayout.BeginHorizontal();
+            float half = Mathf.Floor(AvailableWidth * 0.5f);
+
+            if (GUILayout.Button(LC.Combine("Localization.ReloadFromDisk"),
+                    GUILayout.Width(half), GUILayout.Height(MainBtnHeight)))
+                LoadOrCreate();
+
+            var prevColor = GUI.contentColor;
+            GUI.contentColor = GUIUtils.LightRed;
+            if (GUILayout.Button(LC.Combine("Localization.OverwriteDisk"),
+                    GUILayout.Width(AvailableWidth - half), GUILayout.Height(MainBtnHeight)))
+                Save(force: true);
+            GUI.contentColor = prevColor;
+
             EditorGUILayout.EndHorizontal();
         }
 
@@ -769,8 +912,7 @@ namespace EasyFramework.Localization.Edit
             var autoApply = LocalizationData.AutoApplyOnKeySelected;
             var updated = EditorGUILayout.ToggleLeft(new GUIContent(
                     LC.Combine("Localization.AutoApply"),
-                    LC.Tr("勾选后，LocalizedText 的 Inspector 选择 key 会自动把预览译文写入文本框，并隐藏「应用」按钮\n不勾选：显示「应用」按钮，手动应用",
-                        "When enabled, picking a key auto-writes the previewed translation into the text field.")),
+                    LC.Combine("Localization.AutoApplyTooltip")),
                 autoApply);
 
             // 仅在值变化时写回：避免每帧重绘都落盘 EditorPrefs
@@ -1073,7 +1215,7 @@ namespace EasyFramework.Localization.Edit
                 if (isFallback)
                 {
                     EditorGUILayout.LabelField(
-                        LC.Tr("（备用，无法移除）", "(fallback, cannot be removed)"),
+                        LC.Combine("Localization.FallbackCannotRemove"),
                         EditorStyles.miniLabel, GUILayout.Width(220f));
                 }
 
@@ -1094,7 +1236,7 @@ namespace EasyFramework.Localization.Edit
                 EditorGUILayout.HelpBox(
                     $"{LC.Combine("Tips")}: meta.languages {LC.Combine("Localization.IsEmpty")}，" +
                     $"{LC.Combine("Localization.CurrentUse")}: {string.Join(", ", languages)}" +
-                    $"（{LC.Tr("保存后将写入登记表", "will be written to the registry on save")}）",
+                    $"（{LC.Combine("Localization.WillWriteToRegistry")}）",
                     MessageType.None);
 
             EditorGUILayout.Space(SpaceRow);
@@ -1128,17 +1270,14 @@ namespace EasyFramework.Localization.Edit
         {
             if (!XlsxRowAppender.Exists())
             {
-                D.Error(LC.Tr(
-                    "[ Localization ] 同步失败：找不到 __tables__.xlsx，请先在 数据表配置 中完成初始化（生成 luban.conf 时会自动创建表定义工作簿）",
-                    "[ Localization ] Sync failed: __tables__.xlsx not found. Please finish the initialization in Data Table Config first (the workbook is created when luban.conf is generated)"));
+                D.Error(LC.Combine("Localization.SyncTablesMissing"));
                 return;
             }
 
             // 前置：确保 L10n.Text bean 已登记（__beans__.xlsx；幂等，已存在自动跳过）——缺失时 Luban 导表会失败
             if (!XlsxRowAppender.AppendBean(L10NBeanName, 0, ("key", "string"), ("value", "string")))
             {
-                D.Error(LC.Tr("[ Localization ] bean 登记失败，详见 Console",
-                    "[ Localization ] Bean registration failed, see Console"));
+                D.Error(LC.Combine("Localization.BeanRegisterFailed"));
                 return;
             }
 
@@ -1160,7 +1299,7 @@ namespace EasyFramework.Localization.Edit
                 if (!File.Exists(csvPath))
                 {
                     lines.Add(
-                        $"{fullName}: {LC.Tr("跳过（value 表未导出：{0}）", "Skipped (value table not exported: {0})", Path.GetFileName(csvPath))}");
+                        $"{fullName}: {LC.Format("Localization.SkippedValueTableNotExported", Path.GetFileName(csvPath))}");
                     skipped++;
                     continue;
                 }
@@ -1168,7 +1307,7 @@ namespace EasyFramework.Localization.Edit
                 // 先查重：已存在 = 幂等跳过，与写入失败明确区分
                 if (XlsxRowAppender.ContainsColumn(XlsxRowAppender.ColFullName, fullName))
                 {
-                    lines.Add($"{fullName}: {LC.Tr("已存在，跳过", "Already exists, skipped")}");
+                    lines.Add($"{fullName}: {LC.Combine("Localization.AlreadyExistsSkipped")}");
                     existed++;
                     continue;
                 }
@@ -1184,18 +1323,18 @@ namespace EasyFramework.Localization.Edit
                     [XlsxRowAppender.ColIndex] = "key",
                     [XlsxRowAppender.ColMode] = "map",
                     [XlsxRowAppender.ColGroup] = "c",
-                    [XlsxRowAppender.ColComment] = LC.Tr("多语言文本表 {0}", "L10n text table {0}", language),
+                    [XlsxRowAppender.ColComment] = LC.Format("Localization.L10nTextTableName", language),
                 };
 
                 if (XlsxRowAppender.AppendLastRow(cells, XlsxRowAppender.ColFullName))
                 {
-                    lines.Add($"{fullName}: {LC.Tr("已登记", "Registered")}");
+                    lines.Add($"{fullName}: {LC.Combine("Localization.Registered")}");
                     added++;
                 }
                 else
                 {
                     lines.Add(
-                        $"{fullName}: {LC.Tr("写入失败（原因见 Console 报错）", "Write failed (see Console for the reason)")}");
+                        $"{fullName}: {LC.Combine("Localization.WriteFailedSeeConsole")}");
                     failed++;
                 }
             }
@@ -1213,10 +1352,7 @@ namespace EasyFramework.Localization.Edit
 
                 if (EditorUtility.DisplayDialog(
                         LC.Combine("Localization.SyncConfig"),
-                        LC.Tr(
-                            "以下表定义在语言清单中已不存在，将被删除：\n\n{0}\n确认删除吗？",
-                            "The following table definitions are no longer in the manifest and will be deleted:\n\n{0}\nDelete them?",
-                            detail),
+                        LC.Format("Localization.ConfirmDeleteStaleTables", detail),
                         LC.Combine("Confirm"),
                         LC.Combine("Cancel")))
                 {
@@ -1225,52 +1361,50 @@ namespace EasyFramework.Localization.Edit
                         if (XlsxRowAppender.RemoveRowsByColumnValue(XlsxRowAppender.ColFullName, table) > 0)
                         {
                             lines.Add(
-                                $"{table}: {LC.Tr("已删除（语言已不在清单中）", "Removed (language no longer in the manifest)")}");
+                                $"{table}: {LC.Combine("Localization.RemovedLanguageNotInManifest")}");
                             removed++;
                         }
                         else
                         {
                             lines.Add(
-                                $"{table}: {LC.Tr("删除失败（原因见 Console 报错）", "Removal failed (see Console for the reason)")}");
+                                $"{table}: {LC.Combine("Localization.RemovalFailedSeeConsole")}");
                             removeFailed++;
                         }
                     }
                 }
                 else
                 {
-                    lines.Add(LC.Tr("已保留过期表定义（已取消）", "Stale table definitions kept (canceled)"));
+                    lines.Add(LC.Combine("Localization.StaleTablesKept"));
                 }
             }
 
             // 汇总行：五类状态逐项计数
             var parts = new List<string>();
-            if (added > 0) parts.Add(LC.Tr("新登记 {0} 张", "Registered: {0}", added));
-            if (existed > 0) parts.Add(LC.Tr("已存在跳过 {0} 张", "Already exists, skipped: {0}", existed));
-            if (removed > 0) parts.Add(LC.Tr("已删除 {0} 张", "Removed: {0}", removed));
-            if (skipped > 0) parts.Add(LC.Tr("未导出跳过 {0} 张", "Not exported, skipped: {0}", skipped));
-            if (failed > 0) parts.Add(LC.Tr("失败 {0} 张", "Failed: {0}", failed));
-            if (removeFailed > 0) parts.Add(LC.Tr("删除失败 {0} 张", "Removal failed: {0}", removeFailed));
+            if (added > 0) parts.Add(LC.Format("Localization.SyncCountRegistered", added));
+            if (existed > 0) parts.Add(LC.Format("Localization.SyncCountExisted", existed));
+            if (removed > 0) parts.Add(LC.Format("Localization.SyncCountRemoved", removed));
+            if (skipped > 0) parts.Add(LC.Format("Localization.SyncCountNotExported", skipped));
+            if (failed > 0) parts.Add(LC.Format("Localization.SyncCountFailed", failed));
+            if (removeFailed > 0) parts.Add(LC.Format("Localization.SyncCountRemovalFailed", removeFailed));
             var summary = parts.Count == 0
-                ? LC.Tr("清单中没有语言", "No language in the manifest")
-                : string.Join(LC.Tr("，", ", "), parts) + LC.Combine("Localization.RegenerateHint");
+                ? LC.Combine("Localization.NoLanguageInManifest")
+                : string.Join(LC.Combine("Localization.ListSeparator"), parts) + LC.Combine("Localization.RegenerateHint");
 
             // 已存在的表定义不会被改写：外壳之前登记的旧 input 仍需人工删除后重新同步
             if (existed > 0)
-                summary += LC.Tr(
-                    "；已存在的表定义 input 不会自动改写，若为外壳之前登记，请删除该行后重新同步",
-                    "; existing rows keep their input; if registered before the folder change, delete and re-sync them");
+                summary += LC.Combine("Localization.SyncKeepInputHint");
 
             // 弹窗策略：有实质结果（新增 / 删除 / 失败）才弹窗
             if (added > 0 || removed > 0 || failed > 0 || removeFailed > 0)
             {
                 bool partial = failed > 0 || removeFailed > 0;
                 EditorUtility.DisplayDialog(LC.Combine("Tips"),
-                    $"{(partial ? LC.Tr("[部分完成]", "[Partially done]") : LC.Tr("[完成]", "[Done]"))}\n\n{summary}\n\n{string.Join("\n", lines)}",
+                    $"{(partial ? LC.Combine("Localization.SyncPartiallyDone") : LC.Combine("Localization.SyncDone"))}\n\n{summary}\n\n{string.Join("\n", lines)}",
                     LC.Combine("Confirm"));
             }
             else
             {
-                D.Log($"[ Localization ] {LC.Tr("同步配置：", "Sync: ")}{summary}\n{string.Join("\n", lines)}");
+                D.Log($"[ Localization ] {LC.Combine("Localization.SyncLogPrefix")}{summary}\n{string.Join("\n", lines)}");
             }
         }
 
@@ -1321,12 +1455,123 @@ namespace EasyFramework.Localization.Edit
 
             if (GUILayout.Button($"{LC.Combine("Localization.RefreshAllContent")}",
                     GUILayout.Width(AvailableWidth - third * 2f), GUILayout.Height(ExportBtnHeight)))
-                LoadOrCreate();
+                RefreshWithConfirm();
 
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.Space(10f);
+            DrawPendingExportNotice();
             DrawExportPreview();
+        }
+
+        // 待确认的导出：列出将被剔除的 key，两个按钮都只能显式点击，不给破坏性操作绑默认按键
+        private void DrawPendingExportNotice()
+        {
+            if (_pendingExport == null) return;
+
+            EditorGUILayout.Space(SpaceRow);
+            EditorGUILayout.HelpBox(
+                LC.Format("Localization.ExportRemovedKeysConfirm", BuildRemovedKeysText(_pendingExport)),
+                MessageType.Warning);
+
+            EditorGUILayout.BeginHorizontal();
+            float half = Mathf.Floor(AvailableWidth * 0.5f);
+
+            if (GUILayout.Button(LC.Combine("Cancel"), GUILayout.Width(half), GUILayout.Height(MainBtnHeight)))
+                _pendingExport = null;
+
+            // 布局组必须配平：确认分支里不能提前 return（会漏掉 EndHorizontal），
+            // 重活（重新规划要写清单 + 刷新资源）也留到 EndHorizontal 之后再做
+            List<LocalizationExportReport> confirmed = null;
+
+            var prevColor = GUI.contentColor;
+            GUI.contentColor = GUIUtils.LightRed;
+            if (GUILayout.Button(LC.Combine("Localization.ExportConfirmWrite"),
+                    GUILayout.Width(AvailableWidth - half), GUILayout.Height(MainBtnHeight)))
+            {
+                confirmed = _pendingExport;
+                _pendingExport = null;
+            }
+            GUI.contentColor = prevColor;
+
+            EditorGUILayout.EndHorizontal();
+
+            if (confirmed == null) return;
+
+            // 确认期间清单被改过（面板里又编辑了 key，或磁盘被外部改写）：计划已过期，重新规划并重新确认
+            if (_dirty || DiskChanged())
+                ExportAllValues();
+            else
+                CommitExport(confirmed);
+        }
+
+        // 明细最多列这么多条：右侧面板没有滚动区，剔除项多了会把两个按钮挤出窗口
+        private const int MaxRemovedKeysShown = 20;
+
+        // 计划里将被剔除的 key 明细（按语言分行，超出上限只给总数）
+        private static string BuildRemovedKeysText(List<LocalizationExportReport> plans)
+        {
+            var sb = new System.Text.StringBuilder();
+            int shown = 0;
+            int total = 0;
+
+            foreach (var plan in plans)
+            {
+                total += plan.removedKeys.Count;
+
+                foreach (var removed in plan.removedKeys)
+                {
+                    if (shown >= MaxRemovedKeysShown) break;
+                    sb.AppendLine($"[{plan.language}] {removed}");
+                    shown++;
+                }
+            }
+
+            if (total > shown)
+                sb.AppendLine(LC.Format("Localization.ExportRemovedKeysMore", total - shown));
+
+            return sb.ToString();
+        }
+
+        private static bool HasRemovedKeys(List<LocalizationExportReport> plans)
+        {
+            foreach (var plan in plans)
+            {
+                if (plan.removedKeys.Count > 0) return true;
+            }
+
+            return false;
+        }
+
+        // 提交导出：逐语言写盘，再汇总弹窗与 Console
+        private static void CommitExport(List<LocalizationExportReport> plans)
+        {
+            foreach (var plan in plans) plan.Commit();
+
+            bool allOk = true;
+            var sb = new System.Text.StringBuilder();
+            foreach (var report in plans)
+            {
+                if (!report.success) allOk = false;
+
+                // 因磁盘被外部改动而中止：一个字节都没写，汇总里的「剔除 N」与明细都不该再列出来误导用户
+                if (report.diskChanged)
+                {
+                    sb.AppendLine(LC.Format("Localization.ExportBlockedDiskChanged", report.language, report.path));
+                    continue;
+                }
+
+                sb.AppendLine(report.Summary);
+
+                foreach (var removed in report.removedKeys)
+                    sb.AppendLine($"  - {LC.Combine("Delete")}: {removed}");
+            }
+
+            D.Log(LC.Format("Localization.ExportDataLog", sb.ToString()));
+
+            EditorUtility.DisplayDialog(
+                allOk ? LC.Combine("Success") : LC.Combine("Error"), sb.ToString(),
+                LC.Combine("Confirm"));
         }
 
         // 导出前预览：各语言的翻译完成度（读盘统计，不写文件——让人在动手前就知道哪几份表还缺翻译）
@@ -1397,6 +1642,12 @@ namespace EasyFramework.Localization.Edit
         // 导出全部语言的 value 表（先落盘清单再导出：否则面板里的未保存改动不会进 CSV）
         private void ExportAllValues()
         {
+            // 没有未保存改动时，磁盘被外部改过就先重新读取：否则会用过期清单导出，把外部新增 key 的译文行清掉
+            if (!_dirty && DiskChanged())
+                LoadOrCreate();
+
+            if (_file == null) return;
+
             if (_dirty && !Save(silent: true))
             {
                 EditorUtility.DisplayDialog(LC.Combine("Error"),
@@ -1409,32 +1660,23 @@ namespace EasyFramework.Localization.Edit
             if (issues.Count > 0)
             {
                 bool goOn = EditorUtility.DisplayDialog(LC.Combine("Warning"),
-                    LC.Tr("{0} 个元素非法，仍要继续导出吗？", "{0} invalid element(s), continue exporting anyway?",
-                        issues.Count),
+                    LC.Format("Localization.InvalidElementsContinueExport", issues.Count),
                     LC.Combine("Confirm"), LC.Combine("Cancel"));
 
                 if (!goOn) return;
             }
 
-            var reports = LocalizationValueExporter.ExportAll(_file, _file.GetLanguagesOrDefault());
-            if (reports.Count == 0) return;
+            var plans = LocalizationValueExporter.PlanAll(_file, _file.GetLanguagesOrDefault());
+            if (plans.Count == 0) return;
 
-            bool allOk = true;
-            var sb = new System.Text.StringBuilder();
-            foreach (var report in reports)
+            // 会剔除清单里已删除的 key 时先停在面板里等确认，不直接写盘
+            if (HasRemovedKeys(plans))
             {
-                if (!report.success) allOk = false;
-                sb.AppendLine(report.Summary);
-
-                foreach (var removed in report.removedKeys)
-                    sb.AppendLine($"  - {LC.Combine("Delete")}: {removed}");
+                _pendingExport = plans;
+                return;
             }
 
-            D.Log(LC.Tr("[ Localization ] 导出数据\n{0}", "[ Localization ] Export data\n{0}", sb.ToString()));
-
-            EditorUtility.DisplayDialog(
-                allOk ? LC.Combine("Success") : LC.Combine("Error"), sb.ToString(),
-                LC.Combine("Confirm"));
+            CommitExport(plans);
         }
 
         // 在系统文件管理器中打开 value 表目录本身（显示目录内容）
@@ -1445,9 +1687,7 @@ namespace EasyFramework.Localization.Edit
             if (!Directory.Exists(path))
             {
                 if (!EditorUtility.DisplayDialog(LC.Combine("Warning"),
-                        LC.Tr("{0}\n{1}，是否创建该目录？",
-                            "{0}\n{1}, create the directory?",
-                            path, LC.Combine("NotFound")),
+                        LC.Format("Localization.CreateDirectoryConfirm", path, LC.Combine("NotFound")),
                         LC.Combine("Confirm"), LC.Combine("Cancel")))
                     return;
 
@@ -1475,24 +1715,55 @@ namespace EasyFramework.Localization.Edit
             return issues;
         }
 
-        // 首次进入面板
+        // 进入面板（宿主每次点左侧菜单 / Open<T> 都会调用；面板实例由宿主长期持有，切走并不销毁）
         public override void OnEnable(string assetsPath)
         {
-            LoadOrCreate();
+            // 走基类：记录 AssetsPath，并只在首次（_file == null）时读盘。
+            // 这里不能无条件 LoadOrCreate，否则切换菜单会把未保存的改动整份丢掉
+            base.OnEnable(assetsPath);
+
+            HookReloadSave();
+
+            // 没有未保存改动时，磁盘被外部改过就重新读取，保持与磁盘一致；
+            // 有未保存改动时保留内存态，写盘前由 ResolveDiskConflict 兜底
+            if (!_dirty && DiskChanged())
+                LoadOrCreate();
         }
 
         // 窗口数据加载
         public override void LoadWindowData()
         {
+            HookReloadSave();
+
             if (_file != null) return;
             LoadOrCreate();
+        }
+
+        // 脚本编译 / 域重载前的兜底落盘：域重载不保证调用 OnDestroy，宿主也没重写 SaveWindowData，
+        // 没有这层兜底时「改到一半触发编译」会把未保存的 key 改动整份丢掉
+        private void HookReloadSave()
+        {
+            // 宿主每次点菜单都会走 OnEnable，先摘再挂，避免重复订阅
+            AssemblyReloadEvents.beforeAssemblyReload -= OnBeforeAssemblyReload;
+            AssemblyReloadEvents.beforeAssemblyReload += OnBeforeAssemblyReload;
+        }
+
+        private void OnBeforeAssemblyReload()
+        {
+            // 编译前不能再弹窗：有冲突就保留磁盘上的外部版本，这里的未保存改动只能丢弃
+            // 清单在工程根 EFTools/Localization（Assets 之外），编译前没必要也不宜触发资源刷新
+            if (_dirty && !Save(silent: true, refresh: false))
+                D.Error(LC.Format("Localization.ReloadWriteFailed", LocalizationData.JsonPath));
         }
 
         // 离开面板时自动落盘，避免未保存改动丢失
         public override void OnDestroy()
         {
-            if (_dirty)
-                Save(silent: true);
+            AssemblyReloadEvents.beforeAssemblyReload -= OnBeforeAssemblyReload;
+
+            // 关窗 / 退出编辑器时不能再弹窗：有冲突就保留磁盘上的外部版本，这里的未保存改动只能丢弃
+            if (_dirty && !Save(silent: true))
+                D.Error(LC.Format("Localization.PanelClosedWriteFailed", LocalizationData.JsonPath));
         }
 
         // 校验当前数据
@@ -1519,15 +1790,23 @@ namespace EasyFramework.Localization.Edit
             return issues;
         }
 
+        // 菜单路径读不到清单时的提示：必须区分「还没创建」与「存在但读不出来」，后者不能被当成未创建
+        private static string DescribeManifestUnloadable(LocalizationKeyLoadState state)
+        {
+            return state == LocalizationKeyLoadState.Failed
+                ? LC.Format("Localization.KeyManifestCorruptedMenu", LocalizationData.JsonPath)
+                : LC.Format("Localization.KeyManifestNotFoundMenu", LocalizationData.JsonPath);
+        }
+
         // 供菜单调用：校验整份清单并打印报告（面板未打开时也能跑，用于提交前检查）
         [MenuItem(MenuItemToolkit.Utility + "🔍 Validate Localization Keys", false,
             MenuItemToolkit.UtilityPriority + 30)]
         public static void ValidateFromMenu()
         {
-            var file = LocalizationKeyFile.Load(LocalizationData.JsonPath);
-            if (file == null)
+            var state = LocalizationKeyFile.Load(LocalizationData.JsonPath, out var file);
+            if (state != LocalizationKeyLoadState.Loaded)
             {
-                EditorUtility.DisplayDialog(LC.Combine("Error"), $"{KeysJsonFileName} not found.",
+                EditorUtility.DisplayDialog(LC.Combine("Error"), DescribeManifestUnloadable(state),
                     LC.Combine("Confirm"));
                 return;
             }
@@ -1538,7 +1817,7 @@ namespace EasyFramework.Localization.Edit
             if (issues.Count == 0)
             {
                 EditorUtility.DisplayDialog(LC.Combine("Success"),
-                    LC.Tr("共 {0} 条 key。", "{0} key(s) in total.", file.keys.Count),
+                    LC.Format("Localization.KeyCountTotal", file.keys.Count),
                     LC.Combine("Confirm"));
                 return;
             }
@@ -1554,19 +1833,19 @@ namespace EasyFramework.Localization.Edit
             MenuItemToolkit.UtilityPriority + 31)]
         public static void ExportValuesFromMenu()
         {
-            var file = LocalizationKeyFile.Load(LocalizationData.JsonPath);
-            if (file == null)
+            var state = LocalizationKeyFile.Load(LocalizationData.JsonPath, out var file);
+            if (state != LocalizationKeyLoadState.Loaded)
             {
                 EditorUtility.DisplayDialog(LC.Combine("Error"),
-                    $"{KeysJsonFileName} not found.\n{LocalizationData.JsonPath}",
+                    DescribeManifestUnloadable(state),
                     LC.Combine("Confirm"));
                 return;
             }
 
             file.EnsureDefaults();
-            var reports = LocalizationValueExporter.ExportAll(file, file.GetLanguagesOrDefault());
+            var plans = LocalizationValueExporter.PlanAll(file, file.GetLanguagesOrDefault());
 
-            if (reports.Count == 0)
+            if (plans.Count == 0)
             {
                 EditorUtility.DisplayDialog(LC.Combine("Warning"),
                     $"{LC.Combine("Localization.LanguageSettingsEmpty")}",
@@ -1574,18 +1853,16 @@ namespace EasyFramework.Localization.Edit
                 return;
             }
 
-            bool allOk = true;
-            var sb = new System.Text.StringBuilder();
-            foreach (var report in reports)
+            // 菜单路径没有面板可摆确认按钮：会剔除已删除 key 的译文行时直接中止，让人在面板里确认后再导出
+            if (HasRemovedKeys(plans))
             {
-                if (!report.success) allOk = false;
-                sb.AppendLine(report.Summary);
+                EditorUtility.DisplayDialog(LC.Combine("Warning"),
+                    LC.Format("Localization.ExportRemovedKeysMenuBlocked", BuildRemovedKeysText(plans)),
+                    LC.Combine("Confirm"));
+                return;
             }
 
-            D.Log(LC.Tr("[ Localization ] 导出数据\n{0}", "[ Localization ] Export data\n{0}", sb.ToString()));
-
-            EditorUtility.DisplayDialog(allOk ? LC.Combine("Success") : LC.Combine("Error"),
-                sb.ToString(), LC.Combine("Confirm"));
+            CommitExport(plans);
         }
 
         #endregion

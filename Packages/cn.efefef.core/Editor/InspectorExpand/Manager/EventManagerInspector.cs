@@ -3,8 +3,8 @@
  * Describe:      事件管理器监控面板，在编辑器下快速查看是否有对应的事件被注册
  * Author:        Alvin8412
  * CreationTime:  2026-05-18 14:24:39
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-05-18 14:24:39
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-15 11:25:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -58,6 +58,15 @@ namespace EasyFramework.Events.Editor
 
         protected override void OnEditorUpdate()
         {
+            // 错误提示不能永久挂着：问题消失后要能自动恢复
+            _errorMessage = null;
+
+            if (Target == null)
+            {
+                _errorMessage = LC.Combine("Core.InspectorTargetMissing");
+                return;
+            }
+
             var subscriptionsDict = GetSubscriptionsDictionary(Target);
             if (subscriptionsDict == null)
             {
@@ -65,19 +74,32 @@ namespace EasyFramework.Events.Editor
                 return;
             }
 
-            _eventInfos.Clear();
-            foreach (DictionaryEntry kv in subscriptionsDict)
+            // 后台线程（AsyncHandlers）改动订阅表会让枚举失效并抛 InvalidOperationException：
+            // 先收集到临时列表，成功才替换，失败保留上一轮数据并提示，等下一轮重试
+            var infos = new List<EventInfo>();
+            try
             {
-                Type eventType = kv.Key as Type;
-                object subs = kv.Value;
-                if (eventType == null || subs == null) continue;
-                _eventInfos.Add(new EventInfo()
+                foreach (DictionaryEntry kv in subscriptionsDict)
                 {
-                    Name = eventType.Name,
-                    SyncHandlersCount = GetHandlerCount(subs, "SyncHandlers"),
-                    AsyncHandlersCount = GetHandlerCount(subs, "AsyncHandlers"),
-                });
+                    Type eventType = kv.Key as Type;
+                    object subs = kv.Value;
+                    if (eventType == null || subs == null) continue;
+                    infos.Add(new EventInfo()
+                    {
+                        Name = eventType.Name,
+                        SyncHandlersCount = GetHandlerCount(subs, "SyncHandlers"),
+                        AsyncHandlersCount = GetHandlerCount(subs, "AsyncHandlers"),
+                    });
+                }
             }
+            catch (InvalidOperationException)
+            {
+                _errorMessage = LC.Combine("Core.EventSubsConcurrent");
+                return;
+            }
+
+            _eventInfos.Clear();
+            _eventInfos.AddRange(infos);
         }
 
         protected override void OnEditorDisable()

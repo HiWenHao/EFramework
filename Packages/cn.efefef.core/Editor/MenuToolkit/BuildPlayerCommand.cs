@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-15 10:45:00
+ * ModifyTime:    2026-12-15 11:00:00
  * ScriptVersion: 0.2
  * ================================================
  */
@@ -127,7 +127,7 @@ namespace EasyFramework.Edit.MenuToolkit
             {
                 string dst = $"{Application.streamingAssetsPath}/{dll}.dll.bytes";
                 if (!File.Exists(dst))
-                    missing.Add($"AOT: {dll}.dll.bytes");
+                    missing.Add(LC.Format("Bpc_MissingAotDll", $"{dll}.dll.bytes"));
             }
 
             foreach (var dll in hotfixFiles)

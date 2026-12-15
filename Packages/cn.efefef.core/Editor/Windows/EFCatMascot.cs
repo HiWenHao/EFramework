@@ -8,6 +8,7 @@
  */
 
 using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -67,12 +68,30 @@ namespace EasyFramework.Edit.Windows
         private string _mascotName;        // 当前素材名（经属性持久化）
         private bool _disposed;
 
+        // 自定义帧是自行 new 出来的 HideAndDontSave 纹理，而面板对象在域重载时不会走 OnDestroy → Dispose，
+        // 静态表让重载前能统一释放，否则每次重载泄漏一整套自定义帧纹理
+        private static readonly List<EFCatMascot> LiveInstances = new List<EFCatMascot>();
+
+        [InitializeOnLoadMethod]
+        private static void RegisterReloadRelease()
+        {
+            AssemblyReloadEvents.beforeAssemblyReload -= ReleaseLiveFrames;
+            AssemblyReloadEvents.beforeAssemblyReload += ReleaseLiveFrames;
+        }
+
+        private static void ReleaseLiveFrames()
+        {
+            for (int i = 0; i < LiveInstances.Count; i++)
+                LiveInstances[i].ReleaseFrames();
+        }
+
         #endregion
 
         /// <summary>猫咪吉祥物实例：恢复上次选择的素材。</summary>
         public EFCatMascot()
         {
             _mascotName = EFMascotConfig.GetSelectedMascot();
+            LiveInstances.Add(this);
         }
 
         /// <summary>
@@ -100,17 +119,22 @@ namespace EasyFramework.Edit.Windows
             float groundY = area.yMax - size - BottomMargin;
 
             // 三角波往返：0→1 为右行，1→0 为左行，到两端立即掉头，无停顿
-            float cycle = WalkDuration * 2f;
+            // WalkDuration 为 0 时 time % 0 得 NaN，NaN 会一路传到 GUI.DrawTexture 的矩形里；负值则让相位失真
+            float duration = Mathf.Max(0.01f, WalkDuration);
+            float cycle = duration * 2f;
             float phase = (float)(time % cycle);
-            float progress = phase < WalkDuration ? phase / WalkDuration : 1f - (phase - WalkDuration) / WalkDuration;
-            bool movingRight = phase < WalkDuration;
+            float progress = phase < duration ? phase / duration : 1f - (phase - duration) / duration;
+            bool movingRight = phase < duration;
 
             float catX = Mathf.Lerp(minX, maxX, progress);
             float bob = Mathf.Sin((float)(time * StepSpeed)) * BobAmplitude;
             Rect catRect = new Rect(catX, groundY + bob, size, size);
 
             // 全程播放奔跑序列（帧数由素材决定）
+            // time 为负时取模结果为负，直接索引会越界
             int frameIndex = (int)(time * FrameRate) % _frames.Count;
+            if (frameIndex < 0)
+                frameIndex += _frames.Count;
             Texture2D frame = _frames[frameIndex];
             if (!frame)
                 return;
@@ -122,12 +146,13 @@ namespace EasyFramework.Edit.Windows
                 DrawMirrored(catRect, frame);
         }
 
-        /// <summary>释放已加载的素材引用（HybridCLR 域重载 / 面板销毁安全）。</summary>
+        /// <summary>释放已加载的素材引用（面板销毁时调用；域重载由 <see cref="RegisterReloadRelease"/> 统一释放）。</summary>
         public void Dispose()
         {
             if (_disposed)
                 return;
             ReleaseFrames();
+            LiveInstances.Remove(this);
             _disposed = true;
         }
 
@@ -172,9 +197,12 @@ namespace EasyFramework.Edit.Windows
                             $"[EF] Custom mascot '{MascotName}' has index gaps: {string.Join(", ", missing)}."));
                     }
                     LoadCustomFrames(MascotName);
-                    return;
+                    if (_frames.Count > 0)
+                        return;
+                    // 帧全部读取失败（PNG 损坏）时同样按「无可用素材」处理：LoadCustomFrames 已逐个告警，
+                    // 这里必须清掉记录并回退内置，否则 _frames 为空会让 Draw 每次重绘都重新扫描磁盘
                 }
-                // 记录已失效（目录被删除或帧不全），清掉记录避免下次仍指向它
+                // 记录已失效（目录被删除、帧不全或全部读取失败），清掉记录避免下次仍指向它
                 EFMascotConfig.SetSelectedMascot(string.Empty);
                 _mascotName = string.Empty;
             }
@@ -201,6 +229,7 @@ namespace EasyFramework.Edit.Windows
         // 从包内置资源目录加载帧序列（Packages 内，可用 AssetDatabase；帧数按目录内容决定）
         private void LoadBuiltinFrames()
         {
+            _ownsFrames = false; // 内置帧来自 AssetDatabase，ReleaseFrames 绝不能销毁它们
             string folder = EFMascotConfig.GetBuiltinAssetDirectory();
             string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { folder });
             var paths = new List<string>(guids.Length);
@@ -210,7 +239,15 @@ namespace EasyFramework.Edit.Windows
                 if (path.EndsWith(EFMascotConfig.FileExtension, System.StringComparison.OrdinalIgnoreCase))
                     paths.Add(path);
             }
-            paths.Sort((a, b) => string.CompareOrdinal(a, b));
+            // 内置素材也按文件名末尾的序号排序：字典序会让 Mascot_10 排在 Mascot_2 之前导致错帧
+            paths.Sort((a, b) =>
+            {
+                int ia = EFMascotConfig.ParseFrameIndex(Path.GetFileNameWithoutExtension(a));
+                int ib = EFMascotConfig.ParseFrameIndex(Path.GetFileNameWithoutExtension(b));
+                if (ia < 0) ia = int.MaxValue; // 解析不出序号的排到最后
+                if (ib < 0) ib = int.MaxValue;
+                return ia != ib ? ia.CompareTo(ib) : string.CompareOrdinal(a, b);
+            });
 
             // 原样加载：图片是什么样就播放什么样，不做任何染色
             foreach (string path in paths)

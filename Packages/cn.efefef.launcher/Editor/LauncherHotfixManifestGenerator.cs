@@ -3,8 +3,9 @@
  * Describe:        Generate the SHA-256 manifest of hot update DLLs.
  * Author:          Alvin8412
  * CreationTime:    2026-12-02 00:00:00
+ * ModifyAuthor:    Alvin5100
  * ModifyTime:      2026-12-15 11:05:00
- * ScriptVersion:   0.1
+ * ScriptVersion:   0.2
  * ================================================
  */
 

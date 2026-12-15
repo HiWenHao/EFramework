@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-28 16:22:11
  * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-17 18:50:00
+ * ModifyTime:    2026-12-15 12:30:00
  * ScriptVersion: 0.3
  * ================================================
  */
@@ -30,16 +30,23 @@ namespace EasyFramework.Edit
             string createTime = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             string version = ConfigManager.Project?.ScriptVersion ?? "0.1";
 
-            return "/*\n"
+            // 描述、署名或版本号里出现 */ 会提前闭合注释块，生成出来的脚本直接编译失败；统一转义
+            return "/*\r\n"
                    + " * ================================================\r\n"
-                   + $" * Describe:        {describe}\r\n"
-                   + $" * Author:          {authorName}\r\n"
+                   + $" * Describe:        {EscapeComment(describe)}\r\n"
+                   + $" * Author:          {EscapeComment(authorName)}\r\n"
                    + $" * CreationTime:    {createTime}\r\n"
-                   + $" * ModifyAuthor:    {authorName}\r\n"
+                   + $" * ModifyAuthor:    {EscapeComment(authorName)}\r\n"
                    + $" * ModifyTime:      {createTime}\r\n"
-                   + $" * ScriptVersion:   {version}\r\n"
+                   + $" * ScriptVersion:   {EscapeComment(version)}\r\n"
                    + " * ================================================\r\n"
                    + " */";
+        }
+
+        // 块注释里只有 */ 会终止注释，写成 *\/ 后既保留原文又不会截断
+        private static string EscapeComment(string text)
+        {
+            return text?.Replace("*/", "*\\/") ?? string.Empty;
         }
 
         /// <summary>

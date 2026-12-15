@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-11 10:40:50
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-11 10:40:50
+ * ModifyTime:    2026-12-15 11:32:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -30,7 +30,6 @@ namespace EasyFramework.Pool.Editor
             public string TypeName; // 类型名
             public int Count; // 数量
             public int MaxSize; // 最大数量
-            public bool Foldout; // 面板展开与否
         }
 
         // 游戏对象池信息
@@ -44,7 +43,6 @@ namespace EasyFramework.Pool.Editor
             public int ActiveCount; // 激活数量
             public float IdleTimeout; // 空闲时间
 
-            public bool Foldout; // 面板展开
             public bool IsAlive; // 活跃中
             public bool OpenDebug; // 开启日志
         }
@@ -66,6 +64,9 @@ namespace EasyFramework.Pool.Editor
 
         private GUIStyle _cardStyle;
         private GUIStyle _sectionHeaderStyle;
+        private GUIStyle _progressLabelStyle;
+
+        private bool _refreshErrorLogged; // 刷新异常只在首次失败时提示，避免每 0.3s 刷屏
 
         // 静态缓存纹理：MakeTex 每次 new Texture2D 却不释放，反复开关面板会泄漏 GPU 资源
         // <para>Static cached texture: MakeTex allocated a new Texture2D on every call without releasing it.</para>
@@ -73,12 +74,19 @@ namespace EasyFramework.Pool.Editor
         // 静态纹理被多个 Inspector 实例共享，须等最后一个实例销毁才释放，
         // 否则关闭其中一个窗口会让另一个窗口的背景变成坏引用。
         private static int _cardBackgroundTextureUsers;
+        // 同一实例重复 OnEnable 时不能再计数，否则只增不减，纹理永远等不到释放
+        private bool _holdsCardTexture;
 
         protected override string Title => LC.Combine("Core.PoolDataMonitor");
 
         protected override void OnEditorEnable()
         {
-            _cardBackgroundTextureUsers++; // 本实例持有共享纹理，参与生命周期计数
+            if (!_holdsCardTexture)
+            {
+                _holdsCardTexture = true;
+                _cardBackgroundTextureUsers++; // 本实例持有共享纹理，参与生命周期计数
+            }
+
             _objectPoolsField =
                 typeof(PoolManager).GetField("_objectPools", BindingFlags.NonPublic | BindingFlags.Instance);
             _gameObjectPoolsField =
@@ -97,27 +105,33 @@ namespace EasyFramework.Pool.Editor
                 margin = new RectOffset(5, 5, 3, 3),
                 normal = { background = GetCardBackgroundTexture() }
             };
+            // 每张卡片每帧都会画进度条：样式建一次复用，不在 DrawProgressBar 里逐帧 new
+            _progressLabelStyle ??= new GUIStyle(EditorStyles.miniLabel)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = Color.white }
+            };
 
             _objectPoolInfos = new List<ObjectPoolInfo>();
             _gameObjectPoolInfos = new List<GameObjectPoolInfo>();
             _openDebugInitialized = false;
+            _refreshErrorLogged = false;
         }
 
         protected override void OnEditorUpdate()
         {
-            var oldGoFoldouts = new Dictionary<string, bool>();
-            foreach (var info in _gameObjectPoolInfos)
-                oldGoFoldouts[info.PrefabName] = info.Foldout;
-            var oldObjFoldouts = new Dictionary<string, bool>();
-            foreach (var info in _objectPoolInfos)
-                oldObjFoldouts[info.TypeName] = info.Foldout;
-
-            _gameObjectPoolInfos.Clear();
-            _objectPoolInfos.Clear();
-
-            if (Target == null || !EditorApplication.isPlaying)
+            if (Target == null || target == null || !EditorApplication.isPlaying)
+            {
+                _gameObjectPoolInfos.Clear();
+                _objectPoolInfos.Clear();
+                _refreshErrorLogged = false;
                 return;
+            }
 
+            // 先收集到临时列表、全部成功才整体替换：反射读取中途抛异常时保留上一轮数据，
+            // 否则面板会显示成「0 个池」，与真实运行状态不符
+            var goInfos = new List<GameObjectPoolInfo>();
+            var objInfos = new List<ObjectPoolInfo>();
             try
             {
                 if (_gameObjectPoolsField?.GetValue(Target) is IDictionary goDict)
@@ -128,7 +142,7 @@ namespace EasyFramework.Pool.Editor
                         var pool = entry.Value as GameObjectPool;
                         if (prefab == null || pool == null) continue;
 
-                        _gameObjectPoolInfos.Add(new GameObjectPoolInfo
+                        goInfos.Add(new GameObjectPoolInfo
                         {
                             PrefabName = prefab.name,
                             Count = pool.Count,
@@ -137,41 +151,53 @@ namespace EasyFramework.Pool.Editor
                             MaxSize = GetGameObjectPoolMaxSize(pool),
                             IdleTimeout = GetGameObjectPoolIdleTimeout(pool),
                             OpenDebug = pool.OpenDebug,
-                            IsAlive = pool.IsAlive,
-                            Foldout = oldGoFoldouts.GetValueOrDefault(prefab.name, false)
+                            IsAlive = pool.IsAlive
                         });
                     }
                 }
 
-                if (_objectPoolsField?.GetValue(Target) is not IDictionary objDict)
-                    return;
-
-                foreach (DictionaryEntry entry in objDict)
+                if (_objectPoolsField?.GetValue(Target) is IDictionary objDict)
                 {
-                    var type = entry.Key as Type;
-                    var poolObj = entry.Value;
-                    if (type == null || poolObj == null) continue;
-
-                    _objectPoolInfos.Add(new ObjectPoolInfo
+                    foreach (DictionaryEntry entry in objDict)
                     {
-                        TypeName = GetCleanTypeName(type),
-                        Count = GetObjectPoolCount(poolObj),
-                        MaxSize = GetObjectPoolMaxSize(poolObj),
-                        Foldout = oldObjFoldouts.GetValueOrDefault(GetCleanTypeName(type), false)
-                    });
+                        var type = entry.Key as Type;
+                        var poolObj = entry.Value;
+                        if (type == null || poolObj == null) continue;
+
+                        objInfos.Add(new ObjectPoolInfo
+                        {
+                            TypeName = GetCleanTypeName(type),
+                            Count = GetObjectPoolCount(poolObj),
+                            MaxSize = GetObjectPoolMaxSize(poolObj)
+                        });
+                    }
                 }
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                /* ignore */
+                // 每 0.3s 一次的刷新不能每次都刷日志：只在首次失败时提示，恢复后重新允许提示
+                if (!_refreshErrorLogged)
+                {
+                    _refreshErrorLogged = true;
+                    D.Warning(LC.Format("Core.PoolInspectorRefreshFailed", e.Message));
+                }
+
+                return;
             }
+
+            _refreshErrorLogged = false;
+            _gameObjectPoolInfos.Clear();
+            _gameObjectPoolInfos.AddRange(goInfos);
+            _objectPoolInfos.Clear();
+            _objectPoolInfos.AddRange(objInfos);
         }
 
         protected override void OnEditorDisable()
         {
-            _objectPoolInfos.Clear();
-            _gameObjectPoolInfos.Clear();
-            
+            // OnDisable 可能在 OnEnable 未初始化时被调用，判空避免空引用
+            _objectPoolInfos?.Clear();
+            _gameObjectPoolInfos?.Clear();
+
             _objectPoolInfos = null;
             _gameObjectPoolInfos = null;
 
@@ -346,11 +372,7 @@ namespace EasyFramework.Pool.Editor
             EditorGUI.DrawRect(fillRect, barColor);
             EditorGUI.DrawRect(new Rect(rect.x, rect.y, rect.width, 1), Color.gray);
             EditorGUI.DrawRect(new Rect(rect.x, rect.y + rect.height - 1, rect.width, 1), Color.gray);
-            GUI.Label(rect, $"{label}: {percent * 100:F1}%", new GUIStyle(EditorStyles.miniLabel)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = Color.white }
-            });
+            GUI.Label(rect, $"{label}: {percent * 100:F1}%", _progressLabelStyle);
         }
 
         // 复用静态纹理，避免每个面板实例重复创建、又无释放路径
@@ -365,7 +387,12 @@ namespace EasyFramework.Pool.Editor
         // <para>Release the cached texture on destroy to avoid GPU resource leaks.</para>
         private void OnDestroy()
         {
-            _cardBackgroundTextureUsers--;
+            if (_holdsCardTexture)
+            {
+                _holdsCardTexture = false;
+                _cardBackgroundTextureUsers--;
+            }
+
             // 还有其它 Inspector 实例在使用，不能销毁共享纹理
             if (_cardBackgroundTextureUsers > 0 || _cardBackgroundTexture == null)
                 return;

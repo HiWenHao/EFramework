@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2023-04-24 20:55:56
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-10 09:55:04
+ * ModifyTime:      2026-12-15 11:32:00
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -13,7 +13,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using NPinyin;
 using UnityEditor;
@@ -96,20 +95,57 @@ namespace EasyFramework.Edit.MenuToolkit
             {
                 Object[] selection = Selection.GetFiltered<Object>(SelectionMode.DeepAssets);
 
-                int count = selection.Length;
-                for (int i = 0; i < count; i++)
+                // 子资产（贴图里的 Sprite、FBX 里的网格）拿到的是宿主文件路径，按子资产名改会把宿主文件改名，
+                // 因此只取主资产，并按路径去重，避免同一文件在一次批次里被改名两次
+                var targets = new List<(string Path, string Pinyin)>();
+                var handledPaths = new HashSet<string>(StringComparer.Ordinal);
+                foreach (Object obj in selection)
                 {
-                    Object obj = selection[i];
-                    if (!obj.name.IsChinese())
+                    if (!AssetDatabase.IsMainAsset(obj) || !obj.name.IsChinese())
                         continue;
 
-                    string pinyin = Pinyin.GetPinyin(obj.name);
-                    pinyin = pinyin.Replace(" ", "");
+                    string path = AssetDatabase.GetAssetPath(obj);
+                    if (string.IsNullOrEmpty(path) || !handledPaths.Add(path))
+                        continue;
 
-                    AssetDatabase.RenameAsset(AssetDatabase.GetAssetPath(obj), pinyin);
+                    targets.Add((path, Pinyin.GetPinyin(obj.name).Replace(" ", "")));
+                }
+
+                if (targets.Count == 0)
+                    return;
+
+                // 先改深层资产、最后才改文件夹：文件夹一旦改名，其下所有资产的旧路径立即失效，
+                // 预先算好的路径会全部作废（弹窗承诺 N 个、实际只能改 M 个）
+                targets.Sort((a, b) => GetDepth(b.Path).CompareTo(GetDepth(a.Path)));
+
+                // RenameAsset 不支持 Undo，整批改名无法回退，执行前必须让用户确认数量
+                if (!EditorUtility.DisplayDialog(
+                        LC.Combine("Core.RenamePinyinTitle"),
+                        LC.Format("Core.RenamePinyinConfirm", targets.Count),
+                        LC.Combine("Core.Continue"),
+                        LC.Combine("Cancel")))
+                    return;
+
+                foreach (var (path, pinyin) in targets)
+                {
+                    // RenameAsset 失败时返回错误信息而非抛异常，丢掉返回值等于静默失败
+                    string error = AssetDatabase.RenameAsset(path, pinyin);
+                    if (!string.IsNullOrEmpty(error))
+                        D.Error(LC.Format("Core.RenamePinyinFailed", path, error));
                 }
 
                 AssetDatabase.Refresh();
+
+                static int GetDepth(string path)
+                {
+                    int depth = 0;
+                    foreach (char c in path)
+                    {
+                        if (c == '/') depth++;
+                    }
+
+                    return depth;
+                }
             }
         }
 
@@ -136,11 +172,9 @@ namespace EasyFramework.Edit.MenuToolkit
             private const int MaxScanDirectories = 20000;
             private static bool _scanScheduled;
 
-            /// <summary>
-            /// 获取皮肤 —— 首次通过反射读取并缓存，后续直接在 OnGUI 返回
-            /// <para>Detect dark skin — caches the reflection result after first call to avoid per-frame overhead</para>
-            /// </summary>
-            private static bool? _cachedUseDark;
+            // Project 窗口每个条目每帧都会回调 OnGUI：复用同一个 GUIContent，避免逐条目逐帧分配
+            private static readonly GUIContent SizeContent = new GUIContent();
+            private static readonly string[] SizeUnits = { "Byte", "KB", "MB", "GB", "TB", "PB" };
 
             [MenuItem(MenuItemToolkit.Tools + "💾 Project File Size", false, MenuItemToolkit.ToolsPriority + 10)]
             private static void OpenPlaySize()
@@ -216,14 +250,15 @@ namespace EasyFramework.Edit.MenuToolkit
                 text = GetFormatSizeString(fileSize);
 
                 var label = EditorStyles.label;
-                var content = new GUIContent(text);
-                var width = label.CalcSize(content).x + 10;
+                SizeContent.text = text;
+                var width = label.CalcSize(SizeContent).x + 10;
 
                 var pos = selectionRect;
                 pos.x = pos.xMax - width;
                 pos.width = width;
 
-                EditorGUI.DrawRect(pos, UseDark() ? ProfessionalColor : PersonalColor);
+                // isProSkin 是公开 API：反射 skinIndex 并永久缓存会让切换 Personal/Professional 皮肤后颜色不更新
+                EditorGUI.DrawRect(pos, EditorGUIUtility.isProSkin ? ProfessionalColor : PersonalColor);
                 Color defaultC = GUI.color;
 
                 GUI.color = fileSize switch
@@ -233,31 +268,19 @@ namespace EasyFramework.Edit.MenuToolkit
                     _ => GUI.color
                 };
 
-                GUI.Label(pos, text);
+                GUI.Label(pos, SizeContent);
                 GUI.color = defaultC;
-            }
-
-            private static bool UseDark()
-            {
-                if (_cachedUseDark.HasValue)
-                    return _cachedUseDark.Value;
-
-                PropertyInfo propertyInfo = typeof(EditorGUIUtility).GetProperty("skinIndex",
-                    BindingFlags.Static | BindingFlags.NonPublic);
-                _cachedUseDark = propertyInfo != null && (int)propertyInfo.GetValue(null) == 1;
-                return _cachedUseDark.Value;
             }
 
             private static string GetFormatSizeString(long size)
             {
-                string[] ns = new[] { "Byte", "KB", "MB", "GB", "TB", "PB" };
                 if (size <= 0)
-                    return $"{0:F2} {ns[0]}";
+                    return $"{0:F2} {SizeUnits[0]}";
 
                 const double baseNum = 1024;
-                int pow = Math.Min((int)Math.Floor(Math.Log(size, baseNum)), ns.Length - 1);
+                int pow = Math.Min((int)Math.Floor(Math.Log(size, baseNum)), SizeUnits.Length - 1);
 
-                return $"{size / Math.Pow(baseNum, pow):F2} {ns[pow]}";
+                return $"{size / Math.Pow(baseNum, pow):F2} {SizeUnits[pow]}";
             }
 
             // 自底向上后序遍历一次：每个目录的累计值 = 自身文件 + 全部子目录，复杂度 O(目录数)

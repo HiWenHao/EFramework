@@ -44,7 +44,7 @@ namespace EasyFramework.Edit.Windows
 
         #region 持久化设置 / Persisted settings
 
-        /// <summary>吉祥物选择的 EditorPrefs 键（按工程 AppPrefix 隔离）</summary>
+        /// <summary>吉祥物选择的 EditorPrefs 键（按工程路径哈希隔离）</summary>
         private const string SelectedMascotPrefKey = "EFCatMascot.Selected";
 
         /// <summary>
@@ -67,18 +67,20 @@ namespace EasyFramework.Edit.Windows
             EditorPrefs.SetString(GetSelectedMascotPrefKey(), mascotName ?? string.Empty);
         }
 
-        // 组装带工程前缀的 EditorPrefs 键，保证不同工程互不干扰
+        // 组装按工程隔离的 EditorPrefs 键
+        // 不用 ConfigManager.Project 的 AppPrefix：它在配置尚未加载时为空，读到的键与加载后不一致，
+        // 会让已选素材被静默重置。工程路径哈希本身已足够隔离不同工程
         private static string GetSelectedMascotPrefKey()
         {
-            string prefix = ConfigManager.Project?.AppConst?.AppPrefix ?? string.Empty;
-            return prefix + SelectedMascotPrefKey + "." + GetProjectHash();
+            return SelectedMascotPrefKey + "." + GetProjectHash();
         }
 
         // 取工程路径的稳定哈希，作为 EditorPrefs 键的一部分用于隔离不同工程
         // 注意：不能使用 string.GetHashCode()，它在部分运行时下是随机化的，会导致键不稳定
         private static string GetProjectHash()
         {
-            string path = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            // 统一小写：同一工程用不同大小写的路径打开时必须得到同一个键
+            string path = Path.GetFullPath(Path.Combine(Application.dataPath, "..")).ToLowerInvariant();
             const uint fnvOffset = 2166136261u;
             const uint fnvPrime = 16777619u;
             uint hash = fnvOffset;
@@ -115,7 +117,24 @@ namespace EasyFramework.Edit.Windows
         /// <returns>目录完整路径<para>The full directory path.</para></returns>
         public static string GetCustomDirectory(string mascotName)
         {
-            return Path.Combine(GetCustomRootDirectory(), mascotName);
+            string root = Path.GetFullPath(GetCustomRootDirectory());
+            string directory;
+            try
+            {
+                directory = Path.GetFullPath(Path.Combine(root, mascotName ?? string.Empty));
+            }
+            catch (Exception)
+            {
+                return root; // 名称含非法字符时 GetFullPath 会抛异常，统一按根目录处理
+            }
+
+            // 名称含分隔符或 .. 时会逃出自定义根目录（Path.Combine 遇到带盘符的绝对路径会直接返回它）；
+            // 同前缀目录（如 Mascots2）不能只靠 StartsWith 放过，必须要求根目录后紧跟分隔符
+            if (directory.Length <= root.Length ||
+                !directory.StartsWith(root, StringComparison.Ordinal) ||
+                directory[root.Length] != Path.DirectorySeparatorChar)
+                return root;
+            return directory;
         }
 
         /// <summary>
@@ -167,7 +186,7 @@ namespace EasyFramework.Edit.Windows
         /// </summary>
         /// <param name="fileNameWithoutExtension">不含扩展名的文件名<para>The file name without extension.</para></param>
         /// <returns>序号或 -1<para>The index, or -1.</para></returns>
-        private static int ParseFrameIndex(string fileNameWithoutExtension)
+        public static int ParseFrameIndex(string fileNameWithoutExtension)
         {
             if (string.IsNullOrEmpty(fileNameWithoutExtension))
                 return -1;
@@ -203,7 +222,13 @@ namespace EasyFramework.Edit.Windows
                 if (!File.Exists(filePath))
                     return null;
                 var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                texture.LoadImage(File.ReadAllBytes(filePath));
+                // 忽略返回值时损坏的 PNG 会得到一张 2x2 空白纹理而不是 null，调用方会把它当成有效帧
+                if (!texture.LoadImage(File.ReadAllBytes(filePath)))
+                {
+                    UnityEngine.Object.DestroyImmediate(texture);
+                    return null;
+                }
+
                 texture.hideFlags = HideFlags.HideAndDontSave;
                 return texture;
             }
@@ -235,13 +260,25 @@ namespace EasyFramework.Edit.Windows
                 error = LC.Combine("Core.MascotNameEmpty");
                 return false;
             }
-            if (mascotName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            if (mascotName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                mascotName == "." || mascotName == ".." ||
+                mascotName.IndexOf('/') >= 0 || mascotName.IndexOf('\\') >= 0)
             {
                 error = LC.Format("Core.MascotNameInvalid", mascotName);
                 return false;
             }
 
             string directory = GetCustomDirectory(mascotName);
+            // 名称只由点或空格组成（"..."、". ."）时会被路径规范化折叠回根目录本身，
+            // 此时不能把说明文件写进根目录，按非法名称处理
+            string root = Path.GetFullPath(GetCustomRootDirectory());
+            if (directory.TrimEnd(Path.DirectorySeparatorChar).Length <=
+                root.TrimEnd(Path.DirectorySeparatorChar).Length)
+            {
+                error = LC.Format("Core.MascotNameInvalid", mascotName);
+                return false;
+            }
+
             if (Directory.Exists(directory))
             {
                 error = LC.Format("Core.MascotFolderExists", directory);
@@ -383,7 +420,7 @@ Generated at: {stamp}
             {
                 int index = ParseFrameIndex(Path.GetFileNameWithoutExtension(file));
                 if (index > expected)
-                    gaps.Add($"缺少序号 {expected}~{index - 1}");
+                    gaps.Add(LC.Format("Core.MascotIndexGap", expected, index - 1));
                 expected = index + 1;
             }
             missing = gaps.ToArray();

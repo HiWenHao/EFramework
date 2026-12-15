@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-10 14:39:19
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-10 15:40:00
+ * ModifyTime:    2026-12-15 11:25:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -92,13 +92,25 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 if (oneType.IsAbstract || !typeof(EFConfigPanelBase).IsAssignableFrom(oneType))
                     continue;
 
+                // 特性可被继承：靠继承拿到特性的派生类会被当成独立面板重复实例化
+                if (oneType.GetCustomAttribute<EFConfigPanelAttribute>(false) == null)
+                    continue;
+
                 if (oneType.GetConstructor(Type.EmptyTypes) == null)
                 {
                     D.Warning($"{oneType.Name} 缺少无参构造函数，跳过实例化");
                     continue;
                 }
 
-                Insert(_settings, Activator.CreateInstance(oneType) as EFConfigPanelBase);
+                // 单个面板构造抛异常不能中断整个列表构建，否则设置窗口会变成空窗
+                try
+                {
+                    Insert(_settings, Activator.CreateInstance(oneType) as EFConfigPanelBase);
+                }
+                catch (Exception e)
+                {
+                    D.Error(LC.Format("Core.ConfigPanelCreateFailed", oneType.Name, e.Message));
+                }
             }
 
             if (_settings.Count == 0)
@@ -250,7 +262,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         {
             if (!ConfigManager.Project)
             {
-                D.Log("ProjectConfig has been created successfully. Please reopen this panel.");
+                // 原文案是「已创建成功，请重新打开」，与「尚未创建」的实际情形语义相反
+                D.Error(LC.Format("Core.ConfigAssetMissingLog", nameof(ProjectConfig)));
                 return;
             }
 

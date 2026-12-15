@@ -32,6 +32,9 @@ namespace EasyFramework.Edit.Windows
         /// </summary>
         private void TryCreate()
         {
+            // CreateMascotTemplate 内部会 Trim，RevealInFinder 必须用同一个值，否则输入带空格时指向不存在的目录
+            _mascotName = _mascotName?.Trim();
+
             if (!EFMascotConfig.CreateMascotTemplate(_mascotName, out string error))
             {
                 EditorUtility.DisplayDialog("EF", error, LC.Combine("Confirm"));

@@ -11,7 +11,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using UnityEngine;
 using EasyFramework.Edit;
@@ -252,35 +251,26 @@ namespace EasyFramework.Localization.Edit
         private static string CreateAndPick(string name)
         {
             var path = LocalizationData.JsonPath;
-            LocalizationKeyFile file = null;
-            if (File.Exists(path))
-            {
-                file = LocalizationKeyFile.Load(path);
+            var state = LocalizationKeyFile.Load(path, out var file);
 
-                // 清单 JSON 损坏/读取失败时 Load 返回 null（具体异常已由 Load 写入 Console）。
-                // 这里必须中止创建并给出可读提示：继续 EnsureDefaults 会 NRE，静默失败还会误导用户以为已创建。
-                if (file == null)
-                {
-                    EditorUtility.DisplayDialog(LC.Combine("Error"),
-                        LC.Tr("无法创建 key：Key 清单文件损坏或无法读取，请先修复后重试。\n{0}",
-                            "Unable to create the key: the Key manifest is corrupted or unreadable. Fix it and retry.\n{0}",
-                            path),
-                        LC.Combine("Confirm"));
-                    return null;
-                }
-            }
-            else
+            // 清单 JSON 损坏/读取失败时必须中止创建并给出可读提示（具体异常已由 Load 写入 Console）：
+            // 继续 EnsureDefaults 会 NRE，静默失败还会误导用户以为已创建。
+            if (state == LocalizationKeyLoadState.Failed)
             {
-                file = new LocalizationKeyFile();
+                EditorUtility.DisplayDialog(LC.Combine("Error"),
+                    LC.Format("Localization.KeyCreateBlockedCorrupted", path),
+                    LC.Combine("Confirm"));
+                return null;
             }
+
+            // 尚未创建：新建一份空清单再登记 key
+            file ??= new LocalizationKeyFile();
 
             file.EnsureDefaults();
 
             if (file.keys.Any(k => k.name == name))
             {
-                D.Error(LC.Tr("[ Localization ] key 已存在：{0}",
-                    "[ Localization ] key already exists: {0}",
-                    name));
+                D.Error(LC.Format("Localization.KeyAlreadyExists", name));
                 return null;
             }
 
@@ -293,17 +283,12 @@ namespace EasyFramework.Localization.Edit
 
             if (!file.Save(path))
             {
-                D.Error(LC.Tr("[ Localization ] Key 清单保存失败：{0}",
-                    "[ Localization ] Failed to save the Key manifest: {0}",
-                    path));
+                D.Error(LC.Format("Localization.KeyManifestSaveFailed", path));
                 return null;
             }
 
             LocalizationKeyPanel.ExternalManifestChanged = true;
-            D.Log(LC.Tr(
-                "[ Localization ] key 已创建：{0}（记得导出 value 表并填写译文后重新导表）",
-                "[ Localization ] Key created: {0} (remember to export value tables, fill translations and regenerate)",
-                name));
+            D.Log(LC.Format("Localization.KeyCreated", name));
             return name;
         }
 

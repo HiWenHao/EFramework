@@ -55,6 +55,7 @@ namespace EasyFramework.Edit
 
         private static List<LanguageRuntime> _languages;       // 语言注册表：内置 zh/en 在前 + 外部按 code 排序
         private static List<LanguageOption> _optionsCache;     // 语言选项缓存（持续重绘时避免每帧重建）
+        private static IReadOnlyList<LanguageOption> _optionsCacheView; // 对外只读视图：调用方 as List 后改写会污染缓存
         private static bool _optionsCacheIsChinese;            // 缓存构建时是否为中文（语言切换需失效）
         private static int _languageVersion;                   // 语言状态版本号：列表或当前语言变化时自增（供调用方零分配地判断变更）
         private static int _selectedIndexCache = -1;           // 选中下标缓存（持续重绘下零分配返回）
@@ -683,14 +684,15 @@ namespace EasyFramework.Edit
             EnsureLoaded();
             // 面板可能处于持续重绘状态（吉祥物动画），此处按语言缓存，避免每次调用都重建列表
             if (_optionsCache != null && _optionsCacheIsChinese == IsChinese)
-                return _optionsCache;
+                return _optionsCacheView;
 
             var options = new List<LanguageOption> { new LanguageOption(AutoCode, IsChinese ? "自动" : "Auto") };
             foreach (var language in _languages)
                 options.Add(new LanguageOption(language.Code, language.DisplayName));
             _optionsCache = options;
+            _optionsCacheView = options.AsReadOnly();
             _optionsCacheIsChinese = IsChinese;
-            return _optionsCache;
+            return _optionsCacheView;
         }
 
         /// <summary>
@@ -759,6 +761,7 @@ namespace EasyFramework.Edit
                 _loaded = false;
                 _languages = null;
                 _optionsCache = null; // 语言列表变化，选项缓存失效
+                _optionsCacheView = null;
                 _languageVersion++;    // 语言状态变更，版本号自增
             }
             EnsureLoaded();

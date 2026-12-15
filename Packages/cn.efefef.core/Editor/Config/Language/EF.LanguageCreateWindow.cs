@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2026-10-29 17:50:00
  * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-10-30
+ * ModifyTime:    2026-12-15 12:45:00
  * ScriptVersion: 1.1
  * ================================================
  */
@@ -66,29 +66,25 @@ namespace EasyFramework.Edit
         /// </summary>
         protected override void OnSmartGUI()
         {
-            var selected =
+            // 必须在绘制控件之前判定：TextField 拿到焦点时可能把 Return 的 KeyDown 消耗成 Used，放在后面就等不到事件。
+            // 只认 KeyDown：isKey 在 KeyDown 与 KeyUp 都为真，会连续触发两次创建。
+            bool enterPressed = Event.current.type == EventType.KeyDown &&
+                                Event.current.keyCode == KeyCode.Return;
+
+            // 不再在选中内置语言（中/英）时静默回落到 (SystemLanguage)0：那会让下拉值与实际选择不符，
+            // 而 CreateLanguageTemplate 本来就会对内置语言弹窗说明原因
+            _systemLanguage =
                 (SystemLanguage)EditorGUILayout.EnumPopup(
                     LC.Combine("Core.SelectSystemLanguage"), _systemLanguage);
-            if (selected != _systemLanguage)
-            {
-                _systemLanguage = selected;
-                if (LC.IsBuiltinCoveredLanguage(_systemLanguage))
-                {
-                    // 中/英已有内置语言表：日志提示后回落到 0 索引
-                    D.Warning(LC.Tr(
-                        $"[ 语言 ] 已拥有 '{_systemLanguage}' 的内置语言表，选择已回落到列表首项。",
-                        $"[ Language ] A builtin language table for '{_systemLanguage}' already exists; selection reset to the first entry."));
-                    _systemLanguage = (SystemLanguage)0;
-                }
-            }
 
             _displayName = EditorGUILayout.TextField(LC.Combine("Core.DisplayName"), _displayName);
 
             EditorGUILayout.Space(6f);
+            // 按钮持有键盘焦点时，GUILayout.Button 会在 Return 的 KeyDown 上返回 true 并 Use() 事件；
+            // 用 else 保证一次 GUI 里只创建一次（第二次会弹「语言已存在」）。
             if (GUILayout.Button(LC.Combine("Create"), GUILayout.Height(26f)))
                 TryCreate();
-
-            if (Event.current.isKey && Event.current.keyCode == KeyCode.Return)
+            else if (enterPressed)
             {
                 TryCreate();
                 Event.current.Use();

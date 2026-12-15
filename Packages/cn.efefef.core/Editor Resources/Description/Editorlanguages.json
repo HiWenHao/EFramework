@@ -2847,6 +2847,94 @@
         "[ConfigPanel] {0} is missing, this panel is disabled. Please create it first.",
         "[ConfigPanel] {0} 缺失，本面板已停用，请先创建该配置。"
       ]
+    },
+    {
+      "name": "Bpc_MissingAotDll",
+      "desc": "缺失 AOT dll 的清单行（{0}=文件名）",
+      "array": [
+        "AOT: {0}",
+        "AOT: {0}"
+      ]
+    },
+    {
+      "name": "Core.EventSubsConcurrent",
+      "desc": "事件订阅表被后台线程并发修改（提示将自动重试）",
+      "array": [
+        "Subscription table was modified by another thread. Will retry automatically.",
+        "订阅表被后台线程修改，将自动重试。"
+      ]
+    },
+    {
+      "name": "Core.AnimExtractIndexOverflow",
+      "desc": "提取动画时目标序号用尽（{0}=目标路径前缀）",
+      "array": [
+        "No free clip index under {0} (limit 10000). Extraction aborted to avoid overwriting existing clips.",
+        "{0} 下已无可用序号（上限 10000），已中止提取以避免覆盖已有动画。"
+      ]
+    },
+    {
+      "name": "Core.ConfigPanelCreateFailed",
+      "desc": "配置面板实例化失败（{0}=类型名，{1}=异常消息）",
+      "array": [
+        "Failed to create config panel {0}: {1}",
+        "配置面板 {0} 实例化失败：{1}"
+      ]
+    },
+    {
+      "name": "Core.RenamePinyinTitle",
+      "desc": "批量中文改拼音前的确认标题",
+      "array": [
+        "Rename To Pinyin",
+        "中文改名转拼音"
+      ]
+    },
+    {
+      "name": "Core.RenamePinyinConfirm",
+      "desc": "批量中文改拼音前的确认（{0}=资源数量）",
+      "array": [
+        "About to rename {0} asset file(s) to pinyin. This cannot be undone. Continue?",
+        "即将把 {0} 个资源文件改名为拼音。该操作不可撤销，是否继续？"
+      ]
+    },
+    {
+      "name": "Core.RenamePinyinFailed",
+      "desc": "中文改拼音失败日志（{0}=资源路径，{1}=错误信息）",
+      "array": [
+        "Failed to rename {0}: {1}",
+        "重命名 {0} 失败：{1}"
+      ]
+    },
+    {
+      "name": "Core.PoolInspectorRefreshFailed",
+      "desc": "对象池面板刷新异常日志（{0}=异常消息）",
+      "array": [
+        "[PoolInspector] refresh failed, keeping the last known data: {0}",
+        "[对象池面板] 刷新失败，继续显示上一次数据：{0}"
+      ]
+    },
+    {
+      "name": "Core.ProcedureInspectorReadFailed",
+      "desc": "流程面板读取流程栈失败提示（{0}=异常消息）",
+      "array": [
+        "Failed to read the procedure stack: {0}",
+        "读取流程栈失败：{0}"
+      ]
+    },
+    {
+      "name": "Core.OpenIdeNoSelection",
+      "desc": "[ OpenOtherIdeToolkit ] 未选中任何资源，无法用外部 IDE 打开",
+      "array": [
+        "[ OpenOtherIdeToolkit ] No asset selected, nothing to open in the external IDE.",
+        "[ OpenOtherIdeToolkit ] 未选中任何资源，无法用外部 IDE 打开。"
+      ]
+    },
+    {
+      "name": "Core.MascotIndexGap",
+      "desc": "[ EFMascotConfig ] 自定义吉祥物序号缺口：{0}~{1}",
+      "array": [
+        "missing index {0}~{1}",
+        "缺少序号 {0}~{1}"
+      ]
     }
   ]
 }

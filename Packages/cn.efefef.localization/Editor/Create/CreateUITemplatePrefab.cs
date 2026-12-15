@@ -22,8 +22,10 @@ namespace EasyFramework.Localization.Edit
         [MenuItem("GameObject/UI/EF/TextMeshPro - LocalizedText", false, 43)]
         static void CreateUIButtonProTmp(MenuCommand menuCommand)
         {
-            Transform tran = CreateUIObject(menuCommand, "LocalizedText(TMP)", new[] { typeof(LocalizedText) }).transform;
-            SetUIObjectSize(tran, new Vector2(160f, 30f));
+            var go = CreateUIObject(menuCommand, "LocalizedText(TMP)", new[] { typeof(LocalizedText) });
+            if (go == null) return;
+
+            SetUIObjectSize(go.transform, new Vector2(160f, 30f));
         }
 
         /// <summary>
@@ -31,37 +33,50 @@ namespace EasyFramework.Localization.Edit
         /// </summary>
         /// <param name="trans">目标</param>
         /// <param name="size">尺寸</param>
-        /// <param name="full">是否填充为父物体大小</param>
-        private static void SetUIObjectSize(Transform trans, Vector2 size, bool full = false)
+        private static void SetUIObjectSize(Transform trans, Vector2 size)
         {
             RectTransform rect = (RectTransform)trans;
             rect.sizeDelta = size;
             rect.localPosition = Vector3.zero;
-            if (!full) return;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
         }
 
-        private static GameObject CreateUIObject(MenuCommand menuCommand, string name, Type[] types,
-            bool recordUndo = true)
+        private static GameObject CreateUIObject(MenuCommand menuCommand, string name, Type[] types)
         {
-            GameObject go = new GameObject(name, types);
-
-            if (recordUndo)
-                Undo.RegisterCreatedObjectUndo(go, $"Creat{name}{Time.frameCount}");
-            // 以下代码通过反射获取 UGUI 中新增 UI 组件的体验：会自动构建 UI 运行环境
+            // 先把反射目标解析出来：解析失败就什么都不创建，避免在场景里留下没有 UI 运行环境的半成品对象
+            MethodInfo method;
             try
             {
                 Type type = Type.GetType("UnityEditor.UI.MenuOptions,UnityEditor.UI.dll", true);
-                var method = type.GetMethod("PlaceUIElementRoot", BindingFlags.Static | BindingFlags.NonPublic);
+                method = type.GetMethod("PlaceUIElementRoot", BindingFlags.Static | BindingFlags.NonPublic);
+            }
+            catch (Exception e)
+            {
+                D.Error(LC.Format("Localization.AttachComponentFailed", types[0].Name, e.Message));
+                return null;
+            }
+
+            if (method == null)
+            {
+                D.Error(LC.Format("Localization.AttachComponentFailed", types[0].Name, "PlaceUIElementRoot"));
+                return null;
+            }
+
+            GameObject go = new GameObject(name, types);
+            Undo.RegisterCreatedObjectUndo(go, $"Create {name}");
+
+            // 以下代码通过反射获取 UGUI 中新增 UI 组件的体验：会自动构建 UI 运行环境
+            try
+            {
                 method.Invoke(null, new object[] { go, menuCommand });
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ Localization ] {0}: 挂载组件失败，多半是 API 变更！   {1}",
-                    "[ Localization ] {0}: failed to attach the component, most likely an API change!   {1}",
-                    types[0].Name, e.Message));
-                throw;
+                // 对象已建好并登记了 Undo：反射调用失败必须清掉，否则场景里会留下孤儿
+                Undo.DestroyObjectImmediate(go);
+                // Invoke 会把目标异常包成 TargetInvocationException，其 Message 恒为固定英文，取内层才有真实原因
+                D.Error(LC.Format("Localization.AttachComponentFailed", types[0].Name,
+                    e.InnerException?.Message ?? e.Message));
+                return null;
             }
 
             return go;

@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-11 16:18:56
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-05-11 16:18:56
+ * ModifyTime:    2026-12-15 11:32:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -25,21 +25,24 @@ namespace EasyFramework.Procedure
     public class ProcedureManagerInspector : EFInspectorBase<ProcedureManager>
     {
         private const int MaxRenderDepth = 16;
+        // ProcedureInstance.ExitState：0 未开始退出，1 已开始退出
+        private const int ExitStateNotStarted = 0;
 
         private FieldInfo _stackField;
         private FieldInfo _factoriesField;
 
         private Type _procedureInstanceType;
-        private FieldInfo _uidField;
-        private FieldInfo _stateField;
-        private FieldInfo _depthField;
-        private FieldInfo _exitStateField;
-        private FieldInfo _parentUidField;
-        private FieldInfo _exitQueuedField;
-        private FieldInfo _exitReasonField;
-        private FieldInfo _procedureTypeField;
-        private FieldInfo _exitExceptionField;
-        private FieldInfo _runtimeVersionField;
+        // 实例成员可能是字段也可能被改成自动属性，统一用 MemberInfo 读取
+        private MemberInfo _uidField;
+        private MemberInfo _stateField;
+        private MemberInfo _depthField;
+        private MemberInfo _exitStateField;
+        private MemberInfo _parentUidField;
+        private MemberInfo _exitQueuedField;
+        private MemberInfo _exitReasonField;
+        private MemberInfo _procedureTypeField;
+        private MemberInfo _exitExceptionField;
+        private MemberInfo _runtimeVersionField;
 
         private bool _reflectionReady;
         private bool _showActivityTree = true;
@@ -65,24 +68,28 @@ namespace EasyFramework.Procedure
                 _stackField = sysType.GetField("_instanceStack", BindingFlags.NonPublic | BindingFlags.Instance);
                 _factoriesField = sysType.GetField("_factories", BindingFlags.NonPublic | BindingFlags.Instance);
 
-                // ProcedureInstance 在 EasyFramework.Procedure 命名空间，且为 internal，只能反射获取
-                _procedureInstanceType = sysType.Assembly.GetType("EasyFramework.Procedure.ProcedureInstance", false);
+                // ProcedureInstance 是 internal，只能反射；从 _instanceStack 的泛型参数拿类型，
+                // 不靠字符串拼命名空间（类名或命名空间一改就静默失效）
+                var stackType = _stackField?.FieldType;
+                _procedureInstanceType = stackType != null && stackType.IsGenericType
+                    ? stackType.GetGenericArguments()[0]
+                    : null;
                 if (_procedureInstanceType == null)
                 {
                     D.Error("[ProcedureSystemInspector] 无法获取 ProcedureInstance 类型");
                     return;
                 }
 
-                _uidField = GetInstanceField("Uid");
-                _parentUidField = GetInstanceField("ParentUid");
-                _depthField = GetInstanceField("Depth");
-                _runtimeVersionField = GetInstanceField("RuntimeVersion");
-                _exitQueuedField = GetInstanceField("ExitQueued");
-                _exitStateField = GetInstanceField("ExitState");
-                _stateField = GetInstanceField("State");
-                _procedureTypeField = GetInstanceField("ProcedureType");
-                _exitExceptionField = GetInstanceField("ExitException");
-                _exitReasonField = GetInstanceField("ExitReason");
+                _uidField = GetInstanceMember("Uid");
+                _parentUidField = GetInstanceMember("ParentUid");
+                _depthField = GetInstanceMember("Depth");
+                _runtimeVersionField = GetInstanceMember("RuntimeVersion");
+                _exitQueuedField = GetInstanceMember("ExitQueued");
+                _exitStateField = GetInstanceMember("ExitState");
+                _stateField = GetInstanceMember("State");
+                _procedureTypeField = GetInstanceMember("ProcedureType");
+                _exitExceptionField = GetInstanceMember("ExitException");
+                _exitReasonField = GetInstanceMember("ExitReason");
 
                 if (_stackField == null || _factoriesField == null ||
                     _uidField == null || _parentUidField == null || _depthField == null ||
@@ -101,12 +108,22 @@ namespace EasyFramework.Procedure
                 D.Error($"[ProcedureSystemInspector] 反射初始化失败: {e}");
             }
 
-            FieldInfo GetInstanceField(string instanceName) => _procedureInstanceType?.GetField(instanceName,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            MemberInfo GetInstanceMember(string memberName)
+            {
+                if (_procedureInstanceType == null) return null;
+
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+                return (MemberInfo)_procedureInstanceType.GetField(memberName, flags)
+                       ?? _procedureInstanceType.GetProperty(memberName, flags);
+            }
         }
 
         protected override void OnEditorUpdate()
         {
+            // Target 可能在运行期被销毁：反射读实例字段会抛异常，直接跳过本轮
+            if (Target == null || target == null)
+                return;
+
             RefreshFactoriesCache();
         }
 
@@ -119,8 +136,20 @@ namespace EasyFramework.Procedure
                 return;
             }
 
+            // 反射读取在成员类型变化 / 实例被销毁时会抛异常，而 OnEditorGUI 不在基类的 try/catch 保护范围内，
+            // 抛出会让整个 Inspector 变成错误覆盖层；这里降级为提示条
             // 只枚举一次栈，三处共用同一份快照，避免多次分配与视图不一致
-            var activeInstances = GetActiveInstancesFromStack();
+            List<object> activeInstances;
+            try
+            {
+                activeInstances = GetActiveInstancesFromStack();
+            }
+            catch (Exception e)
+            {
+                EditorGUILayout.HelpBox(LC.Format("Core.ProcedureInspectorReadFailed", e.Message), MessageType.Error);
+                return;
+            }
+
             DrawGlobalInfo(activeInstances);
             DrawRegisteredProcedures(activeInstances);
             DrawRuntimeMonitor(activeInstances);
@@ -130,13 +159,17 @@ namespace EasyFramework.Procedure
         {
             if (!_reflectionReady || _factoriesField == null) return;
             _cachedFactories ??= new Dictionary<Type, Func<IProcedure>>();
-            _cachedFactories.Clear();
             if (_factoriesField.GetValue(Target) is not IDictionary dict) return;
+
+            // 先读进临时字典、全部成功才替换：中途抛异常时保留上一份，面板不会显示成「已注册 0 个」
+            var next = new Dictionary<Type, Func<IProcedure>>();
             foreach (DictionaryEntry entry in dict)
             {
                 if (entry is { Key: Type t, Value: Func<IProcedure> factory })
-                    _cachedFactories[t] = factory;
+                    next[t] = factory;
             }
+
+            _cachedFactories = next;
         }
 
         // ---------- 全局信息 ----------
@@ -306,9 +339,9 @@ namespace EasyFramework.Procedure
             foreach (var inst in enumerable)
             {
                 if (inst == null) continue;
-                var exitStateValue = _exitStateField?.GetValue(inst);
-                int exitState = exitStateValue != null ? Convert.ToInt32(exitStateValue) : 0;
-                if (exitState == 0)
+                var exitStateValue = ReadMember(_exitStateField, inst);
+                int exitState = exitStateValue != null ? Convert.ToInt32(exitStateValue) : ExitStateNotStarted;
+                if (exitState == ExitStateNotStarted)
                     temp.Add(inst);
             }
 
@@ -316,14 +349,31 @@ namespace EasyFramework.Procedure
             return temp;
         }
 
-        private long GetUid(object inst) => (long)(_uidField?.GetValue(inst) ?? 0L);
-        private long GetParentUid(object inst) => (long)(_parentUidField?.GetValue(inst) ?? 0L);
-        private int GetDepth(object inst) => (int)(_depthField?.GetValue(inst) ?? 0);
-        private uint GetRuntimeVersion(object inst) => (uint)(_runtimeVersionField?.GetValue(inst) ?? 0U);
-        private int GetExitQueued(object inst) => (int)(_exitQueuedField?.GetValue(inst) ?? 0);
-        private ProcedureState GetState(object inst) => (ProcedureState)(_stateField?.GetValue(inst) ?? ProcedureState.None);
-        private Type GetProcedureType(object inst) => _procedureTypeField?.GetValue(inst) as Type;
-        private Exception GetExitException(object inst) => _exitExceptionField?.GetValue(inst) as Exception;
+        // 字段/属性统一读取入口：成员被改成自动属性时 GetField 会拿不到，属性也要能读
+        private static object ReadMember(MemberInfo member, object instance)
+        {
+            return member switch
+            {
+                FieldInfo field => field.GetValue(instance),
+                PropertyInfo property => property.GetValue(instance),
+                _ => null
+            };
+        }
+
+        // 直接 (long)object 拆箱要求类型完全一致，成员类型一变就抛 InvalidCastException；统一走转换
+        private static long ToInt64(object value) => value == null ? 0L : Convert.ToInt64(value);
+
+        private long GetUid(object inst) => ToInt64(ReadMember(_uidField, inst));
+        private long GetParentUid(object inst) => ToInt64(ReadMember(_parentUidField, inst));
+        private int GetDepth(object inst) => (int)ToInt64(ReadMember(_depthField, inst));
+        private uint GetRuntimeVersion(object inst) => (uint)ToInt64(ReadMember(_runtimeVersionField, inst));
+        private int GetExitQueued(object inst) => (int)ToInt64(ReadMember(_exitQueuedField, inst));
+
+        private ProcedureState GetState(object inst) =>
+            ReadMember(_stateField, inst) is ProcedureState state ? state : ProcedureState.None;
+
+        private Type GetProcedureType(object inst) => ReadMember(_procedureTypeField, inst) as Type;
+        private Exception GetExitException(object inst) => ReadMember(_exitExceptionField, inst) as Exception;
 
         private Dictionary<long, List<object>> BuildChildMap(List<object> instances)
         {

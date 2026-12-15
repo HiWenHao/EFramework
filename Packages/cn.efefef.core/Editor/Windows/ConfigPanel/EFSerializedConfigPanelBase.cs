@@ -3,8 +3,8 @@
  * Describe:      序列化配置面板基类：封装 SerializedObject 生命周期、滚动位置与统一的改动应用。
  * Author:        Alvin8412
  * CreationTime:  2026-11-16 16:10:00
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-16
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-15 11:11:00
  * ScriptVersion: 1.0
  * ===============================================
  */
@@ -41,10 +41,23 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         /// <param name="target">配置资产<para>The config asset.</para></param>
         protected void BindConfig(T target)
         {
+            // 先建新实例再释放旧的：target 为 null 时 new SerializedObject 会抛异常，
+            // 若先 Dispose，字段会留下已释放的对象，后续 FlushConfig / OnDestroy 再访问即报错
+            var next = new SerializedObject(target);
+            next.Update();
             // 面板每次切换都会重建 SerializedObject，旧实例不释放会泄漏原生内存
             SerializedConfig?.Dispose();
-            SerializedConfig = new SerializedObject(target);
-            SerializedConfig.Update();
+            SerializedConfig = next;
+        }
+
+        /// <summary>
+        /// 解绑当前配置资产：配置缺失时调用，避免面板继续编辑上一份资产
+        /// <para>Unbind the current config asset; call when the asset is missing so the panel stops editing the previous one.</para>
+        /// </summary>
+        protected void UnbindConfig()
+        {
+            SerializedConfig?.Dispose();
+            SerializedConfig = null;
         }
 
         /// <summary>

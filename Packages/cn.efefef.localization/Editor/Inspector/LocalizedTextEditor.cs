@@ -26,8 +26,11 @@ namespace EasyFramework.Localization.Edit
     {
         #region Fields
 
-        // 目标对象
+        // 目标对象（首个，用于读取与显示）
         private LocalizedText _target;
+
+        // 全部选中对象（多选时逐个写入，避免「只改了第一个」的静默半生效）
+        private LocalizedText[] _targets;
 
         // 缓存的 key 列表（按文件时间戳失效，避免每帧读盘）
         private static List<LocalizationKeyEntry> _cachedKeys;
@@ -49,30 +52,31 @@ namespace EasyFramework.Localization.Edit
                 var stamp = File.GetLastWriteTimeUtc(LocalizationData.JsonPath);
                 if (_cachedKeys != null && _cachedStamp == stamp) return _cachedKeys;
 
-                var file = LocalizationKeyFile.Load(LocalizationData.JsonPath);
+                // 读不出来（损坏 / 被占用）时 Load 已打错误日志：这里退化为空列表，Inspector 仍可用
+                LocalizationKeyFile.Load(LocalizationData.JsonPath, out var file);
                 _cachedKeys = file?.keys ?? new List<LocalizationKeyEntry>();
                 _cachedStamp = stamp;
                 return _cachedKeys;
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ Localization ] 读取 Key 清单失败：{0}",
-                    "[ Localization ] Failed to read the Key manifest: {0}",
-                    e.Message));
+                D.Error(LC.Format("Localization.KeyManifestReadFailedMsg", e.Message));
                 return new List<LocalizationKeyEntry>();
             }
         }
 
         // 使 key 缓存失效，强制下次 LoadKeys 重新读盘（面板保存 / 重新加载清单后调用）
+        // 只丢弃引用、不清空内容：LoadKeys() 把缓存实例直接交给调用方（搜索窗每帧取用），
+        // Clear() 会原地改写对方手里的列表
         public static void InvalidateCache()
         {
-            _cachedKeys?.Clear();
             _cachedKeys = null;
         }
 
         public override void OnInspectorGUI()
         {
             _target = target as LocalizedText;
+            _targets = CollectTargets();
             if (_target == null)
             {
                 base.OnInspectorGUI();
@@ -94,6 +98,20 @@ namespace EasyFramework.Localization.Edit
             EditorGUILayout.Space(4f);
 
             base.OnInspectorGUI();
+        }
+
+        // 收集全部 LocalizedText 目标（多选时 targets 里可能混有已销毁对象：
+        // obj is LocalizedText 是托管类型判断，销毁后的 fake-null 也会通过，必须先用 Unity 的 == 过滤，
+        // 否则后续写 text 会碰到原生成员抛 MissingReferenceException）
+        private LocalizedText[] CollectTargets()
+        {
+            var list = new List<LocalizedText>(targets.Length);
+            foreach (var obj in targets)
+            {
+                if (obj != null && obj is LocalizedText text) list.Add(text);
+            }
+
+            return list.ToArray();
         }
 
         // 绘制译文预览行（左侧语言下拉 + 中间只读译文框 + 右侧「应用」按钮（仅手动模式下显示）。
@@ -118,20 +136,39 @@ namespace EasyFramework.Localization.Edit
         // 译文覆盖 text，烘焙内容只影响编辑器显示与序列化默认值）
         private void DrawBakeTextButton()
         {
-            var value = _target.HasKey ? EditorL10nPreview.Get(_target.Key) : null;
+            // 只要有一个对象有译文就允许烘焙（多选时首个对象缺词不该连累其余对象）
+            bool anyValue = false;
+            foreach (var item in _targets)
+            {
+                var itemValue = item.HasKey ? EditorL10nPreview.Get(item.Key) : null;
+                itemValue = ApplyPreviewFormat(itemValue, item);
+                if (!string.IsNullOrEmpty(itemValue))
+                {
+                    anyValue = true;
+                    break;
+                }
+            }
 
-            // Dynamic 文案：按组件参数格式化后烘焙，与运行时 Refresh 的结果一致
-            value = ApplyPreviewFormat(value);
-
-            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(value)))
+            using (new EditorGUI.DisabledScope(!anyValue))
             {
                 if (!GUILayout.Button(LC.Combine("Apply"), GUILayout.Width(64f)))
                     return;
             }
 
-            Undo.RecordObject(_target, "Apply Text With Preview");
-            _target.text = value;
-            EditorUtility.SetDirty(_target);
+            // 多选时逐个按各自 key 取译文烘焙（各对象的 key 可能不同；无译文的跳过，不清空已烘焙文案）
+            foreach (var item in _targets)
+            {
+                var itemValue = item.HasKey ? EditorL10nPreview.Get(item.Key) : null;
+                itemValue = ApplyPreviewFormat(itemValue, item);
+                if (string.IsNullOrEmpty(itemValue)) continue;
+
+                Undo.RecordObject(item, "Apply Text With Preview");
+                item.text = itemValue;
+                EditorUtility.SetDirty(item);
+
+                // 预制体实例上直接改属性不会自动记 override，补记一次，避免重导入 / Apply 后改动被还原
+                PrefabUtility.RecordPrefabInstancePropertyModifications(item);
+            }
         }
 
         // Dynamic 文案辅助区（key 的 kind 为 Dynamic 时显示：清单中的占位符说明（note）+
@@ -170,10 +207,10 @@ namespace EasyFramework.Localization.Edit
         }
 
         // 按组件的格式化参数套用占位符（与运行时 LocalizedText.Refresh 行为一致；无参数 / 值不含占位符时原样返回，格式化失败返回原文）
-        private string ApplyPreviewFormat(string value)
+        private static string ApplyPreviewFormat(string value, LocalizedText source)
         {
             if (string.IsNullOrEmpty(value)
-                || _target.FormatArgs.Count == 0
+                || source.FormatArgs.Count == 0
                 || value.IndexOf('{') < 0)
             {
                 return value;
@@ -181,10 +218,10 @@ namespace EasyFramework.Localization.Edit
 
             try
             {
-                var args = new object[_target.FormatArgs.Count];
+                var args = new object[source.FormatArgs.Count];
                 for (var i = 0; i < args.Length; i++)
                 {
-                    args[i] = _target.FormatArgs[i];
+                    args[i] = source.FormatArgs[i];
                 }
 
                 return string.Format(value, args);
@@ -229,29 +266,45 @@ namespace EasyFramework.Localization.Edit
 
             if (LocalizationData.AutoApplyOnKeySelected)
             {
-                Undo.RecordObject(_target, "Apply Text With Preview");
-                var value = EditorL10nPreview.Get(_target.Key);
-                _target.text = value;
-                EditorUtility.SetDirty(_target);
+                // 缺词 / 未选 key 时不写：Get 会返回 null，直接赋给 text 会清空组件已烘焙的文案
+                foreach (var item in _targets)
+                {
+                    var value = item.HasKey ? EditorL10nPreview.Get(item.Key) : null;
+                    if (string.IsNullOrEmpty(value)) continue;
+
+                    Undo.RecordObject(item, "Apply Text With Preview");
+                    item.text = value;
+                    EditorUtility.SetDirty(item);
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(item);
+                }
             }
         }
 
         // 绘制只读译文框（无 key 显示占位；无语言表提示导表流程；缺词提示补译）
         private void DrawPreviewValue()
         {
-            var rect = EditorGUILayout.GetControlRect(false, GUILayout.ExpandWidth(true));
-
-            if (!_target.HasKey)
+            // 多选且各对象 key 不一致：不给单一预览值，否则显示的只是第一个对象的译文，会误导
+            if (_targets.Length > 1 && !AllTargetsShareKey())
             {
-                EditorGUI.LabelField(rect, $"({LC.Combine("Empty")})", EditorStyles.miniLabel);
+                EditorGUI.LabelField(EditorGUILayout.GetControlRect(false, GUILayout.ExpandWidth(true)),
+                    "—", EditorStyles.miniLabel);
                 return;
             }
 
+            if (!_target.HasKey)
+            {
+                EditorGUI.LabelField(EditorGUILayout.GetControlRect(false, GUILayout.ExpandWidth(true)),
+                    $"({LC.Combine("Empty")})", EditorStyles.miniLabel);
+                return;
+            }
+
+            // 提示条用自动高度的 HelpBox：单行 rect 装不下两行说明，英文文案更长会被整段裁掉
             if (!EditorL10nPreview.IsDataAvailable)
             {
-                EditorGUI.HelpBox(rect,
-                    "未找到语言表（l10n_tbtext_*.json / .bytes）\n" +
-                    "请在 多语言设置 导出 value 表并填好译文，再到 数据表配置 执行 Luban 导表；产物会自动同步进 Resources/L10n",
+                EditorGUILayout.HelpBox(
+                    LC.Format("Localization.PreviewNoLanguageTable",
+                        LC.Combine("Localization.MultilingualConfig"),
+                        LC.Combine("Datable.ExcelDataConfig")),
                     MessageType.Warning);
                 return;
             }
@@ -259,14 +312,16 @@ namespace EasyFramework.Localization.Edit
             var value = EditorL10nPreview.Get(_target.Key);
             if (string.IsNullOrEmpty(value))
             {
-                EditorGUI.HelpBox(rect,
-                    $"[{LC.Combine("Missing")}] {_target.Key} 请在 多语言设置 中补译该条目",
+                EditorGUILayout.HelpBox(
+                    LC.Format("Localization.PreviewKeyMissing",
+                        LC.Combine("Missing"), _target.Key, LC.Combine("Localization.MultilingualConfig")),
                     MessageType.Info);
                 return;
             }
 
-            value = ApplyPreviewFormat(value);
+            value = ApplyPreviewFormat(value, _target);
 
+            var rect = EditorGUILayout.GetControlRect(false, GUILayout.ExpandWidth(true));
             EditorGUI.BeginDisabledGroup(true);
             EditorGUI.TextField(rect, value);
             EditorGUI.EndDisabledGroup();
@@ -279,8 +334,11 @@ namespace EasyFramework.Localization.Edit
             {
                 EditorGUILayout.Space(4f);
                 EditorGUILayout.HelpBox(
-                    $"LocalizationKeys.json {LC.Combine("Localization.FileMissing")}" +
-                    $"\n{LC.Combine("Localization.PleaseCreateInPanel")}: EFTools/Settings/{LC.Combine("Localization.MultilingualConfig")}",
+                    $"{LocalizationData.FileName} {LC.Combine("Localization.FileMissing")}" +
+                    $"\n{LC.Combine("Localization.PleaseCreateInPanel")} " +
+                    LC.Format("Localization.CreateInPanelMenuPath",
+                        LC.Combine("Localization.MultilingualConfig"),
+                        LocalizationData.Folder + "/" + LocalizationData.FileName),
                     MessageType.Warning);
                 return;
             }
@@ -288,8 +346,12 @@ namespace EasyFramework.Localization.Edit
             EditorGUILayout.BeginHorizontal();
 
             var current = _target.Key;
-            DrawCurrentKey(current);
-            DrawKeyDropdown(keys, current);
+
+            // 多选且各对象 key 不一致：key 框与下拉都不给单一值（与预览行的「—」保持一致，避免误导）
+            var display = _targets.Length > 1 && !AllTargetsShareKey() ? "—" : current;
+
+            DrawCurrentKey(display);
+            DrawKeyDropdown(keys, display);
             DrawSearchButton(keys);
 
             EditorGUILayout.EndHorizontal();
@@ -338,22 +400,38 @@ namespace EasyFramework.Localization.Edit
             });
         }
 
+        // 多选时是否所有对象的 key 都相同（相同则预览值对全部对象一致，可以正常显示）
+        private bool AllTargetsShareKey()
+        {
+            for (var i = 1; i < _targets.Length; i++)
+            {
+                if (!string.Equals(_targets[i].Key, _target.Key, StringComparison.Ordinal)) return false;
+            }
+
+            return true;
+        }
+
         // 通用操作记录（自动应用模式下，选择 key 后立即把预览译文写入文本框，等效于点了「应用」按钮；
         // 该词无译文时跳过写入，保持原文本。手动模式下只改 key。
         // Undo 记录在改值之前：key 与 text 的变更落在同一步撤销里）
         private void CommonRecord(string keyName)
         {
-            Undo.RecordObject(_target, "Set Localization Key");
-            _target.Key = keyName;
-            _target.Refresh();
-
-            if (LocalizationData.AutoApplyOnKeySelected)
+            // 多选时逐个写入：只改第一个会让用户误以为批量生效
+            foreach (var item in _targets)
             {
-                var value = EditorL10nPreview.Get(keyName);
-                if (!string.IsNullOrEmpty(value)) _target.text = value;
-            }
+                Undo.RecordObject(item, "Set Localization Key");
+                item.Key = keyName;
+                item.Refresh();
 
-            EditorUtility.SetDirty(_target);
+                if (LocalizationData.AutoApplyOnKeySelected)
+                {
+                    var value = EditorL10nPreview.Get(keyName);
+                    if (!string.IsNullOrEmpty(value)) item.text = value;
+                }
+
+                EditorUtility.SetDirty(item);
+                PrefabUtility.RecordPrefabInstancePropertyModifications(item);
+            }
         }
 
         #endregion
