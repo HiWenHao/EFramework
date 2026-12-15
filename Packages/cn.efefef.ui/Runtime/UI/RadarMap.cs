@@ -11,6 +11,7 @@
 
 using System;
 using UnityEngine;
+using UnityEngine.Sprites;
 using UnityEngine.UI;
 
 namespace EasyFramework.Ui
@@ -28,6 +29,12 @@ namespace EasyFramework.Ui
         /// <para>Minimum vertex count; fewer than three cannot form a polygon.</para>
         /// </summary>
         public const int MinVertexCount = 3;
+
+        /// <summary>
+        /// 最多顶点数（保守上限：远低于 Canvas 16 位索引缓冲的 65535 顶点，够任何正常雷达图用）。
+        /// <para>Maximum vertex count; a conservative cap far below the canvas 16-bit index limit of 65535 vertices.</para>
+        /// </summary>
+        public const int MaxVertexCount = 1024;
 
         // 一整圈的弧度，用于角度钳制与均分 / Full-circle radians, used for angle clamping and even division
         private const float FullRadian = Mathf.PI * 2f;
@@ -89,20 +96,43 @@ namespace EasyFramework.Ui
         public float MaxDistance => GetEffectiveRadius();
 
         /// <summary>
-        /// 顶点数量（始终 >= MinVertexCount）。
-        /// <para>Vertex count (always >= MinVertexCount).</para>
+        /// 顶点数量（始终落在 [MinVertexCount, MaxVertexCount]）。
+        /// <para>Vertex count (always within [MinVertexCount, MaxVertexCount]).</para>
         /// </summary>
         public int VertexCount
         {
             get => _vertexCount;
             set
             {
-                int next = Mathf.Max(MinVertexCount, value);
+                int next = ClampVertexCount(value);
                 if (_vertexCount == next) return;
                 _vertexCount = next;
                 EnsurePercentArray();
                 ChangedAndUpdate();
             }
+        }
+
+        /// <summary>
+        /// 起始弧度，钳制到 [0, 2π]；修改后方向缓存失效并重建网格。
+        /// <para>Initial radian, clamped to [0, 2π]; changing it invalidates the direction cache and rebuilds the mesh.</para>
+        /// </summary>
+        public float InitialRadian
+        {
+            get => _initialRadian;
+            set
+            {
+                float next = Mathf.Clamp(value, 0f, FullRadian);
+                if (Mathf.Approximately(_initialRadian, next)) return;
+                _initialRadian = next;
+                _cachedDirectionCount = -1;
+                ChangedAndUpdate();
+            }
+        }
+
+        //  顶点数钳制：低于下限构不成多边形，高于上限会让扇形三角化与方向缓存无谓膨胀
+        private static int ClampVertexCount(int value)
+        {
+            return Mathf.Clamp(value, MinVertexCount, MaxVertexCount);
         }
 
         /// <summary>
@@ -122,7 +152,7 @@ namespace EasyFramework.Ui
         protected override void Awake()
         {
             base.Awake();
-            _vertexCount = Mathf.Max(MinVertexCount, _vertexCount);
+            _vertexCount = ClampVertexCount(_vertexCount);
             EnsurePercentArray();
             for (int i = 0; i < _eachPercent.Length; i++)
                 _eachPercent[i] = Mathf.Clamp01(_eachPercent[i]);
@@ -136,7 +166,7 @@ namespace EasyFramework.Ui
 
             // 绘制前确保数组容量：反序列化或 Awake 前重建网格时 _eachPercent 可能为 null/短数组，
             // 用实际长度限制循环上界，避免直接按 _vertexCount 索引越界。
-            _vertexCount = Mathf.Max(MinVertexCount, _vertexCount);
+            _vertexCount = ClampVertexCount(_vertexCount);
             EnsurePercentArray();
             EnsureDirections();
             int count = Mathf.Min(_vertexCount, Mathf.Min(_eachPercent.Length, _unitDirections.Length));
@@ -146,14 +176,20 @@ namespace EasyFramework.Ui
             float radius = GetEffectiveRadius();
             float minRadius = Mathf.Min(_minDistance, radius);
 
-            // 中心顶点采样贴图中心，外圈顶点按方向映射到半径 0.5 的圆，使 sprite/渐变完整铺满雷达形状
+            // 中心顶点采样 sprite 的 UV 中心，外圈顶点按方向映射到 sprite 的 UV 矩形内的圆，
+            // 图集或被裁剪的 sprite 才不会采到别的精灵区域
             const float Center = 0.5f;
-            vh.AddVert(Vector3.zero, color, new Vector2(Center, Center));
+            //  GetOuterUV 返回的是 Vector4(xMin, yMin, xMax, yMax)，不是 Rect
+            Vector4 outer = sprite != null ? DataUtility.GetOuterUV(sprite) : new Vector4(0f, 0f, 1f, 1f);
+            Rect uvRect = new Rect(outer.x, outer.y, outer.z - outer.x, outer.w - outer.y);
+            Vector2 uvCenter = uvRect.center;
+            Vector2 uvRadius = uvRect.size * Center;
+            vh.AddVert(Vector3.zero, color, uvCenter);
             for (int i = 0; i < count; i++)
             {
                 float distance = Mathf.Lerp(minRadius, radius, _eachPercent[i]);
                 Vector2 direction = _unitDirections[i];
-                Vector2 uv = new Vector2(Center, Center) + direction * Center;
+                Vector2 uv = new Vector2(uvCenter.x + direction.x * uvRadius.x, uvCenter.y + direction.y * uvRadius.y);
                 vh.AddVert(new Vector3(direction.x * distance, direction.y * distance, 0f), color, uv);
             }
 
@@ -222,8 +258,32 @@ namespace EasyFramework.Ui
         /// <param name="forceUpdate">是否立即重建网格<para>Whether to rebuild the mesh immediately</para></param>
         public void ChangedInfoByIndex(int index, float value, bool forceUpdate = false)
         {
+            //  其他组件的 Awake 可能早于本组件执行，此时 _eachPercent 仍为 null
+            _vertexCount = ClampVertexCount(_vertexCount);
+            EnsurePercentArray();
             if (index < 0 || index >= _vertexCount) return;
             _eachPercent[index] = Mathf.Clamp01(value);
+            if (forceUpdate)
+                ChangedAndUpdate();
+        }
+
+        /// <summary>
+        /// 批量设置顶点占比（0=内圈，1=外圈）；只覆盖前 values.Length 个顶点，超出当前顶点数的部分被忽略。
+        /// <para>Sets vertex percentages in bulk (0=inner, 1=outer); only the first values.Length vertices are written,
+        /// and anything beyond the current vertex count is ignored.</para>
+        /// </summary>
+        /// <param name="values">占比数组，按顶点索引顺序 <para>Percentage array in vertex-index order</para></param>
+        /// <param name="forceUpdate">是否立即重建网格 <para>Whether to rebuild the mesh immediately</para></param>
+        public void SetPercents(float[] values, bool forceUpdate = false)
+        {
+            if (values == null) return;
+
+            _vertexCount = ClampVertexCount(_vertexCount);
+            EnsurePercentArray();
+            int count = Mathf.Min(values.Length, _eachPercent.Length);
+            for (int i = 0; i < count; i++)
+                _eachPercent[i] = Mathf.Clamp01(values[i]);
+
             if (forceUpdate)
                 ChangedAndUpdate();
         }
@@ -241,7 +301,7 @@ namespace EasyFramework.Ui
         protected override void OnValidate()
         {
             base.OnValidate();
-            _vertexCount = Mathf.Max(MinVertexCount, _vertexCount);
+            _vertexCount = ClampVertexCount(_vertexCount);
             EnsurePercentArray();
             for (int i = 0; i < _eachPercent.Length; i++)
                 _eachPercent[i] = Mathf.Clamp01(_eachPercent[i]);

@@ -9,10 +9,11 @@
  * ================================================
  */
 
+using EasyFramework.Ui;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace EasyFramework.Ui
+namespace EFExample
 {
     /// <summary>
     /// 假设这是一个UI面板

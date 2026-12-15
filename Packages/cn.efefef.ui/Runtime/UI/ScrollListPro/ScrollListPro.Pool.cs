@@ -9,6 +9,7 @@
  * ================================================
  */
 
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace EasyFramework.Ui
@@ -16,6 +17,15 @@ namespace EasyFramework.Ui
     public partial class ScrollListPro
     {
         // 对象池 ================================================================
+
+        // OnCreate 已调用过的实例。用弱键表按 GameObject 记账：按 InstanceID 记账时，
+        // 池销毁重建后 InstanceID 可能被复用，命中旧 ID 会让新实例永远收不到 OnCreate。
+        private static readonly object OnCreateCalledSentinel = new();
+
+        private ConditionalWeakTable<GameObject, object> _onCreateCalled = new();
+
+        // ClearAll 会销毁对象池，旧实例全部失效：整表换新，避免旧条目随 GC 前一直挂着
+        private void ResetOnCreateTracking() => _onCreateCalled = new ConditionalWeakTable<GameObject, object>();
 
         // 安全获取池管理器：框架未运行（未 Initialize 或正在 QuitGames）时短路返回 false，
         // 避免 Instance getter 打错误日志并返回 null；框架运行时走 Instance 触发按需创建
@@ -46,6 +56,17 @@ namespace EasyFramework.Ui
                 (bufferCount + preCreateBuffer) * 2;
 
             int initial = Mathf.Max(poolPreAlloc, _estimatedVisibleCount);
+
+            // 池的 max 是"最大空闲数"，预热被 Mathf.Min(initial, max) 截断：max 配小了，
+            // 滚动时新增 item 拿不到实例（直接销毁+重建），虚拟滚动的复用收益就没了。
+            if (poolMaxSize > 0 && poolMaxSize < _estimatedVisibleCount && !_poolSizeWarned)
+            {
+                _poolSizeWarned = true;
+                D.Warning(
+                    $"[ UiManager ] [ ScrollListPro ] 最大空闲数量 ({poolMaxSize}) 小于估算可视数量 ({_estimatedVisibleCount})，" +
+                    "滚动时可能反复销毁/新建 item，请调大 Max Pool Size。");
+            }
+
             pool.CreateGameObjectPool(itemPrefab, _contentRect, initial, poolMaxSize, poolIdleTimeout);
         }
 
@@ -59,14 +80,13 @@ namespace EasyFramework.Ui
                 go.transform.SetParent(_contentRect, false);
                 go.SetActive(false);
 
-                int id = go.GetInstanceID();
-                if (!_onCreateCalled.Contains(id))
+                if (!_onCreateCalled.TryGetValue(go, out _))
                 {
                     var item = go.GetComponent<IScrollProItem>();
                     if (item != null)
                     {
                         item.OnCreate(go.transform as RectTransform);
-                        _onCreateCalled.Add(id);
+                        _onCreateCalled.Add(go, OnCreateCalledSentinel);
                     }
                 }
             }

@@ -30,14 +30,13 @@ namespace EasyFramework.Ui
         [Serializable]
         public class BindData
         {
-#if UNITY_EDITOR
             /// <summary>
-            /// 是否禁用该绑定
-            /// <para>Whether this binding is disabled</para>
+            /// 是否禁用该绑定（运行时同样生效：被禁用的条目 Resolve 返回 null）
+            /// <para>Whether this binding is disabled (honored at runtime as well: Resolve returns null for disabled entries)</para>
             /// </summary>
             [HeaderPro("禁用", "Disabled")] [SerializeField]
             public bool Disabled;
-#endif
+
             /// <summary>
             /// 组件全称
             /// <para>Full component name</para>
@@ -92,7 +91,7 @@ namespace EasyFramework.Ui
         /// 缓存销毁倒计时（秒）：仅在 AutoDestroy 勾选时生效
         /// <para>Cache destroy countdown in seconds; effective only when AutoDestroy is enabled.</para>
         /// </summary>
-        [HeaderPro("缓存销毁倒计时（秒）", "Cache Destroy Countdown (s)")] [SerializeField]
+        [HeaderPro("缓存销毁倒计时（秒）", "Cache Destroy Countdown (s)")] [SerializeField] [Min(0f)]
         public float AutoDestroyCountdown = 10.0f;
 
         /// <summary>
@@ -178,20 +177,50 @@ namespace EasyFramework.Ui
         #region Resolve - 运行时按 ScriptName 取已绑定组件
 
         /// <summary>
-        /// 按 ScriptName 从 BindDatas 取出已序列化的精确组件引用。
+        /// 按 ScriptName 从 BindDatas 取出已序列化的精确组件引用；失败时记录错误并返回 null。
         /// <para>· key 用 ScriptName，不用 RealName → 运行时改名 GameObject 不影响绑定。</para>
         /// </summary>
         /// <param name="scriptName">绑定的脚本字段名（如 "Img_Head"）<para>The bound script field name (e.g. "Img_Head")</para></param>
         public T Resolve<T>(string scriptName) where T : Component
         {
-            var bindData = BindDatas.Find(d => d.ScriptName == scriptName);
+            TryResolve<T>(scriptName, out T component);
+            return component;
+        }
+
+        /// <summary>
+        /// 按 ScriptName 解析绑定组件；失败时返回 false 并记录错误，不抛异常。
+        /// <para>Resolves the bound component by ScriptName; returns false and logs an error on failure, never throws.</para>
+        /// </summary>
+        /// <param name="scriptName">绑定的脚本字段名 <para>The bound script field name</para></param>
+        /// <param name="component">解析到的组件，失败为 null <para>The resolved component, null on failure</para></param>
+        public bool TryResolve<T>(string scriptName, out T component) where T : Component
+        {
+            component = null;
+
+            if (string.IsNullOrEmpty(scriptName))
+            {
+                D.Error(
+                    $"[ UiManager ] [ UiBinding ] On UI panel [{gameObject.name}] Resolve was called with an empty ScriptName " +
+                    $"(expected component type [{typeof(T).Name}]).");
+                return false;
+            }
+
+            var bindData = FindBindData(scriptName);
             if (bindData == null)
             {
                 D.Error(
                     $"[ UiManager ] [ UiBinding ] On UI panel [{gameObject.name}] no binding entry was found with ScriptName " +
                     $"[{scriptName}] (expected component type [{typeof(T).Name}]). " +
                     "Check that the binding was collected/saved in the editor and the name is spelled correctly.");
-                return null;
+                return false;
+            }
+
+            if (bindData.Disabled)
+            {
+                D.Error(
+                    $"[ UiManager ] [ UiBinding ] On UI panel [{gameObject.name}] the binding entry for ScriptName [{scriptName}] " +
+                    "is disabled in the editor. Re-enable it or remove the caller.");
+                return false;
             }
 
             if (bindData.BindCom == null)
@@ -200,20 +229,46 @@ namespace EasyFramework.Ui
                     $"[ UiManager ] [ UiBinding ] On UI panel [{gameObject.name}] the binding entry for ScriptName [{scriptName}] " +
                     "has a null component reference. The serialized component was lost; please re-collect and save " +
                     "the binding in the editor.");
-                return null;
+                return false;
             }
 
-            var component = bindData.BindCom as T;
-            if (component == null)
+            var typed = bindData.BindCom as T;
+            if (typed == null)
             {
                 D.Error(
                     $"[ UiManager ] [ UiBinding ] On UI panel [{gameObject.name}] the binding for ScriptName [{scriptName}] is of " +
                     $"type [{bindData.BindCom.GetType().Name}], which cannot be cast to the expected type " +
                     $"[{typeof(T).Name}].");
-                return null;
+                return false;
             }
 
-            return component;
+            component = typed;
+            return true;
+        }
+
+        //  线性查找，避免 List.Find 的闭包 + 委托分配；ScriptName 重复时报错（Resolve 只会取第一条）
+        private BindData FindBindData(string scriptName)
+        {
+            BindData found = null;
+            int matchCount = 0;
+            int count = BindDatas != null ? BindDatas.Count : 0;
+            for (int i = 0; i < count; i++)
+            {
+                BindData data = BindDatas[i];
+                if (data == null || !string.Equals(data.ScriptName, scriptName, StringComparison.Ordinal))
+                    continue;
+
+                matchCount++;
+                if (found == null)
+                    found = data;
+            }
+
+            if (matchCount > 1)
+                D.Error(
+                    $"[ UiManager ] [ UiBinding ] On UI panel [{gameObject.name}] ScriptName [{scriptName}] appears {matchCount} times; " +
+                    "only the first entry is used. Please re-collect and save the binding in the editor.");
+
+            return found;
         }
 
         #endregion

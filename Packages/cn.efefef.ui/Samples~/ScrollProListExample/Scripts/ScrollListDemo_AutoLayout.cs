@@ -1,6 +1,6 @@
 // ================================================================
 // ScrollListDemo_AutoLayout.cs
-// 演示 InfiniteIrregularScrollList 全部 27 个公开方法（不包括 DebugLogLayoutInfo）
+// 演示 ScrollListPro 全部 27 个公开方法（不包括 DebugLogLayoutInfo）
 // ================================================================
 
 using System.Collections.Generic;
@@ -79,18 +79,21 @@ namespace EFExample
         private bool _expanded; // 展开
         private List<string> _data; // 实际数据
 
+        // 尺寸演示固定操作第 4 条；数据被删到不足 4 条时退到末条，全部删空时直接返回
+        private const int DemoItemIndex = 3;
+
         private void Start()
         {
             if (ScrollList == null)
             {
-                D.Error("未找到 InfiniteIrregularScrollList");
+                D.Error("未找到 ScrollListPro");
                 return;
             }
 
             _data = new List<string>();
             for (int i = 0; i < InitCount; i++) _data.Add(GetRandomText(i));
 
-            DemoScrollItem.GetData = idx => _data[idx];
+            DemoScrollItem.RegisterDataSource(ScrollList, GetItemText);
             ScrollList.OnGetItemSize = _ => 120f;
             ScrollList.OnReachTop += () => D.Log("[边沿] 到达顶部");
             ScrollList.OnReachBottom += () => D.Log("[边沿] 到达底部");
@@ -114,7 +117,10 @@ namespace EFExample
         private void OnDestroy()
         {
             if (ScrollList)
+            {
                 ScrollList.OnItemVisibilityChanged = null;
+                DemoScrollItem.UnregisterDataSource(ScrollList);
+            }
             RemoveAllListeners();
         }
 
@@ -225,7 +231,7 @@ namespace EFExample
         private void OnClickRemoveLast()
         {
             if (_data.Count == 0) return;
-            _data.RemoveAt(ScrollList.TotalCount - 1);
+            _data.RemoveAt(_data.Count - 1);
             ScrollList.RemoveLast();
             UpdateInfo();
         }
@@ -233,9 +239,9 @@ namespace EFExample
         // RemoveAt
         private void OnClickRemoveAt()
         {
-            if (!int.TryParse(IptRemoveIndex.text, out int idx) && idx >= 0 && idx < _data.Count)
+            if (IptRemoveIndex == null || !int.TryParse(IptRemoveIndex.text, out int idx) || idx < 0 ||
+                idx >= _data.Count)
                 return;
-            if (idx < 0 || idx >= _data.Count) return;
             _data.RemoveAt(idx);
             ScrollList.RemoveAt(idx);
             UpdateInfo();
@@ -338,7 +344,8 @@ namespace EFExample
         // RequestChangeItemSizeAndUpdateLayout — 重测当前尺寸
         private void OnClickExpand()
         {
-            int idx = 3;
+            int idx = Mathf.Min(DemoItemIndex, _data.Count - 1);
+            if (idx < 0) return;
             _expanded = !_expanded;
             if (_expanded) _data[idx] += ExpandText;
             else _data[idx] = _data[idx].Replace(ExpandText, "");
@@ -349,7 +356,8 @@ namespace EFExample
         // UpdateItemSize — 手动指定新尺寸
         private void OnClickUpdateSize()
         {
-            int idx = 3;
+            int idx = Mathf.Min(DemoItemIndex, _data.Count - 1);
+            if (idx < 0) return;
             float newSize = _data[idx].Length > 50 ? 200f : 400f;
             _data[idx] = _data[idx].Length > 50
                 ? "短"
@@ -361,7 +369,8 @@ namespace EFExample
         // AnimateItemSize — 带动画的尺寸变更
         private void OnClickAnimateSize()
         {
-            int idx = 3;
+            int idx = Mathf.Min(DemoItemIndex, _data.Count - 1);
+            if (idx < 0) return;
             float newSize = Random.Range(150f, 500f);
             D.Log($"[AnimateItemSize] idx={idx} → {newSize:F0}px");
             ScrollList.AnimateItemSize(idx, newSize);
@@ -375,7 +384,8 @@ namespace EFExample
         // ScrollToIndex
         private void OnClickScrollToIndex()
         {
-            if (!int.TryParse(IptScrollToIndex.text, out int idx) && idx >= 0 && idx < _data.Count)
+            if (IptScrollToIndex == null || !int.TryParse(IptScrollToIndex.text, out int idx) || idx < 0 ||
+                idx >= _data.Count)
                 return;
             ScrollList.ScrollToIndex(idx, 0.5f); // 居中
             D.Log($"[ScrollToIndex] idx={idx} alignment=0.5");
@@ -384,7 +394,8 @@ namespace EFExample
         // ScrollToIndexAnimated
         private void OnClickScrollToIndexAnim()
         {
-            if (!int.TryParse(IptScrollToIndexAnimated.text, out int idx) && idx >= 0 && idx < _data.Count)
+            if (IptScrollToIndexAnimated == null || !int.TryParse(IptScrollToIndexAnimated.text, out int idx) ||
+                idx < 0 || idx >= _data.Count)
                 return;
             ScrollList.ScrollToIndexAnimated(idx, 0f, 0.4f); // 顶部对齐，0.4s
             D.Log($"[ScrollToIndexAnimated] idx={idx} dur=0.4s");
@@ -404,6 +415,9 @@ namespace EFExample
         // ================================================================
         // 工具
         // ================================================================
+
+        // item 的数据源：按索引取文本，越界返回空串（列表与数据偶发不同步时不至于抛异常）
+        private string GetItemText(int idx) => idx >= 0 && idx < _data.Count ? _data[idx] : string.Empty;
 
         private string GetRandomText(int seed)
         {

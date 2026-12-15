@@ -9,6 +9,8 @@
  * ================================================
  */
 
+using System;
+using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 
 namespace EasyFramework.Ui
@@ -19,6 +21,10 @@ namespace EasyFramework.Ui
         /// 关闭UI视窗
         /// <para>Close the view.</para>
         /// </summary>
+        /// <remarks>
+        /// 只关闭可见实例：已 SetActive(false) 但仍在栈中的视图返回 false 且不动页面栈，
+        /// 需要连同隐藏视图一起清理时用 <see cref="CloseView(IUiView)"/> 或 <see cref="CloseAllView"/>。
+        /// </remarks>
         public async UniTask<bool> CloseView<T>()
             where T : IUiView
         {
@@ -108,11 +114,21 @@ namespace EasyFramework.Ui
             if (null == uiView)
                 return false;
 
-            // 子面板不进全局栈：走子面板专用关闭路径（回子缓存），否则复用会失效
-            if (uiView.Binding.IsChild && _childParentDic.ContainsKey(uiView))
+            // 子面板不进全局栈：只要当前挂在 _childParentDic 里就必须走子面板专用关闭路径（回子缓存），
+            // 否则复用会失效，且主栈与子面板索引会双重登记。
+            // 不用 Binding.IsChild 判定：AddChild 不校验它，手写类实现 IUiChildView 但 IsChild=false 时会走错路径。
+            if (_childParentDic != null && _childParentDic.ContainsKey(uiView))
             {
                 // 关闭动画被重新打开取消时返回 false，调用方可据此区分“已关闭”与“关闭作废”
                 return await CloseChildWithAnim(uiView, !disableAlreadyCalled);
+            }
+
+            // 主栈路径下游（TryGetPredecessor 读 Binding.ViewType、ViewCloseWithAnim 读 Binding.ViewAnimationType）
+            // 都会解引用 Binding：缺失时直接拒绝，避免把 NRE 抛给业务（例如刚被清理掉的子面板被再次关闭）
+            if (uiView.Binding == null)
+            {
+                D.Error($"[ UiManager ] {uiView.GetType().Name} 的 UiBinding 为空，无法关闭。");
+                return false;
             }
 
             bool predecessorWasActive = false;
@@ -180,18 +196,46 @@ namespace EasyFramework.Ui
         }
 
         /// <summary>
-        /// 在所有活跃视窗栈中按类型查找实例
-        /// <para>Searches for an instance by type across all active view stacks.</para>
+        /// 在所有活跃视窗栈中按类型查找可见实例；主栈未命中时回退查已挂载的子面板。
+        /// <para>Searches for a visible instance by type across all active view stacks; falls back to attached child views.</para>
         /// </summary>
-        private bool TryFindActiveView<T>(out IUiView uiView) where T : IUiView
+        /// <remarks>
+        /// 只返回可见实例：已 SetActive(false) 但仍在栈中的视图不会命中，避免 CloseView 对隐藏视图
+        /// 静默改写页面栈并返回 true（隐藏视图请用 <see cref="CloseView(IUiView)"/> 或 CloseAllView）。
+        /// </remarks>
+        /// <param name="includeChildren">是否回退查已挂载的子面板；CloseViewAndNotify 只认主栈，传 false<para>Whether to fall back to attached child views; CloseViewAndNotify passes false</para></param>
+        private bool TryFindActiveView<T>(out IUiView uiView, bool includeChildren = true) where T : IUiView
         {
-            var allViewTypes = System.Enum.GetValues(typeof(UIViewType));
-            for (int i = allViewTypes.Length - 1; i >= 0; i--)
+            // 类型口径与 GetView<T> / TryFindActive<T> 一致：精确匹配，不按可赋值匹配
+            // （否则 CloseView<基类/接口>() 会关掉任意派生实例）
+            Type targetType = typeof(T);
+
+            // 从各类型栈顶向下找：叠加型（Tips / Popup）同类型可能有多份，取最靠上且可见的那一份
+            for (int i = ActiveViewTypes.Length - 1; i >= 0; i--)
             {
-                UIViewType viewType = (UIViewType)allViewTypes.GetValue(i);
-                if (viewType == UIViewType.Cache || !InViewList<T>(out uiView, viewType))
-                    continue;
-                return true;
+                List<IUiView> views = _viewStackDic[ActiveViewTypes[i]];
+                for (int j = views.Count - 1; j >= 0; j--)
+                {
+                    if (views[j].GetType() != targetType || !IsViewActive(views[j]))
+                        continue;
+
+                    uiView = views[j];
+                    return true;
+                }
+            }
+
+            // 子面板不进全局栈：回退查已挂载（仍在 _childParentDic 中）的子面板，
+            // 否则带参 CloseView 对子面板类型恒返回 false，带参 Disable 永不触发
+            if (includeChildren && _childParentDic != null)
+            {
+                foreach (var child in _childParentDic.Keys)
+                {
+                    if (child.GetType() != targetType || !IsViewActive(child))
+                        continue;
+
+                    uiView = child;
+                    return true;
+                }
             }
 
             uiView = null;

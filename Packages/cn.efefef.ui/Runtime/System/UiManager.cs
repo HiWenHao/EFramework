@@ -135,5 +135,37 @@ namespace EasyFramework.Ui
         /// <para>Reused outer snapshot buffer for child-view polling, avoids per-frame ToArray GC</para>
         /// </summary>
         private readonly List<ChildViewCollection> _childCollectionBuffer = new();
+
+        /// <summary>
+        /// 本帧已派发过 Update 的主视图：槽位重定位后同一实例可能再次落到待处理槽位，
+        /// 用它保证一帧只 Update 一次（复用避免每帧分配）
+        /// <para>Main views already updated this frame; guarantees one Update per view per frame after slot relocation</para>
+        /// </summary>
+        private readonly HashSet<IUiView> _updatedViewBuffer = new();
+
+        // 上一帧标记的 EventSystem 重建：DestroyObj 延迟到帧末，同帧重建会让场景里同时存在两个 EventSystem
+        // Pending EventSystem rebuild flagged last frame; rebuilding in the same frame as DestroyObj would leave two EventSystems alive
+        private bool _pendingEventSystemRebuild;
+
+        // 动画配置缺失只提示一次，避免每个带动画的视图都刷一条警告
+        // Report a missing animation config only once, to avoid one warning per animated view
+        private bool _animationConfigMissingReported;
+
+        // 活跃视图类型（排除 Cache）：缓存避免每次 Enum.GetValues / Dictionary.Keys 分配
+        // Active view types (Cache excluded); cached to avoid per-call Enum.GetValues / Keys allocation
+        private static readonly UIViewType[] ActiveViewTypes = BuildActiveViewTypes();
+
+        private static UIViewType[] BuildActiveViewTypes()
+        {
+            var all = (UIViewType[])Enum.GetValues(typeof(UIViewType));
+            var active = new List<UIViewType>(all.Length);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i] != UIViewType.Cache)
+                    active.Add(all[i]);
+            }
+
+            return active.ToArray();
+        }
     }
 }

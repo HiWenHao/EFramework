@@ -60,8 +60,16 @@ namespace EasyFramework.Ui
             where TCloseView : IUiView
             where TEnableView : IUiView
         {
-            if (!TryFindActiveView<TCloseView>(out var uiView))
+            // 子面板不在 Page 栈里、没有"前驱页面"可回传：只查主栈，命中子面板会走主视图关闭路径
+            // （推入 Cache 栈却仍留在子面板索引里 → 双重登记），因此这里显式不回退查子面板
+            if (!TryFindActiveView<TCloseView>(out var uiView, includeChildren: false))
+            {
+                // 签名是 UniTask（无 bool），不提示的话调用方无法区分"视图没开"与"关掉了"
+                D.Warning(
+                    $"[ UiManager ] CloseViewAndNotify<{typeof(TCloseView).Name}, {typeof(TEnableView).Name}>: " +
+                    $"no visible [{typeof(TCloseView).Name}] to close; nothing was notified.");
                 return;
+            }
 
             bool predecessorWasActive = false;
             if (TryGetPredecessor(uiView, out var predecessor))
@@ -89,6 +97,9 @@ namespace EasyFramework.Ui
 
             // 关闭被重开取消：回滚关闭前为展示而启用的前驱，避免两个同类视图同时可见
             RollbackPredecessor(predecessor);
+            D.Warning(
+                $"[ UiManager ] CloseViewAndNotify<{typeof(TCloseView).Name}, {typeof(TEnableView).Name}>: " +
+                $"the close of [{typeof(TCloseView).Name}] was canceled by a reopen; the predecessor was rolled back.");
         }
     }
 }

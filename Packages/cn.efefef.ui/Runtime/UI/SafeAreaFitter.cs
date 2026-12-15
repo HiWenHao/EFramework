@@ -20,7 +20,11 @@ namespace EasyFramework.Ui
     /// <remarks>
     /// 只改锚点与偏移，不改缩放，因此子节点布局会自动跟随。
     /// 屏幕尺寸或安全区变化时（旋转屏幕、分屏）在 Update 中自动重新计算。
-    /// <para>Only anchors and offsets are changed, so child layouts follow automatically.</para>
+    /// 锚点按 Screen.safeArea / Screen 的比例换算，隐含假设父节点是全屏 Canvas 的直接子节点；
+    /// 挂在嵌套面板或 WorldSpace Canvas 下时换算结果不正确。
+    /// <para>Only anchors and offsets are changed, so child layouts follow automatically.
+    /// Anchors are computed from Screen.safeArea / Screen ratios, which assumes the parent is a direct child of a
+    /// full-screen Canvas; nested panels and WorldSpace canvases give wrong results.</para>
     /// </remarks>
     [AddComponentMenu("UI/Safe Area Fitter", 105)]
     [RequireComponent(typeof(RectTransform))]
@@ -42,11 +46,16 @@ namespace EasyFramework.Ui
         private Rect _lastSafeArea;
         // 当前是否已应用安全区 / Whether the safe area is currently applied
         private bool _applied;
+        // 首次应用前的原始锚点与偏移，Restore 用它还原设计师的布局 / Original anchors and offsets before the first apply, used by Restore
+        private bool _hasOriginalLayout;
+        private Vector2 _originalAnchorMin;
+        private Vector2 _originalAnchorMax;
+        private Vector2 _originalOffsetMin;
+        private Vector2 _originalOffsetMax;
 
         private void Awake()
         {
             _rect = (RectTransform)transform;
-            Apply();
         }
 
         private void OnEnable()
@@ -73,13 +82,20 @@ namespace EasyFramework.Ui
         }
 
         /// <summary>
-        /// 立即按当前安全区刷新锚点
-        /// <para>Immediately refreshes anchors according to the current safe area</para>
+        /// 立即按当前安全区刷新锚点。编辑期调用直接忽略，避免改写预制体 / 场景里设计师摆好的布局。
+        /// <para>Immediately refreshes anchors according to the current safe area. Calls in the editor are ignored
+        /// so that the layout authored in prefabs and scenes is never rewritten.</para>
         /// </summary>
         public void Apply()
         {
+            //  编辑期挂载 / 勾选组件同样会触发 OnEnable，此时写锚点会污染资产并让原始布局缓存失去意义
+            if (!Application.isPlaying)
+                return;
+
             if (_rect == null)
                 _rect = (RectTransform)transform;
+
+            CacheOriginalLayout();
 
             Rect safe = Screen.safeArea;
             Vector2 screen = new Vector2(Screen.width, Screen.height);
@@ -103,19 +119,48 @@ namespace EasyFramework.Ui
         }
 
         /// <summary>
-        /// 恢复为启用前的全屏锚点与偏移
-        /// <para>Restores the original full-screen anchors and offsets</para>
+        /// 恢复为首次应用前的锚点与偏移（未记录到原始布局时回退为全屏拉伸）。编辑期调用直接忽略。
+        /// <para>Restores the anchors and offsets captured before the first apply (falls back to full-screen stretch).
+        /// Calls in the editor are ignored.</para>
         /// </summary>
         public void Restore()
         {
+            //  编辑期取消勾选 / 删除组件会触发 OnDisable，此时写回同样会标脏资产
+            if (!Application.isPlaying)
+                return;
+
             if (_rect == null || !_applied)
                 return;
 
-            _rect.anchorMin = FullMinAnchor;
-            _rect.anchorMax = FullMaxAnchor;
-            _rect.offsetMin = Vector2.zero;
-            _rect.offsetMax = Vector2.zero;
+            if (_hasOriginalLayout)
+            {
+                _rect.anchorMin = _originalAnchorMin;
+                _rect.anchorMax = _originalAnchorMax;
+                _rect.offsetMin = _originalOffsetMin;
+                _rect.offsetMax = _originalOffsetMax;
+            }
+            else
+            {
+                _rect.anchorMin = FullMinAnchor;
+                _rect.anchorMax = FullMaxAnchor;
+                _rect.offsetMin = Vector2.zero;
+                _rect.offsetMax = Vector2.zero;
+            }
+
             _applied = false;
+        }
+
+        //  首次应用前记录原始布局：Restore 不能硬编码全屏，否则会把设计师的布局永久改掉
+        private void CacheOriginalLayout()
+        {
+            if (_hasOriginalLayout || _rect == null)
+                return;
+
+            _originalAnchorMin = _rect.anchorMin;
+            _originalAnchorMax = _rect.anchorMax;
+            _originalOffsetMin = _rect.offsetMin;
+            _originalOffsetMax = _rect.offsetMax;
+            _hasOriginalLayout = true;
         }
     }
 }

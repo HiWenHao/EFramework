@@ -72,8 +72,12 @@ namespace EasyFramework.Ui
                 // 枚举属性必须用 intValue 读写底层值
                 _loopDirection.intValue = (int)(LoopDirectionType)EditorGUILayout.EnumPopup(
                     LC.Combine("Ui.LoopDirection"), (LoopDirectionType)_loopDirection.intValue);
-                _loopSpaceTime.floatValue = Mathf.Max(0f,
-                    EditorGUILayout.FloatField(LC.Combine("Ui.LoopSpacingTime"), _loopSpaceTime.floatValue));
+                //  只在值被改动时钳制：无条件写 SerializedProperty 会把既有 <0.1 的预制体改写并标脏
+                EditorGUI.BeginChangeCheck();
+                float loopSpaceTime =
+                    EditorGUILayout.FloatField(LC.Combine("Ui.LoopSpacingTime"), _loopSpaceTime.floatValue);
+                if (EditorGUI.EndChangeCheck())
+                    _loopSpaceTime.floatValue = Mathf.Max(Slideshow.MinLoopInterval, loopSpaceTime);
                 _spacingTime.intValue = EditorGUILayout.IntSlider(LC.Combine("Ui.SpacingTime"),
                     _spacingTime.intValue, MinSpacingFrames, MaxSpacingFrames);
             }

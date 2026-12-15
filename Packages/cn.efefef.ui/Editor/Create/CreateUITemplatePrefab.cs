@@ -54,9 +54,8 @@ namespace EasyFramework.Ui
             rect.anchoredPosition = Vector2.zero;
 
             // 自动生成子面板容器：AddChild 会把子面板挂到该节点下
-            GameObject childViews = new GameObject(ChildViewsNodeName, typeof(RectTransform));
+            GameObject childViews = CreateChild(rect, ChildViewsNodeName, typeof(RectTransform));
             RectTransform childViewsRect = childViews.GetComponent<RectTransform>();
-            childViewsRect.SetParent(rect, false);
             childViewsRect.anchorMin = Vector2.zero;
             childViewsRect.anchorMax = Vector2.one;
             childViewsRect.sizeDelta = Vector2.zero;
@@ -75,8 +74,7 @@ namespace EasyFramework.Ui
         static void CreateUIButtonPro(MenuCommand menuCommand)
         {
             Transform tran = CreateUIObject(menuCommand, "ButtonPro", new[] { typeof(Image), typeof(ButtonPro)}).transform;
-            Text tmp = new GameObject("Text").AddComponent<Text>();
-            tmp.transform.SetParent(tran);
+            Text tmp = CreateChild(tran, "Text").AddComponent<Text>();
 
             SetTextDefault(tmp, "ButtonPro");
             SetUIObjectSize(tran, new Vector2(160f, 30f));
@@ -87,8 +85,7 @@ namespace EasyFramework.Ui
         static void CreateUIButtonProTmp(MenuCommand menuCommand)
         {
             Transform tran = CreateUIObject(menuCommand, "ButtonPro(TMP)", new[] { typeof(Image), typeof(ButtonPro)}).transform;
-            TextMeshProUGUI tmp = new GameObject("Text (TMP)").AddComponent<TextMeshProUGUI>();
-            tmp.transform.SetParent(tran);
+            TextMeshProUGUI tmp = CreateChild(tran, "Text (TMP)").AddComponent<TextMeshProUGUI>();
 
             SetTextDefault(tmp, "ButtonPro (TMP)");
             SetUIObjectSize(tran, new Vector2(160f, 30f));
@@ -113,9 +110,9 @@ namespace EasyFramework.Ui
             SetUIObjectSize(tran, new Vector2(200f, 200f));
             for (int i = -1; i < 2; i++)
             {
-                Image img = new GameObject("Image_Item").AddComponent<Image>();
+                //  轮播元素由 Slideshow 运行时重排 / 克隆，不能被 Auto Bind 绑成字段：名字里不带下划线
+                Image img = CreateChild(tran, $"Item {i + 2}").AddComponent<Image>();
                 img.color = colors[i + 1];
-                img.transform.SetParent(tran);
                 img.rectTransform.sizeDelta = Vector2.one * 100.0f;
                 img.rectTransform.anchoredPosition = Vector2.right * 110.0f * i;
             }
@@ -199,8 +196,7 @@ namespace EasyFramework.Ui
         /// </summary>
         private static RectTransform CreateScrollViewStructure(Transform root)
         {
-            GameObject viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
-            viewport.transform.SetParent(root, false);
+            GameObject viewport = CreateChild(root, "Viewport", typeof(RectTransform), typeof(RectMask2D));
             RectTransform viewportRect = viewport.GetComponent<RectTransform>();
             viewportRect.anchorMin = Vector2.zero;
             viewportRect.anchorMax = Vector2.one;
@@ -208,8 +204,7 @@ namespace EasyFramework.Ui
             viewportRect.sizeDelta = Vector2.zero;
             viewportRect.anchoredPosition = Vector2.zero;
 
-            GameObject content = new GameObject("Content", typeof(RectTransform));
-            content.transform.SetParent(viewport.transform, false);
+            GameObject content = CreateChild(viewport.transform, "Content", typeof(RectTransform));
             RectTransform contentRect = content.GetComponent<RectTransform>();
             contentRect.anchorMin = new Vector2(0f, 1f);
             contentRect.anchorMax = Vector2.one;
@@ -231,14 +226,29 @@ namespace EasyFramework.Ui
         /// </summary>
         private static GameObject CreateScrollItemTemplate(RectTransform parent)
         {
-            GameObject item = new GameObject("Item", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            item.transform.SetParent(parent, false);
+            GameObject item = CreateChild(parent, "Item", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             RectTransform rect = item.GetComponent<RectTransform>();
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0f, 1f);
             rect.sizeDelta = new Vector2(200f, 300f);
             rect.anchoredPosition = Vector2.zero;
             item.SetActive(false);
             return item;
+        }
+
+        /// <summary>
+        /// 创建子节点并对齐父级 layer。
+        /// <para>Create a child node and align its layer with the parent.</para>
+        /// </summary>
+        /// <remarks>
+        /// Transform.SetParent 不会复制 layer：手工创建的子节点会留在 Default 层，
+        /// ScreenSpaceCamera / WorldSpace 下 UI 相机 cullingMask 只勾 UI 层时这些节点不渲染。
+        /// </remarks>
+        private static GameObject CreateChild(Transform parent, string name, params Type[] types)
+        {
+            GameObject child = new GameObject(name, types);
+            child.transform.SetParent(parent, false);
+            child.layer = parent.gameObject.layer;
+            return child;
         }
 
         [MenuItem("GameObject/UI/EF/About Bind", false, 999)]
@@ -300,12 +310,11 @@ namespace EasyFramework.Ui
                 txt.font = config.DefaultTextFont;
         }
         
-        static GameObject CreateUIObject(MenuCommand menuCommand, string name, Type[] types, bool recordUndo = true)
+        static GameObject CreateUIObject(MenuCommand menuCommand, string name, Type[] types)
         {
             GameObject go = new GameObject(name, types);
 
-            if (recordUndo) 
-                Undo.RegisterCreatedObjectUndo(go, $"Creat{name}{Time.frameCount}");
+            Undo.RegisterCreatedObjectUndo(go, $"Create {name}");
             // 以下代码通过反射获取 UGUI 中新增 UI 组件的体验：会自动构建 UI 运行环境
             try
             {
@@ -313,12 +322,24 @@ namespace EasyFramework.Ui
                 var method = type.GetMethod("PlaceUIElementRoot", BindingFlags.Static | BindingFlags.NonPublic);
                 method.Invoke(null, new object[] { go, menuCommand });
             }
+            catch (TargetInvocationException e)
+            {
+                //  反射调用抛出的外层异常 Message 固定是「Exception has been thrown by the target of an invocation」，
+                //  真实原因在 InnerException；半成品节点先回滚，别留在场景里
+                D.Error(LC.Tr(
+                    "[ UiManager ] [ CreateUITemplatePrefab ] {0}: 挂载组件失败，绝逼是 API 变更!   {1}",
+                    "[ UiManager ] [ CreateUITemplatePrefab ] {0}: failed to attach component, the Unity API must have changed!   {1}",
+                    types[0].Name, e.InnerException?.Message ?? e.Message));
+                Undo.DestroyObjectImmediate(go);
+                throw;
+            }
             catch (Exception e)
             {
                 D.Error(LC.Tr(
                     "[ UiManager ] [ CreateUITemplatePrefab ] {0}: 挂载组件失败，绝逼是 API 变更!   {1}",
                     "[ UiManager ] [ CreateUITemplatePrefab ] {0}: failed to attach component, the Unity API must have changed!   {1}",
                     types[0].Name, e.Message));
+                Undo.DestroyObjectImmediate(go);
                 throw;
             }
 

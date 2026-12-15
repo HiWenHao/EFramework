@@ -12,8 +12,8 @@
 namespace EasyFramework.Ui
 {
     /// <summary>
-    /// 吸附对齐
-    /// <para>Snap alignment</para>
+    /// 吸附对齐（仅适用于纵向列表；横向列表无法用本枚举表达吸附方向）
+    /// <para>Snap alignment (vertical lists only; a horizontal list cannot express its snap direction with this enum)</para>
     /// </summary>
     public enum SnapAlignment
     {

@@ -75,6 +75,15 @@ namespace EasyFramework.Ui
             }
 
             RectTransform rect = uiObj.GetComponent<RectTransform>();
+            if (rect == null)
+            {
+                D.Error(
+                    $"[ UiManager ] UI Prefab [ {viewName} ] root has no < RectTransform >; a UI view root must be a RectTransform.");
+                DestroyObj(uiObj);
+                prefabHandle.Dispose();
+                return null;
+            }
+
             // worldPositionStays=true 会把世界姿态烘焙进 localScale（补偿祖先 DesignScale 后
             // 视图得到 1/S 的反缩放，与 DesignScale 抵消成 1:1 像素、面板不全屏）；false 保持
             // 预制体原始 scale，锚点/尺寸随后统一设置
@@ -83,7 +92,13 @@ namespace EasyFramework.Ui
             rect.anchorMax = Vector2.one;
             rect.anchorMin = Vector2.zero;
             rect.sizeDelta = Vector2.zero;
-            rect.localPosition = Vector3.zero;
+            // 全拉伸下必须用 offset 归零：localPosition 归零会把 pivot 钉在父中心，
+            // pivot≠0.5 的预制体整体偏移半个父尺寸（只显示四分之一）
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            Vector3 localPosition = rect.localPosition;
+            localPosition.z = 0f;
+            rect.localPosition = localPosition;
 
             uiView.Bind(rect, prefabBinding);
             uiView.SerialId = ++_serialId;

@@ -28,13 +28,15 @@ namespace EasyFramework.Ui
             var (newFirst, newLast) = CalculateVisibleRange();
             if (newFirst < 0) return;
 
-            // force 或 范围变化 才重建
-            if (!force && newFirst == FirstVisibleIndex && newLast == LastVisibleIndex)
+            // force 或 范围变化 才重建；有索引上次没取到实例时必须重试，否则该位置长期空白
+            if (!force && !_hasPendingRent && newFirst == FirstVisibleIndex && newLast == LastVisibleIndex)
                 return;
 
             // 回收不再可见的 item
             for (int i = _activeItems.Count - 1; i >= 0; i--)
             {
+                // 回调里调用 Clear()/Initialize() 会清空 _activeItems：按当前长度重新取下标，避免越界
+                if (i >= _activeItems.Count) continue;
                 var item = _activeItems[i];
                 if (item.Index >= newFirst && item.Index <= newLast) continue;
                 _activeIndexMap.Remove(item.Index);
@@ -44,12 +46,24 @@ namespace EasyFramework.Ui
                 _activeItems.RemoveAt(i);
             }
 
+            // 回调里把列表清空/重新初始化了：后续填充与定位都依赖 _itemSizes，直接收手
+            if (!IsInitialized || _itemSizes.Count == 0) return;
+
             // 为缺失索引补齐 item
+            bool rentFailed = false;
             for (int i = newFirst; i <= newLast; i++)
             {
+                // 回调里清空/重建了数据：索引已失效，停止补齐
+                if (!IsInitialized || i >= _itemSizes.Count) break;
                 if (_activeIndexMap.ContainsKey(i)) continue;
                 var go = Rent();
-                if (go == null) continue; // 框架未运行/池不可用：跳过该索引，待下次刷新补齐
+                if (go == null)
+                {
+                    // 框架未运行/池不可用：记下待补齐，下次刷新重试（FirstVisibleIndex 已宣称可见）
+                    rentFailed = true;
+                    continue;
+                }
+
                 go.SetActive(false);
                 _activeItems.Add(new ActiveItem
                 {
@@ -60,6 +74,11 @@ namespace EasyFramework.Ui
                 _activeIndexMap[i] = go;
                 OnItemVisibilityChanged?.Invoke(i, true);
             }
+
+            _hasPendingRent = rentFailed;
+
+            // 补齐过程中的回调同样可能清空列表：后续测量与定位全部依赖 _itemSizes
+            if (!IsInitialized || _itemSizes.Count == 0) return;
 
             // 保存锚点, 在填充前记录，填充后 justCreated 全被清除无法区分
             int anchorIdx = -1;

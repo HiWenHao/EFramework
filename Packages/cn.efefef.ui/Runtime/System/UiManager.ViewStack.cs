@@ -102,20 +102,28 @@ namespace EasyFramework.Ui
         }
 
         /// <summary>
-        /// 判断视窗是否存在列表中
-        /// <para>Whether a view exists in the list</para>
+        /// 判断视窗实例是否存在列表中（按引用比较：同类型的另一个实例不算）
+        /// <para>Whether this exact view instance exists in the list (reference compare; another instance of the same type does not count).</para>
         /// </summary>
         private bool InViewList(IUiView uiView, UIViewType viewType)
         {
-            var targetType = uiView.GetType();
-            foreach (IUiView view in _viewStackDic[viewType])
+            List<IUiView> views = _viewStackDic[viewType];
+            for (int i = 0; i < views.Count; i++)
             {
-                if (view.GetType() == targetType)
+                if (ReferenceEquals(views[i], uiView))
                     return true;
             }
 
             return false;
         }
+
+        /// <summary>
+        /// 视图是否处于可见状态（GameObject 未被销毁且自身激活）
+        /// <para>Whether the view is visible (GameObject alive and active).</para>
+        /// </summary>
+        private static bool IsViewActive(IUiView uiView) =>
+            uiView != null && uiView.View != null && uiView.View.gameObject != null &&
+            uiView.View.gameObject.activeSelf;
 
         /// <summary>
         /// 尝试从 Cache 中恢复同类型视窗，恢复成功则从 Cache 列表移除。
@@ -157,9 +165,9 @@ namespace EasyFramework.Ui
         /// </summary>
         private bool TryFindActive<T>(out IUiView uiView, out UIViewType foundType) where T : IUiView
         {
-            foreach (var type in _viewStackDic.Keys)
+            for (int i = 0; i < ActiveViewTypes.Length; i++)
             {
-                if (type == UIViewType.Cache) continue;
+                UIViewType type = ActiveViewTypes[i];
                 if (!InViewList<T>(out uiView, type)) continue;
 
                 foundType = type;

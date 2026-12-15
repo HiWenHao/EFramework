@@ -450,10 +450,10 @@
     },
     {
       "name": "Ui.LoopSpacingTime",
-      "desc": "循环间距时间",
+      "desc": "自动轮播间隔（秒）",
       "array": [
-        "Loop Spacing Time",
-        "循环间距时间"
+        "Auto-loop Interval (s)",
+        "自动轮播间隔（秒）"
       ]
     },
     {
@@ -602,10 +602,10 @@
     },
     {
       "name": "Ui.SpacingTime",
-      "desc": "间距时间",
+      "desc": "缓动帧数",
       "array": [
-        "Spacing Time",
-        "间距时间"
+        "Easing Frames",
+        "缓动帧数"
       ]
     },
     {

@@ -115,10 +115,25 @@ namespace EasyFramework.Ui
             _childCacheDic = new Dictionary<Type, List<IUiView>>();
             _childContainerDic = new Dictionary<IUiView, RectTransform>();
             _childParentDic = new Dictionary<IUiView, IUiView>();
+
+            // 预置实例缺失时 MonoSingleton 会新建空 GameObject，序列化字段不赋值，
+            // 给 Resources 一条兜底路径（仍为 null 时由动画入口提示一次）。
+            // 注意：Resources 下恰好存在该资产时，原本"没配动画"的项目会开始播放动画。
+            if (animationConfig == null)
+                animationConfig = Resources.Load<UiAnimationConfig>("UiAnimationConfig");
         }
 
         void IUpdate.Update(float elapse, float realElapse)
         {
+            // 上一帧标记的重建：DestroyObj 延迟到帧末，同帧重建会让场景里同时存在两个 EventSystem
+            // （EventSystem.current 可能仍指向待销毁的旧实例，导致一帧输入异常），因此延后一帧
+            if (_pendingEventSystemRebuild)
+            {
+                _pendingEventSystemRebuild = false;
+                if (!UnityEngine.EventSystems.EventSystem.current)
+                    RebuildOwnedEventSystem();
+            }
+
             if (_ownedEventSystem && _ownedEventSystem.activeInHierarchy)
             {
                 var current = UnityEngine.EventSystems.EventSystem.current;
@@ -126,7 +141,7 @@ namespace EasyFramework.Ui
                 {
                     DestroyObj(_ownedEventSystem);
                     _ownedEventSystem = null;
-                    RebuildOwnedEventSystem();
+                    _pendingEventSystemRebuild = true;
                 }
                 else if (current.gameObject != _ownedEventSystem)
                 {
@@ -137,7 +152,8 @@ namespace EasyFramework.Ui
                 {
                     // 节流扫描：current 仍指向自建（或为空）时，确认没有其他活动实例滞留列表尾部
                     _eventSystemScanTime = Time.unscaledTime;
-                    var others = FindObjectsOfType<UnityEngine.EventSystems.EventSystem>();
+                    var others = UnityEngine.Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(
+                        UnityEngine.FindObjectsSortMode.None);
                     if (others.Length > 1)
                     {
                         DestroyObj(_ownedEventSystem);
@@ -153,8 +169,9 @@ namespace EasyFramework.Ui
                     DestroyObj(_ownedEventSystem);
                     _ownedEventSystem = null;
                 }
+
                 if (!UnityEngine.EventSystems.EventSystem.current)
-                    RebuildOwnedEventSystem();
+                    _pendingEventSystemRebuild = true;
             }
 
             //  用户接管模式：只做幂等挂载（覆盖渲染器晚就绪）；指定相机被销毁则清标记回退自动
@@ -202,6 +219,8 @@ namespace EasyFramework.Ui
             // 设计缩放跟随分辨率变化
             RefreshDesignScale();
 
+            // 槽位重定位可能让已处理过的实例再次落到待处理槽位，用它保证一帧只 Update 一次
+            _updatedViewBuffer.Clear();
             foreach (var uiViews in _viewStackDic)
             {
                 for (int i = uiViews.Value.Count - 1; i >= 0; i--)
@@ -219,7 +238,7 @@ namespace EasyFramework.Ui
                     if (uiViews.Key != UIViewType.Cache)
                     {
                         // 已 SetActive(false) 但仍在栈中的视图不应再收到 Update（与 Cache 栈口径一致）
-                        if (uiView.View.gameObject.activeSelf)
+                        if (uiView.View.gameObject.activeSelf && _updatedViewBuffer.Add(uiView))
                             uiView.Update(elapse, realElapse);
                         // 槽位不变式重定位：比对“当前槽位是否还是本视图”，覆盖计数不变但内容位移的
                         // 净零变更（同帧关 N 开 N）；自身被移除则回退到栈末（for 的 i-- 推进后从新
@@ -282,6 +301,10 @@ namespace EasyFramework.Ui
         // 重建框架自建 EventSystem：输入模块与层级同 Init，供让位后场景实例消失或自建失活时补位 / Rebuild the framework-owned EventSystem (same input module and hierarchy as Init) to fill in after a scene instance disappears or the owned one deactivates
         private void RebuildOwnedEventSystem()
         {
+            // UiManager 自身失活时重建出来的 ES 同样处于失活层级，下一帧又会被清理 → 每帧销毁重建循环
+            if (!gameObject.activeInHierarchy)
+                return;
+
             var rebuilt = new GameObject("EventSystem");
             rebuilt.AddComponent<UnityEngine.EventSystems.EventSystem>();
             rebuilt.AddComponent<UnityEngine.EventSystems.StandaloneInputModule>();
@@ -348,6 +371,9 @@ namespace EasyFramework.Ui
             _renderCamera = null;
             _cameraModeManual = false;
             _mainCameraMissingReported = false;
+            // 与 _mainCameraMissingReported 同口径：Quit→再 Init 后重新提示/重新判定，避免沿用上一轮状态
+            _pendingEventSystemRebuild = false;
+            _animationConfigMissingReported = false;
         }
 
         private static string GetAssetPath(string viewName)

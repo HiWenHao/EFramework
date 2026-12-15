@@ -9,10 +9,11 @@
  * ================================================
  */
 
+using EasyFramework.Ui;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace EasyFramework.Ui
+namespace EFExample
 {
     /// <summary>
     /// 你的业务 Item 脚本

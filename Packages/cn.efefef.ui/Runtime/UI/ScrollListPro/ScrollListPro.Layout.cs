@@ -34,6 +34,10 @@ namespace EasyFramework.Ui
                 : scrollRect.GetComponent<RectTransform>();
 
             scrollRect.movementType = ScrollRect.MovementType.Elastic;
+            // 滚动方向以本组件的 direction 为准：ScrollRect 两个轴同时开启时，
+            // 另一轴的弹性回弹会把 item 定位拉偏（组件自己已经在手动定位了）
+            scrollRect.horizontal = direction == Direction.Horizontal;
+            scrollRect.vertical = direction == Direction.Vertical;
 
             _viewportSize = GetViewportSize();
 
@@ -54,6 +58,9 @@ namespace EasyFramework.Ui
         // 清空全部 / Clear everything
         private void ClearAll()
         {
+            // 业务在 OnItemVisibilityChanged / OnDestroyed 回调里重入 Clear 会让外层遍历失效
+            if (_clearing) return;
+
             // 先取消在飞动画并复位瞬时状态：否则动画下一帧仍写 _itemSizes[index]，
             // 而数组即将被清空 → ArgumentOutOfRangeException。
             CancelAllAnimations();
@@ -63,27 +70,41 @@ namespace EasyFramework.Ui
             // 清空后不得再补做挂起的重建，否则会把刚清掉的状态又拉回来
             _pendingRebuild = false;
 
-            // 销毁活跃 item（Despawn 归还池，池会自动管理生命周期）
-            // 框架未运行时池不存在，仍通知 item 自身清理，但跳过 Despawn
-            bool hasPool = TryGetPool(out var pool);
-            for (int i = _activeItems.Count - 1; i >= 0; i--)
+            _clearing = true;
+            try
             {
-                if (_activeItems[i].Target == null) continue;
-                _activeItems[i].ScrollItem?.OnDestroyed();
-                if (hasPool)
-                    pool.Despawn(_activeItems[i].Target);
+                // 销毁活跃 item（Despawn 归还池，池会自动管理生命周期）
+                // 框架未运行时池不存在，仍通知 item 自身清理，但跳过 Despawn
+                bool hasPool = TryGetPool(out var pool);
+                for (int i = _activeItems.Count - 1; i >= 0; i--)
+                {
+                    // 与其它回收路径保持一致：进入可视区时发过 (index, true)，离开时必须补发 false，
+                    // 否则业务"进入时注册"永远等不到注销
+                    OnItemVisibilityChanged?.Invoke(_activeItems[i].Index, false);
+                    if (_activeItems[i].Target == null) continue;
+                    _activeItems[i].ScrollItem?.OnDestroyed();
+                    if (hasPool)
+                        pool.Despawn(_activeItems[i].Target);
+                }
+
+                _activeItems.Clear();
+                _activeIndexMap.Clear();
+
+                DestroyPool();
+
+                ResetOnCreateTracking();
+                _itemSizes.Clear();
+                _cumulativePositions.Clear();
+                _hasPendingRent = false;
+                FirstVisibleIndex = -1;
+                LastVisibleIndex = -1;
             }
-
-            _activeItems.Clear();
-            _activeIndexMap.Clear();
-
-            DestroyPool();
-
-            _onCreateCalled.Clear();
-            _itemSizes.Clear();
-            _cumulativePositions.Clear();
-            FirstVisibleIndex = -1;
-            LastVisibleIndex = -1;
+            finally
+            {
+                _clearing = false;
+                // 回调里登记的重建意图一律作废：数据已清空，重建只会把空状态再刷一遍
+                _pendingRebuild = false;
+            }
         }
 
         // 移除 content 上的 LayoutGroup、ContentSizeFitter 和 AspectRatioFitter。
@@ -155,27 +176,68 @@ namespace EasyFramework.Ui
             // 业务在 OnItemVisibilityChanged / OnShowContent 回调里调数据 API 会走到这里：
             // 此时外层正在遍历 _activeItems，清空会让其 RemoveAt 越界；末尾的 RefreshVisibleItems
             // 又会被 _refreshing 挡掉 → 列表被清空却没有重建。因此改为登记意图，等最外层刷新结束后补做。
-            if (_refreshing)
+            if (_refreshing || _rebuilding || _clearing)
             {
                 _pendingRebuild = true;
                 return;
             }
 
-            for (int i = _activeItems.Count - 1; i >= 0; i--)
+            _rebuilding = true;
+            try
             {
-                // 与其它回收路径（RefreshVisibleItemsInternal）保持一致：回收前通知业务隐藏，
-                // 避免对象池复用后 item 的事件监听/动画等业务状态残留
-                _activeItems[i].ScrollItem?.OnHide();
-                Recycle(_activeItems[i].Target);
-            }
+                for (int i = _activeItems.Count - 1; i >= 0; i--)
+                {
+                    // 回调里调用 Clear()/Initialize() 会清空 _activeItems：按当前长度重新取下标，避免越界
+                    if (i >= _activeItems.Count) continue;
+                    // 与其它回收路径（RefreshVisibleItemsInternal）保持一致：回收前通知业务隐藏，
+                    // 避免对象池复用后 item 的事件监听/动画等业务状态残留
+                    OnItemVisibilityChanged?.Invoke(_activeItems[i].Index, false);
+                    _activeItems[i].ScrollItem?.OnHide();
+                    Recycle(_activeItems[i].Target);
+                }
 
-            _activeItems.Clear();
-            _activeIndexMap.Clear();
-            FirstVisibleIndex = -1;
-            LastVisibleIndex = -1;
+                _activeItems.Clear();
+                _activeIndexMap.Clear();
+                FirstVisibleIndex = -1;
+                LastVisibleIndex = -1;
+            }
+            finally
+            {
+                _rebuilding = false;
+            }
 
             RebuildCumulativePositions(); // 确保 ScrollToIndex/ScrollToBottom 能读到最新位置
             RefreshVisibleItems(true);
+
+            // 回收循环里登记的重建意图：此刻已无外层遍历在跑，补做一次
+            if (_pendingRebuild && !_refreshing)
+            {
+                _pendingRebuild = false;
+                RunChainedRebuild();
+            }
+        }
+
+        // 补做挂起的全量重建。回调里若无条件再登记重建（每次重建都会重新派发可见性事件），
+        // 链会无限递归直到栈溢出，因此按深度封顶并告警一次。 / Cap the chained rebuild depth to avoid stack overflow
+        private void RunChainedRebuild()
+        {
+            if (_rebuildChainDepth >= MaxRebuildChainDepth)
+            {
+                D.Warning(
+                    "[ UiManager ] [ ScrollListPro ] 重建链超过上限，已丢弃挂起的重建：" +
+                    "请勿在 item 回调里无条件再次触发数据变更。");
+                return;
+            }
+
+            _rebuildChainDepth++;
+            try
+            {
+                FullRebuild();
+            }
+            finally
+            {
+                _rebuildChainDepth--;
+            }
         }
 
         // Content 布局设置 ================================================================

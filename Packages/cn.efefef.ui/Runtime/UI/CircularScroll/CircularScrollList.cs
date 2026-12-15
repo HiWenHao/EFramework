@@ -240,6 +240,10 @@ namespace EasyFramework.Ui
         // 拖拽松手后等待 ScrollRect 惯性减速再触发吸附 / After drag release, wait for ScrollRect inertia to slow down before snapping
         private bool _pendingSnap;
 
+        // 不吸附（None）时判定"滚动停止"的速度阈值：ScrollRect 惯性衰减到 0 才算停止，
+        // 不能复用吸附阈值（50），否则惯性滚动中途就误报结束 / Velocity threshold for "scrolling stopped" in None mode
+        private const float ScrollStoppedVelocity = 0.01f;
+
         // ScrollRect 的值变化监听 / ScrollRect value-changed listener flag
         private bool _isScrollListenerRegistered;
 
@@ -296,13 +300,20 @@ namespace EasyFramework.Ui
 
         private void Update()
         {
-            if (_pendingSnap && !IsSnapping && !IsScrollingToTarget)
+            if (_pendingSnap && !IsSnapping && !IsScrollingToTarget && _scrollRect != null)
             {
-                bool atLimit = IsAtScrollBoundary();
-                if (_scrollRect != null && (_scrollRect.velocity.magnitude <= _snapVelocityThreshold || atLimit))
+                // 吸附模式：速度降到阈值以下（或顶到边界）就贴靠；
+                // None 模式：不吸附，必须等惯性真正归零，否则滚动中途就误报"已停止"
+                bool stopped = _snapMode == SnapAlignment.None
+                    ? _scrollRect.velocity.magnitude <= ScrollStoppedVelocity
+                    : _scrollRect.velocity.magnitude <= _snapVelocityThreshold || IsAtScrollBoundary();
+
+                if (stopped)
                 {
                     _pendingSnap = false;
-                    _scrollRect.velocity = Vector2.zero;
+                    // 只有吸附模式才清速度：None 模式保持原有惯性衰减
+                    if (_snapMode != SnapAlignment.None)
+                        _scrollRect.velocity = Vector2.zero;
                     TrySnap();
                 }
             }
@@ -407,11 +418,15 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 获取指定数据索引的 Item（可能为 null，如果不在当前可见范围内）
         /// <para>Get the item at the specified data index (may be null if not currently visible).</para>
+        /// <para>循环模式 + 数据量小于可见槽位数时，多个槽位会映射到同一 DataIndex，此处只返回第一个；
+        /// 需要全部刷新请用 <see cref="RefreshItem"/>（它会覆盖所有匹配槽位）。</para>
         /// </summary>
         public CircularScrollItem GetItemAtDataIndex(int dataIndex)
         {
             foreach (var slot in _activeSlots)
             {
+                // 实例被外部销毁时跳过：与其余遍历口径一致
+                if (slot.Item == null) continue;
                 if (slot.Item.DataIndex == dataIndex)
                     return slot.Item;
             }
@@ -427,6 +442,7 @@ namespace EasyFramework.Ui
         {
             foreach (var slot in _activeSlots)
             {
+                if (slot.Item == null) continue;
                 slot.Item.OnSetup(slot.Item.DataIndex);
             }
         }
@@ -434,13 +450,14 @@ namespace EasyFramework.Ui
         /// <summary>
         /// 刷新指定索引的 Item
         /// <para>Refresh the item at the specified data index.</para>
+        /// <para>循环模式下同一 DataIndex 可能占多个槽位，全部刷新，否则其余槽位仍显示旧内容。</para>
         /// </summary>
         public void RefreshItem(int dataIndex)
         {
-            var item = GetItemAtDataIndex(dataIndex);
-            if (item != null)
+            foreach (var slot in _activeSlots)
             {
-                item.OnSetup(dataIndex);
+                if (slot.Item == null || slot.Item.DataIndex != dataIndex) continue;
+                slot.Item.OnSetup(dataIndex);
             }
         }
 
@@ -471,11 +488,9 @@ namespace EasyFramework.Ui
 
         public void OnEndDrag(PointerEventData eventData)
         {
-            // 不立即吸附 — 等 Update 中 velocity 自然衰减到阈值以下
-            if (_snapMode != SnapAlignment.None)
-            {
-                _pendingSnap = true;
-            }
+            // 不立即吸附 — 等 Update 中 velocity 自然衰减到阈值以下。
+            // None 模式同样要登记：停止检测仍要跑，否则 OnScrollEnded 永不触发、SelectedIndex 永不更新。
+            _pendingSnap = true;
         }
 
         // ==================== ScrollRect 事件 ====================
@@ -604,10 +619,13 @@ namespace EasyFramework.Ui
         private void RecycleSlot(int slotIndex)
         {
             var slot = _activeSlots[slotIndex];
+            _activeSlots.RemoveAt(slotIndex);
+
+            // 实例已被外部销毁：无处可回收，直接丢弃槽位（否则访问 gameObject 会抛 MissingReference）
+            if (slot.Item == null) return;
+
             int dataIndex = slot.Item.DataIndex;
             var itemGo = slot.Item.gameObject;
-
-            _activeSlots.RemoveAt(slotIndex);
 
             // 先通知外部（在 Item 状态被重置前，确保 DataIndex 等数据仍可读）
             _onItemRecycled?.Invoke(itemGo, dataIndex);
@@ -729,8 +747,16 @@ namespace EasyFramework.Ui
         /// </summary>
         private void TrySnap()
         {
-            if (_snapMode == SnapAlignment.None) return;
             if (_totalCount <= 0) return;
+
+            // 不吸附时没有吸附动画，但滚动确实停了：仍要更新选中项并派发 OnScrollEnded，
+            // 否则 None 模式下这两个契约永远不生效
+            if (_snapMode == SnapAlignment.None)
+            {
+                UpdateSelectedFromPosition();
+                _onScrollEnded?.Invoke(SelectedIndex);
+                return;
+            }
 
             int nearestIndex = FindNearestSnapIndex();
             float targetPos = CalculateSnapPosition(nearestIndex);
@@ -811,20 +837,23 @@ namespace EasyFramework.Ui
         private IEnumerator AnimateSnapCoroutine(float targetPos, int targetIndex)
         {
             float startPos = GetScrollPosition();
-            float smoothFps = Time.smoothDeltaTime > 0f ? 1f / Time.smoothDeltaTime : 60f;
-            int totalFrames = Mathf.Max(1, Mathf.RoundToInt(_snapDuration * smoothFps));
-            int frame = 0;
+            float startTime = Time.unscaledTime;
 
-            for (frame = 0; frame < totalFrames; frame++)
+            while (true)
             {
-                float t = _snapCurve.Evaluate((float)(frame + 1) / totalFrames);
-                SetScrollPositionRaw(Mathf.LerpUnclamped(startPos, targetPos, t));
+                // 按绝对时间插值：原先用 smoothDeltaTime 折算帧数再逐帧推进，帧率波动时总时长会漂移
+                float t = _snapDuration > 0f
+                    ? Mathf.Clamp01((Time.unscaledTime - startTime) / _snapDuration)
+                    : 1f;
+                SetScrollPositionRaw(Mathf.LerpUnclamped(startPos, targetPos, _snapCurve.Evaluate(t)));
                 UpdateVisibleItems();
+                if (t >= 1f) break;
                 yield return null;
             }
 
-            // 动画最后一帧(t=1)已用 Raw 写入 targetPos。循环模式不能直接取模（会闪跳），
-            // 改为等价归一：取模位置的同时同步平移虚拟索引与 Item 锚点，视觉位置不变且坐标回归规范区间。
+            // 曲线末端为 1 时，末帧(t=1)已用 Raw 写入 targetPos；非循环模式另有 SetScrollPosition 兜底。
+            // 循环模式不能直接取模（会闪跳），改为等价归一：取模位置的同时同步平移虚拟索引与 Item 锚点，
+            // 视觉位置不变且坐标回归规范区间（按当前实际位置归一，自定义曲线末端≠1 时会停在该位置）。
             if (_enableLoop)
                 NormalizeLoopPositionAfterAnimation();
             else
@@ -841,18 +870,18 @@ namespace EasyFramework.Ui
         private IEnumerator AnimateScrollTo(float startPos, float targetPos, int targetIndex, float duration,
             AnimationCurve curve)
         {
-            float smoothFps = Time.smoothDeltaTime > 0f ? 1f / Time.smoothDeltaTime : 60f;
-            int totalFrames = Mathf.Max(1, Mathf.RoundToInt(duration * smoothFps));
+            float startTime = Time.unscaledTime;
 
-            for (int frame = 0; frame < totalFrames; frame++)
+            while (true)
             {
-                float t = curve.Evaluate((float)(frame + 1) / totalFrames);
-                SetScrollPositionRaw(Mathf.LerpUnclamped(startPos, targetPos, t));
+                float t = duration > 0f ? Mathf.Clamp01((Time.unscaledTime - startTime) / duration) : 1f;
+                SetScrollPositionRaw(Mathf.LerpUnclamped(startPos, targetPos, curve.Evaluate(t)));
                 UpdateVisibleItems();
+                if (t >= 1f) break;
                 yield return null;
             }
 
-            // 同上：循环模式做等价归一，非循环模式仍钳制到有效范围
+            // 同上：循环模式按当前实际位置做等价归一，非循环模式仍钳制到有效范围
             if (_enableLoop)
                 NormalizeLoopPositionAfterAnimation();
             else
@@ -961,6 +990,9 @@ namespace EasyFramework.Ui
                 ItemSlot slot = _activeSlots[i];
                 slot.VirtualIndex += virtualShift;
                 _activeSlots[i] = slot;
+
+                // 实例已被外部销毁：槽位索引已平移，跳过锚点重设
+                if (slot.Item == null) continue;
 
                 RectTransform rt = slot.Item.RectTransform;
                 if (_direction == Direction.Vertical)

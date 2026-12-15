@@ -9,6 +9,7 @@
  * ===============================================
  */
 
+using System;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -27,6 +28,15 @@ namespace EasyFramework.Ui
     {
         // 边界循环保护额外余量 / Extra margin for the boundary-loop guard
         private const int LoopGuardExtra = 1;
+
+        // 缓动帧数的基准帧率：spacingTime 以 60fps 为基准换算成秒，保证不同帧率下时长一致
+        private const float ReferenceFps = 60f;
+
+        /// <summary>
+        /// 自动轮播间隔下限：0 或负值会让轮播每帧空转（编辑器面板按同一常量钳制）
+        /// <para>Lower bound of the auto-loop interval; zero or negative makes the loop spin every frame.</para>
+        /// </summary>
+        public const float MinLoopInterval = 0.1f;
 
         [SerializeField] private UnityEvent<int> onIndexChanged = new UnityEvent<int>(); //  索引变化事件
 
@@ -62,12 +72,12 @@ namespace EasyFramework.Ui
         private bool autoLoop = true;
 
         [HeaderPro("时序", "Timing", HeaderProType.Title)]
-        [HeaderPro("切换间隔（帧）", "Spacing Time (frames)")]
+        [HeaderPro("缓动帧数", "Easing Frames")]
         [SerializeField]
-        // 缓动帧数 / Easing frame count
+        // 缓动帧数（以 60fps 为基准换算成秒）/ Easing frame count (converted to seconds at a 60fps reference)
         private int spacingTime = 150;
 
-        [HeaderPro("循环间隔（秒）", "Loop Space Time (s)")] [SerializeField]
+        [HeaderPro("自动轮播间隔（秒）", "Auto-loop Interval (s)")] [SerializeField]
         // 自动循环间隔 / Auto-loop interval
         private float loopSpaceTime = 1;
 
@@ -85,8 +95,8 @@ namespace EasyFramework.Ui
         private int _index;
         // 上次上报的索引 / Last reported index
         private int _preIndex;
-        // 缓动已走帧数 / Number of easing frames elapsed
-        private int _currentStep;
+        // 缓动已耗时（秒）/ Elapsed easing time (seconds)
+        private float _easeElapsed;
         // 子元素数量 / Child element count
         private int _elementCount;
         // 自动循环计时 / Auto-loop timer
@@ -123,6 +133,10 @@ namespace EasyFramework.Ui
         protected override void OnEnable()
         {
             base.OnEnable();
+            //  池化复用后索引可能与上次相同：复位 _preIndex 让 onIndexChanged 重新上报一次
+            _preIndex = -1;
+            //  拖拽中途被关闭时必须复位，否则重新启用后自动轮播永久停摆
+            _dragging = false;
             ResizeChildren();
             if (!ContentIsLongerThanSelf())
                 return;
@@ -138,6 +152,31 @@ namespace EasyFramework.Ui
             } while (s != 0 && guard <= _elementCount + LoopGuardExtra);
         }
 
+        protected override void OnDisable()
+        {
+            base.OnDisable();
+            //  拖拽中途被关闭时必须复位，否则重新启用后自动轮播永久停摆
+            _dragging = false;
+        }
+
+        //  UIBehaviour 没有声明 OnTransformChildrenChanged，这是 MonoBehaviour 消息，不能 override
+        protected void OnTransformChildrenChanged()
+        {
+            //  编辑期不重排，避免改写预制体里设计师摆好的布局；
+            //  LoopElement 的 SetSiblingIndex 也会触发本回调，只有数量变化才重新统计与排布
+            //  （同一帧「删一个再加一个」数量不变时不重建，新子节点不摆位，由 UpdateIndex / GetChild 的兜底保证不崩）
+            if (!Application.isPlaying)
+                return;
+
+            int count = transform.childCount;
+            if (count == _elementCount)
+                return;
+
+            _elementCount = count;
+            _header = GetChild(0);
+            ResizeChildren();
+        }
+
         protected virtual void Update()
         {
             if (_viewRectTran == null || !ContentIsLongerThanSelf())
@@ -148,21 +187,24 @@ namespace EasyFramework.Ui
             //缓动回指定位置
             if (_isNormalizing && !_dragging)
             {
-                int spacingFrames = Mathf.Max(1, spacingTime);
-                if (_currentStep >= spacingFrames)
+                //  按时间而非帧数推进：60fps 与 120fps 下时长一致，且与自动轮播同样受 timeScale 影响
+                float duration = Mathf.Max(1, spacingTime) / ReferenceFps;
+                float dt = Time.deltaTime;
+                if (dt > 0f)
                 {
-                    _isNormalizing = false;
-                    _currentStep = 0;
-                    _currentPos = Vector2.zero;
-                }
-                else
-                {
-                    Vector2 delta = _currentPos / spacingFrames;
-                    _currentStep++;
-
-                    foreach (RectTransform i in _viewRectTran)
+                    float remain = Mathf.Max(0f, duration - _easeElapsed);
+                    if (dt >= remain)
                     {
-                        i.localPosition -= (Vector3)delta;
+                        //  最后一步把剩余位移一次补齐，避免不同帧率下终点不一致
+                        MoveChildren(-(_currentPos * (remain / duration)));
+                        _isNormalizing = false;
+                        _easeElapsed = 0f;
+                        _currentPos = Vector2.zero;
+                    }
+                    else
+                    {
+                        _easeElapsed += dt;
+                        MoveChildren(-(_currentPos * (dt / duration)));
                     }
                 }
             }
@@ -171,7 +213,7 @@ namespace EasyFramework.Ui
             if (autoLoop && !_isNormalizing && !_dragging)
             {
                 _currTimeDelta += Time.deltaTime;
-                if (_currTimeDelta > loopSpaceTime)
+                if (_currTimeDelta > Mathf.Max(MinLoopInterval, loopSpaceTime))
                 {
                     _currTimeDelta = 0;
                     MoveToIndex(_index + (int)loopDirection);
@@ -209,7 +251,7 @@ namespace EasyFramework.Ui
             {
                 _isNormalizing = false;
                 _currentPos = Vector2.zero;
-                _currentStep = 0;
+                _easeElapsed = 0f;
 
                 Vector2 vector2 = vector - _prePos;
                 if (moveAxis == AxisType.Horizontal)
@@ -217,10 +259,7 @@ namespace EasyFramework.Ui
                 else
                     vector2.x = 0;
 
-                foreach (RectTransform i in _viewRectTran)
-                {
-                    i.localPosition += (Vector3)vector2;
-                }
+                MoveChildren(vector2);
 
                 _prePos = vector;
             }
@@ -234,7 +273,7 @@ namespace EasyFramework.Ui
             _dragging = false;
             _isNormalizing = true;
             _currentPos = CalcCorrectDeltaPos();
-            _currentStep = 0;
+            _easeElapsed = 0f;
         }
 
         #endregion
@@ -260,7 +299,15 @@ namespace EasyFramework.Ui
             if (_index != _preIndex)
             {
                 _preIndex = _index;
-                onIndexChanged.Invoke(_index);
+                try
+                {
+                    onIndexChanged.Invoke(_index);
+                }
+                catch (Exception e)
+                {
+                    //  回调异常不能中断当帧 Update；_preIndex 已先行赋值，不会每帧重复抛
+                    D.Error($"[ UiManager ] [ Slideshow ] onIndexChanged 回调异常 ({name}): {e}");
+                }
             }
         }
 
@@ -294,7 +341,7 @@ namespace EasyFramework.Ui
 
             _isNormalizing = false;
             _currentPos = Vector2.zero;
-            _currentStep = 0;
+            _easeElapsed = 0f;
         }
 
         /// <summary>
@@ -408,8 +455,12 @@ namespace EasyFramework.Ui
 
             Vector2 result = Vector2.zero;
             float minDistance = float.MaxValue;
-            foreach (RectTransform child in _viewRectTran)
+            int count = _viewRectTran.childCount;
+            for (int i = 0; i < count; i++)
             {
+                if (_viewRectTran.GetChild(i) is not RectTransform child)
+                    continue;
+
                 float distance = Mathf.Abs(child.localPosition.x) + Mathf.Abs(child.localPosition.y);
                 if (distance >= minDistance)
                     continue;
@@ -419,6 +470,25 @@ namespace EasyFramework.Ui
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// 整体平移全部子元素；非 RectTransform 子节点跳过，避免每帧抛 InvalidCastException
+        /// <para>Moves every child by the given delta; non-RectTransform children are skipped.</para>
+        /// </summary>
+        private void MoveChildren(Vector2 delta)
+        {
+            if (_viewRectTran == null)
+                return;
+
+            int count = _viewRectTran.childCount;
+            for (int i = 0; i < count; i++)
+            {
+                if (_viewRectTran.GetChild(i) is not RectTransform child)
+                    continue;
+
+                child.localPosition += (Vector3)delta;
+            }
         }
 
         /// <summary>
@@ -441,12 +511,12 @@ namespace EasyFramework.Ui
         /// <para>Moves to the target index relative to the current scroll position</para>
         /// </summary>
         /// <param name="ind">目标索引 <para>Target index</para></param>
-        public void MoveToIndex(int ind)
+        /// <returns>是否真的开始移动；正在归位时返回 false
+        /// <para>Whether the move started; false while already normalizing</para></returns>
+        public bool MoveToIndex(int ind)
         {
             if (_isNormalizing)
-                return;
-            if (ind == _index)
-                return;
+                return false;
 
             _isNormalizing = true;
             Vector2 offset = moveAxis == AxisType.Horizontal
@@ -455,7 +525,8 @@ namespace EasyFramework.Ui
 
             Vector2 delta = CalcCorrectDeltaPos();
             _currentPos = delta + offset * (ind - _index);
-            _currentStep = 0;
+            _easeElapsed = 0f;
+            return true;
         }
     }
 }

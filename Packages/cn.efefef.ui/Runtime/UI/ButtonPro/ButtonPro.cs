@@ -11,6 +11,7 @@
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using UnityEngine;
 using UnityEngine.Events;
@@ -65,10 +66,10 @@ namespace EasyFramework.Ui
         public float keepPressInterval = 0.1f;
 
         /// <summary>
-        /// 拖拽最小移动距离（像素），小于此值不触发拖拽
-        /// <para>Minimum movement distance to trigger a drag (in pixels); smaller movements are ignored</para>
+        /// 拖拽最小移动距离（设计像素，按 Canvas 缩放换算到屏幕像素），小于此值不触发拖拽
+        /// <para>Minimum movement distance to trigger a drag (in design pixels, converted to screen pixels by canvas scale); smaller movements are ignored</para>
         /// </summary>
-        [HeaderPro("拖拽阈值（像素）", "Drag Threshold (px)")] [Tooltip("拖拽最小移动距离（像素），小于此值不触发拖拽")]
+        [HeaderPro("拖拽阈值（像素）", "Drag Threshold (px)")] [Tooltip("拖拽最小移动距离（设计像素，按 Canvas 缩放换算到屏幕像素），小于此值不触发拖拽")]
         public float dragThresholdPixels = 10f;
 
         /// <summary>
@@ -237,6 +238,10 @@ namespace EasyFramework.Ui
         private ButtonProState _lastNotifiedState;
         // 是否已经上报过状态 / Whether a state has been reported at least once
         private bool _hasNotifiedState;
+        // 已上报过异常的回调名：长按进度、连按等高频回调每帧都会触发，重复刷屏会淹没首个真实错误
+        private readonly HashSet<string> _reportedInvokeFailures = new HashSet<string>();
+        // 拖拽阈值换算用的 Canvas，缓存避免每次移动事件都向上查找
+        private Canvas _cachedCanvas;
 
         #endregion
 
@@ -260,7 +265,8 @@ namespace EasyFramework.Ui
         /// </summary>
         protected override void OnDisable()
         {
-            base.OnDisable();
+            //  先收尾手势再调基类：base.OnDisable 的 InstantClearState 会清掉 isPointerDown / hasSelection 与颜色，
+            //  onDragEnd / onPressEnd 的监听者应先拿到手势期的状态（Unity 在进入 OnDisable 前就已置 enabled = false）
             EndDrag();
             EndPress();
             if (_submitCoroutine != null)
@@ -274,6 +280,17 @@ namespace EasyFramework.Ui
             StopKeepPressCoroutine();
             StopClickDelayCoroutine();
             ResetState();
+            base.OnDisable();
+        }
+
+        /// <summary>
+        /// 父节点变化时清掉 Canvas 缓存，避免拖拽阈值沿用旧 Canvas 的缩放
+        /// <para>Clears the cached canvas on reparenting so the drag threshold never uses a stale canvas scale</para>
+        /// </summary>
+        protected override void OnTransformParentChanged()
+        {
+            base.OnTransformParentChanged();
+            _cachedCanvas = null;
         }
 
         #endregion
@@ -291,12 +308,16 @@ namespace EasyFramework.Ui
         //  长按检测：拖拽开始或按压失效时中止，期间持续上报进度 / Long-press detection: abort on drag start or invalid press; reports progress throughout
         private IEnumerator LongPressDetect()
         {
-            float duration = Mathf.Max(0f, longPressDuration);
             NotifyHoldProgress(0f);
 
             float elapsed = 0f;
-            while (elapsed < duration)
+            while (true)
             {
+                //  每帧重读时长：按压过程中修改 longPressDuration 立即生效
+                float duration = Mathf.Max(0f, longPressDuration);
+                if (elapsed >= duration)
+                    break;
+
                 if (!IsPressValid() || _isDragging)
                     yield break;
                 elapsed += Time.unscaledDeltaTime;
@@ -311,7 +332,7 @@ namespace EasyFramework.Ui
             //  长按正常完成，进度保持 1，抬手时不再复位
             _holdProgressDirty = false;
             _isLongPressTriggered = true;
-            onLongPress.Invoke();
+            SafeInvoke(onLongPress, "onLongPress");
         }
 
         //  持续按压循环：先等待一个间隔再触发，避免快速单击也触发持续按压
@@ -328,7 +349,7 @@ namespace EasyFramework.Ui
                     if (!IsPressValid() || _isDragging)
                         yield break;
                     yield return null;
-                    onKeepPress.Invoke();
+                    SafeInvoke(onKeepPress, "onKeepPress");
                 }
             }
 
@@ -338,7 +359,7 @@ namespace EasyFramework.Ui
                 if (!IsPressValid() || _isDragging)
                     yield break;
                 yield return wait;
-                onKeepPress.Invoke();
+                SafeInvoke(onKeepPress, "onKeepPress");
             }
         }
 
@@ -355,7 +376,7 @@ namespace EasyFramework.Ui
                 yield break;
 
             ResetClickSequence();
-            onClick.Invoke();
+            SafeInvoke(onClick, "onClick");
         }
 
         //  提交后按 Button 的行为恢复选中态视觉 / Restore the selected-state visual after submit, matching Button behavior
@@ -406,6 +427,51 @@ namespace EasyFramework.Ui
 
         #endregion
 
+        //  统一的安全回调派发：监听者抛异常只记日志，不打断状态机收尾与后续流程
+        private void SafeInvoke(UnityEvent unityEvent, string eventName)
+        {
+            try
+            {
+                unityEvent.Invoke();
+            }
+            catch (Exception e)
+            {
+                ReportInvokeFailure(eventName, e);
+            }
+        }
+
+        //  带参回调的安全派发 / Safe dispatch for callbacks carrying one argument
+        private void SafeInvoke<T>(UnityEvent<T> unityEvent, T arg, string eventName)
+        {
+            try
+            {
+                unityEvent.Invoke(arg);
+            }
+            catch (Exception e)
+            {
+                ReportInvokeFailure(eventName, e);
+            }
+        }
+
+        //  每个回调名只上报一次异常，避免高频回调把控制台刷爆
+        private void ReportInvokeFailure(string eventName, Exception e)
+        {
+            if (!_reportedInvokeFailures.Add(eventName))
+                return;
+
+            D.Error($"[ UiManager ] [ ButtonPro ] {eventName} 回调异常 ({name}): {e}");
+        }
+
+        //  拖拽阈值按 Canvas 缩放换算：配置值是设计像素，高分屏上不换算会小到手指抖动即判定为拖拽
+        private float GetDragThreshold()
+        {
+            if (_cachedCanvas == null)
+                _cachedCanvas = GetComponentInParent<Canvas>();
+
+            float scale = _cachedCanvas != null ? _cachedCanvas.scaleFactor : 1f;
+            return Mathf.Max(0f, dragThresholdPixels) * Mathf.Max(0.0001f, scale);
+        }
+
         //  重置一次按压相关的全部状态 / Reset all state related to one press
         private void ResetState()
         {
@@ -417,6 +483,8 @@ namespace EasyFramework.Ui
             _isDragging = false;
             _activePointerId = 0;
             _hasActivePointer = false;
+            //  指针抬起事件可能永远不送达（失焦 / 触摸被系统取消 / InputModule 停用），不复位会让下一次按压丢掉 onPressStart
+            _hasPressStarted = false;
             _lastDragDirection = MoveDirection.None;
             _holdProgressDirty = false;
             _hasCancelledDelayedClick = false;
@@ -438,7 +506,7 @@ namespace EasyFramework.Ui
                 return;
 
             _hasPressStarted = true;
-            onPressStart.Invoke();
+            SafeInvoke(onPressStart, "onPressStart");
         }
 
         //  按压结束时上报，不可交互或禁用导致的中断也会收尾 / Report on press end; also finalizes interruptions caused by non-interactable or disabled state
@@ -450,7 +518,7 @@ namespace EasyFramework.Ui
                 return;
 
             _hasPressStarted = false;
-            onPressEnd.Invoke();
+            SafeInvoke(onPressEnd, "onPressEnd");
         }
 
         //  上报长按进度，取值限制在 0~1；进度已上报时标记为需要复位 / Report long-press progress clamped to 0~1; mark as needing reset once reported
@@ -459,7 +527,7 @@ namespace EasyFramework.Ui
             float value = Mathf.Clamp01(progress);
             if (value > 0f)
                 _holdProgressDirty = true;
-            onHoldProgress.Invoke(value);
+            SafeInvoke(onHoldProgress, value, "onHoldProgress");
         }
 
         //  长按未完成就中断时复位进度到 0；已完成则保持 1，不重复触发 / Reset progress to 0 when interrupted before completion; keep 1 if completed, without re-triggering
@@ -469,7 +537,7 @@ namespace EasyFramework.Ui
                 return;
 
             _holdProgressDirty = false;
-            onHoldProgress.Invoke(0f);
+            SafeInvoke(onHoldProgress, 0f, "onHoldProgress");
         }
 
         //  把 Selectable 的受保护状态映射为对外可见状态 / Map Selectable's protected state to the publicly visible state
@@ -494,7 +562,7 @@ namespace EasyFramework.Ui
 
             _hasNotifiedState = true;
             _lastNotifiedState = mapped;
-            onStateChanged.Invoke(mapped);
+            SafeInvoke(onStateChanged, mapped, "onStateChanged");
         }
 
         //  结束拖拽手势，保证 onDragEnd 每次手势只触发一次 / End the drag gesture, ensuring onDragEnd fires once per gesture
@@ -505,7 +573,7 @@ namespace EasyFramework.Ui
 
             _isDragging = false;
             _lastDragDirection = MoveDirection.None;
-            onDragEnd.Invoke();
+            SafeInvoke(onDragEnd, "onDragEnd");
         }
 
         //  计算拖拽方向 / Compute the drag direction
@@ -524,7 +592,7 @@ namespace EasyFramework.Ui
                 return;
 
             Vector2 delta = current - _pointerDownPosition;
-            float threshold = Mathf.Max(0f, dragThresholdPixels);
+            float threshold = GetDragThreshold();
             if (Mathf.Abs(delta.x) < threshold && Mathf.Abs(delta.y) < threshold)
                 return;
 
@@ -536,7 +604,7 @@ namespace EasyFramework.Ui
                 StopKeepPressCoroutine();
                 ResetClickSequence();
                 ResetHoldProgress();
-                onDragStart.Invoke();
+                SafeInvoke(onDragStart, "onDragStart");
             }
 
             MoveDirection direction = GetDragDirection(delta);
@@ -544,7 +612,7 @@ namespace EasyFramework.Ui
                 return;
 
             _lastDragDirection = direction;
-            onDragging.Invoke(direction);
+            SafeInvoke(onDragging, direction, "onDragging");
         }
 
         //  处理单击或双击操作 / Handle single- or double-click
@@ -560,7 +628,7 @@ namespace EasyFramework.Ui
             {
                 _hasCancelledDelayedClick = false;
                 ResetClickSequence();
-                onClick.Invoke();
+                SafeInvoke(onClick, "onClick");
                 return;
             }
 
@@ -569,13 +637,13 @@ namespace EasyFramework.Ui
             bool needReissue = !withinInterval && _hasCancelledDelayedClick;
             _hasCancelledDelayedClick = false;
             if (needReissue)
-                onClick.Invoke();
+                SafeInvoke(onClick, "onClick");
 
             if (_clickCount == DoubleClickCount)
             {
                 StopClickDelayCoroutine();
                 ResetClickSequence();
-                onDoubleClick.Invoke();
+                SafeInvoke(onDoubleClick, "onDoubleClick");
             }
             else
             {
@@ -618,13 +686,20 @@ namespace EasyFramework.Ui
                 return;
 
             base.OnPointerDown(eventData);
-            onPointerDown.Invoke(eventData);
+            SafeInvoke(onPointerDown, eventData, "onPointerDown");
             //  回调内可能已把按钮置为不可交互，此时不应上报按压开始
             if (!IsActive() || !IsInteractable())
             {
                 EndDrag();
                 EndPress();
                 return;
+            }
+
+            //  提交后的视觉恢复协程会在 fadeDuration 结束后改回选中态，覆盖本次按下态
+            if (_submitCoroutine != null)
+            {
+                StopCoroutine(_submitCoroutine);
+                _submitCoroutine = null;
             }
 
             StopLongPressCoroutine();
@@ -659,15 +734,7 @@ namespace EasyFramework.Ui
                 return;
 
             base.OnPointerUp(eventData);
-            try
-            {
-                onPointerUp.Invoke(eventData);
-            }
-            catch (Exception e)
-            {
-                // 回调异常不能吞掉下面的收尾：否则按钮停在按压态、协程无限循环、_hasActivePointer 永远为 true
-                D.Error($"[ UiManager ] [ ButtonPro ] onPointerUp 回调异常 ({name}): {e}");
-            }
+            SafeInvoke(onPointerUp, eventData, "onPointerUp");
 
             EndPress();
 
@@ -693,7 +760,7 @@ namespace EasyFramework.Ui
                 _hasCancelledDelayedClick = false;
                 ResetClickSequence();
                 if (needReissue)
-                    onClick.Invoke();
+                    SafeInvoke(onClick, "onClick");
                 return;
             }
 
@@ -706,6 +773,18 @@ namespace EasyFramework.Ui
         /// <para>Called when a pointer moves for drag detection (implements <see cref="IPointerMoveHandler"/>).
         /// Observes hovered objects only and never steals drag events from a parent ScrollRect.</para>
         /// </summary>
+        /// <remarks>
+        /// 该事件派发给「悬停链」上的每个对象（仅在指针确实移动时）。默认
+        /// <c>BaseInputModule.sendPointerHoverToParent = true</c>，悬停链会一路向上冒泡到公共根；
+        /// 只有把它设为 false 时，链才在第一个实现 <see cref="IPointerEnterHandler"/> 的对象处截断——
+        /// 此时若本组件与命中对象之间存在实现 <see cref="IPointerEnterHandler"/> 的祖先，本方法收不到事件，
+        /// 拖拽方向检测只在抬手时兜底一次；自定义 InputModule 未派发该事件时同样失效。
+        /// <para>The event is dispatched to every object on the hover chain (only while the pointer actually moves).
+        /// With the default <c>BaseInputModule.sendPointerHoverToParent = true</c> the chain bubbles up to the common
+        /// root; only when it is set to false does the chain stop at the first object implementing
+        /// <see cref="IPointerEnterHandler"/>, in which case an ancestor implementing it between the hit object and
+        /// this component makes this method receive nothing, leaving only the release-time fallback.</para>
+        /// </remarks>
         /// <param name="eventData">指针事件数据 <para>Pointer event data</para></param>
         public void OnPointerMove(PointerEventData eventData)
         {
@@ -728,7 +807,7 @@ namespace EasyFramework.Ui
         {
             base.OnPointerEnter(eventData);
             if (IsActive() && IsInteractable())
-                onPointerEnter.Invoke(eventData);
+                SafeInvoke(onPointerEnter, eventData, "onPointerEnter");
         }
 
         /// <summary>
@@ -739,7 +818,7 @@ namespace EasyFramework.Ui
         public override void OnPointerExit(PointerEventData eventData)
         {
             base.OnPointerExit(eventData);
-            onPointerExit.Invoke(eventData);
+            SafeInvoke(onPointerExit, eventData, "onPointerExit");
         }
 
         /// <summary>
@@ -750,7 +829,7 @@ namespace EasyFramework.Ui
         public override void OnSelect(BaseEventData eventData)
         {
             base.OnSelect(eventData);
-            onSelect.Invoke();
+            SafeInvoke(onSelect, "onSelect");
         }
 
         /// <summary>
@@ -761,7 +840,7 @@ namespace EasyFramework.Ui
         public override void OnDeselect(BaseEventData eventData)
         {
             base.OnDeselect(eventData);
-            onDeselect.Invoke();
+            SafeInvoke(onDeselect, "onDeselect");
         }
 
         /// <summary>
@@ -772,13 +851,19 @@ namespace EasyFramework.Ui
         public override void OnMove(AxisEventData eventData)
         {
             base.OnMove(eventData);
-            onMove.Invoke(eventData.moveDir);
+            SafeInvoke(onMove, eventData.moveDir, "onMove");
         }
 
         /// <summary>
         /// 提交时调用（<see cref="ISubmitHandler"/> 接口实现），同时触发单击事件
         /// <para>Called on submit (implements <see cref="ISubmitHandler"/>); also raises the click event</para>
         /// </summary>
+        /// <remarks>
+        /// 提交路径**即时**触发 <see cref="onClick"/>：不参与双击延迟判定，也不触发 <see cref="onPressStart"/> / <see cref="onPressEnd"/>，
+        /// 因此与指针点击的时序不同（键盘/手柄即时，指针可能延迟 <see cref="doubleClickInterval"/>）。
+        /// <para>Submit raises <see cref="onClick"/> immediately: it skips double-click detection and the press events,
+        /// so its timing differs from pointer clicks.</para>
+        /// </remarks>
         /// <param name="eventData">事件数据 <para>Event data</para></param>
         public void OnSubmit(BaseEventData eventData)
         {
@@ -786,8 +871,8 @@ namespace EasyFramework.Ui
                 return;
 
             DoStateTransition(SelectionState.Pressed, false);
-            onSubmit.Invoke();
-            onClick.Invoke();
+            SafeInvoke(onSubmit, "onSubmit");
+            SafeInvoke(onClick, "onClick");
 
             if (_submitCoroutine != null)
                 StopCoroutine(_submitCoroutine);
@@ -815,7 +900,7 @@ namespace EasyFramework.Ui
             if (!IsActive() || !IsInteractable())
                 return;
 
-            onCancel.Invoke();
+            SafeInvoke(onCancel, "onCancel");
         }
 
         #endregion

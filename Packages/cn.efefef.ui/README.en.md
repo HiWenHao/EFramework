@@ -8,7 +8,7 @@ UI manager asset package: stack-based view open / close, animation, child panels
 
 `UiManager` is the view facade; a view's `UIViewType` decides its display logic (cache / permanent / single page / overlay tips). `IUiView` is the contract for all views, `UiBinding` provides runtime strongly-typed component binding.
 
-- **View types** `UIViewType`: `Cache` (countdown destroy) / `BottomPermanent` / `Page` / `TopPermanent` / `Tips` (same-type overlay).
+- **View types** `UIViewType`: `Cache` (countdown destroy) / `BottomPermanent` / `Page` / `TopPermanent` / `Tips` (same-type overlay) / `Popup` (same-type overlay).
 - **Arguments** `OpenView<T, TArgs1..5>` and `CloseView` / `CloseViewAndNotify` support 1~5 arguments; argument refresh runs after the view is enabled and before the entrance animation, so the first frame shows the latest data.
 - **Child panels** `AddChild<TParent, TChild>` / `GetChild` / `RemoveChild`, held by the parent view; opening independently via `OpenView` is blocked by `UiBinding.IsChild`.
 - **Animation** `UiAnimationConfig` + `UiViewAnimationType`, duration and curve per view type.
@@ -345,7 +345,7 @@ int Slideshow.ElementCount { get; }
 
 /// <summary>Moves to the target index relative to the current scroll position.</summary>
 /// <param name="ind">Target index</param>
-void Slideshow.MoveToIndex(int ind);
+bool Slideshow.MoveToIndex(int ind);
 
 /// <summary>Immediately refresh anchors by current safe area / restore full-screen anchors and offsets.</summary>
 void SafeAreaFitter.Apply();
@@ -359,13 +359,13 @@ T UiBinding.Resolve<T>(string scriptName);
 ### Contracts and Enums
 
 ```csharp
-/// <summary>Contract for all UI views: View / Binding / serial number / OnInit / OnUpdate lifecycle</summary>
+/// <summary>Contract for all UI views: View / Binding / serial number / Awake / Update / Quit / Bind / Dispose lifecycle</summary>
 interface IUiView { RectTransform View { get; } }
 
-/// <summary>UI view type: Cache / BottomPermanent / Page / TopPermanent / Tips, etc.</summary>
-enum UIViewType { Cache, BottomPermanent, Page, TopPermanent, Tips }
+/// <summary>UI view type: Cache / BottomPermanent / Page / TopPermanent / Tips / Popup</summary>
+enum UIViewType { Cache, BottomPermanent, Page, TopPermanent, Tips, Popup }
 
-/// <summary>Full scroll item contract: cached size + OnCreate / OnShow / OnRecycle lifecycle</summary>
+/// <summary>Full scroll item contract: cached size + OnCreate / OnShow / OnHide / OnDestroyed lifecycle</summary>
 interface IScrollProItem { }
 
 /// <summary>Snap strategy, injected via SetSnapStrategy</summary>

@@ -177,7 +177,7 @@ namespace EasyFramework.Ui
                 return default;
             }
 
-            if (RejectIfChild(openView, typeof(TView).Name))
+            if (RejectIfChild(openView, typeof(TView).Name) || RejectIfCacheType(openView, typeof(TView).Name))
                 return default;
 
             var target = (TView)openView;
@@ -208,7 +208,7 @@ namespace EasyFramework.Ui
                 return default;
             }
 
-            if (RejectIfChild(uiView, typeof(TView).Name))
+            if (RejectIfChild(uiView, typeof(TView).Name) || RejectIfCacheType(uiView, typeof(TView).Name))
                 return default;
 
             var target = (TView)uiView;
@@ -239,7 +239,41 @@ namespace EasyFramework.Ui
             if (uiView.Binding == null || !uiView.Binding.IsChild)
                 return false;
             D.Error($"[ UiManager ] {viewName} is marked IsChild and cannot be opened via OpenView; use AddChild instead.");
-            // 刚创建、尚未入栈的实例需要立即释放
+            DiscardCreatedView(uiView);
+
+            return true;
+        }
+
+        /// <summary>
+        /// 主视图路径拒绝 ViewType == Cache 的预制体：Cache 容器恒为 inactive，且入 Cache 栈后没有倒计时条目，
+        /// 下一帧就会被销毁，打开表现为"闪一下就没了"且无任何日志。
+        /// <para>Reject main-view opening of a Cache-typed prefab: the Cache container is always inactive and the
+        /// view would be destroyed on the next frame without any log.</para>
+        /// </summary>
+        /// <returns>true 表示已拒绝<para>True if rejected</para></returns>
+        private bool RejectIfCacheType(IUiView uiView, string viewName)
+        {
+            if (uiView.Binding == null || uiView.Binding.ViewType != UIViewType.Cache)
+                return false;
+            D.Error(
+                $"[ UiManager ] {viewName} is configured as UIViewType.Cache and cannot be opened as a main view; set another UIViewType on its UiBinding.");
+            DiscardCreatedView(uiView);
+
+            return true;
+        }
+
+        /// <summary>
+        /// 丢弃尚未入栈的实例：退出、销毁 GameObject 并释放 prefab 句柄（句柄已在 ViewCreate 登记，
+        /// 不释放会让引用计数随每次拒绝泄漏）。
+        /// <para>Discards an instance that has not been pushed: quits, destroys the GameObject and releases the prefab handle.</para>
+        /// </summary>
+        private void DiscardCreatedView(IUiView uiView)
+        {
+            if (uiView == null)
+                return;
+
+            _autoDestroyDic.Remove(uiView);
+
             if (uiView.View != null && uiView.View.gameObject != null)
             {
                 uiView.Quit();
@@ -247,7 +281,7 @@ namespace EasyFramework.Ui
                 DestroyObj(uiView.View.gameObject);
             }
 
-            return true;
+            ReleasePrefabHandle(uiView);
         }
 
         #endregion

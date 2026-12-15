@@ -66,7 +66,8 @@ namespace EasyFramework.Ui
 
         [HeaderPro("无匹配条目时的动画曲线", "Animation curve when no entry matches")]
         [SerializeField]
-        private AnimationCurve defaultCurve = AnimationCurve.EaseInOut(0, 0.75f, 1, 1);
+        // 起点值必须是 0：写成 0.75 会让所有回退到默认曲线的动画在首帧就跳到 75% 进度
+        private AnimationCurve defaultCurve = AnimationCurve.EaseInOut(0, 0f, 1, 1);
 
         /// <summary>
         /// 按视窗类型取动画时长与曲线；无匹配条目时回退默认值。

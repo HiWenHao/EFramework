@@ -41,10 +41,11 @@ namespace EasyFramework.Ui
         private const float HalfRatio = 0.5f;
         private const float EdgeInset = 1f;
         private const float GrayOff = 0f;
+        private const float GrayOn = 1f;
         private const float MinScale = 0.0001f;
 
-        //  圆角参数占用的顶点通道：uv1/uv2/uv3 / Vertex channels used by rounded-corner parameters: uv1/uv2/uv3
-        private const AdditionalCanvasShaderChannels RequiredShaderChannels =
+        /// <summary> 圆角参数占用的顶点通道：uv1/uv2/uv3 <para>Vertex channels used by rounded-corner parameters: uv1/uv2/uv3</para> </summary>
+        public const AdditionalCanvasShaderChannels RequiredShaderChannels =
             AdditionalCanvasShaderChannels.TexCoord1
             | AdditionalCanvasShaderChannels.TexCoord2
             | AdditionalCanvasShaderChannels.TexCoord3;
@@ -77,6 +78,12 @@ namespace EasyFramework.Ui
 
         // 当前灰度状态，决定引用哪个共享灰度材质 / Current grayscale state, deciding which shared grayscale material to reference
         private bool _isGray = true;
+
+        //  上面这些静态缓存不能用 [RuntimeInitializeOnLoadMethod] 统一复位：EF.UI 是热更程序集，
+        //  该特性只对打进包体的程序集生效，热更 DLL 真机不会执行（打包边界校验也会拦）。
+        //  关闭域重载时上一轮残留的 shader / 材质已销毁，所有读取处都用 Unity 的 == null 判定，
+        //  会被当成 null 重新查找 / 重建，因此不需要额外的复位入口。
+
         // mesh 遍历复用，避免逐顶点 GC / Reused while iterating the mesh to avoid per-vertex GC
         private UIVertex _vertexScratch;
         // HTTP 下载取消令牌 / Cancellation token for the HTTP download
@@ -173,7 +180,11 @@ namespace EasyFramework.Ui
             switch (imageProMaterialType)
             {
                 case ImageProMaterialType.Default:
-                    //  默认 UI 材质是全局共享的，交给 Graphic 自己处理，不写 m_Material
+                    //  默认 UI 材质是全局共享的，交给 Graphic 自己处理。从 Round/Gray 切回时必须清掉共享材质引用，
+                    //  否则会残留旧材质；用户在 Inspector 里指定的材质不能动。
+                    if (m_Material == _sharedRoundMaterial || m_Material == _sharedGrayOnMaterial ||
+                        m_Material == _sharedGrayOffMaterial)
+                        material = null;
                     return;
                 case ImageProMaterialType.Round:
                 {
@@ -226,7 +237,12 @@ namespace EasyFramework.Ui
             if (isGray)
             {
                 if (_sharedGrayOnMaterial == null)
+                {
                     _sharedGrayOnMaterial = new Material(_defaultGrayShader);
+                    //  显式写入开启值，不依赖 shader 的属性默认值（默认被改动时置灰会静默失效）
+                    _sharedGrayOnMaterial.SetFloat(GrayScaleAmount, GrayOn);
+                }
+
                 return _sharedGrayOnMaterial;
             }
 
@@ -243,7 +259,9 @@ namespace EasyFramework.Ui
         //  CanvasScaler.scaleFactor 不体现在 lossyScale 中，需显式相乘 / CanvasScaler.scaleFactor is not reflected in lossyScale; multiply explicitly
         private float CalculatePixelWidth()
         {
-            float scale = Mathf.Max(Mathf.Abs(rectTransform.lossyScale.x), MinScale);
+            //  非等比缩放时取较小轴：抗锯齿带按最粗的那个屏幕像素宽度换算，任何方向都不会过细
+            Vector3 lossy = rectTransform.lossyScale;
+            float scale = Mathf.Max(Mathf.Min(Mathf.Abs(lossy.x), Mathf.Abs(lossy.y)), MinScale);
             //  网格重建是高频路径，这里同样只读 Graphic.canvas 的缓存字段，不再逐次查父级
             Canvas hostCanvas = canvas;
             float scaleFactor = hostCanvas != null ? Mathf.Max(Mathf.Abs(hostCanvas.scaleFactor), MinScale) : 1f;
@@ -400,6 +418,11 @@ namespace EasyFramework.Ui
         /// <para>Activate the canvas shading shader channel. For uv1/uv2/uv3, Canvas must retain them in the vertex buffer;
         /// otherwise, during batch processing, they will be discarded, resulting in the failure of rounded corners.</para>
         /// </summary>
+        /// <remarks>
+        /// 编辑期被 <see cref="OnCanvasHierarchyChanged"/> 触发时会直接写父级 Canvas、不走 Undo；Inspector 路径由 ImageProEdit 记录 Undo。
+        /// <para>When triggered in edit mode by OnCanvasHierarchyChanged this writes the parent Canvas directly without Undo;
+        /// the Inspector path goes through ImageProEdit, which records Undo.</para>
+        /// </remarks>
         public void EnableCanvasShaderChannels()
         {
             Canvas myCanvas = canvas;
@@ -410,12 +433,34 @@ namespace EasyFramework.Ui
         }
 
         /// <summary>
+        /// 运行时切换材质类型；切回 Default 会清掉共享材质引用，交回 Graphic 使用默认 UI 材质。
+        /// <para>Switches the material type at runtime; switching back to Default clears the shared material reference.</para>
+        /// </summary>
+        /// <param name="materialType">目标材质类型 <para>Target material type</para></param>
+        public void SetMaterialType(ImageProMaterialType materialType)
+        {
+            if (imageProMaterialType == materialType) return;
+
+            imageProMaterialType = materialType;
+            ApplyMaterialType();
+            //  圆角参数写在顶点通道里，类型变化后必须重建网格
+            SetVerticesDirty();
+        }
+
+        /// <summary>
         /// 设置灰度。需先将材质类型设为 Gray 才生效。
         /// <para>Sets grayscale. Set the material type to Gray first to take effect.</para>
         /// </summary>
         /// <param name="isGray">是否置灰 <para>Whether to apply grayscale</para></param>
         public void SetGray(bool isGray)
         {
+            //  编辑期调用会把运行时材质实例写进序列化字段，保存预制体/场景后引用丢失，圆角/灰度在再次打开时失效
+            if (!Application.isPlaying)
+            {
+                D.Warning("[ UiManager ] [ ImagePro ] 编辑期不支持 SetGray，请在运行时调用。");
+                return;
+            }
+
             //  默认类型用的是不含灰度属性的共享 UI 材质，切换无效，与旧语义一致。
             if (imageProMaterialType != ImageProMaterialType.Gray) return;
             if (_isGray == isGray) return;

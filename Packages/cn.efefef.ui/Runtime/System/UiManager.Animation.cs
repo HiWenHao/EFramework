@@ -211,6 +211,14 @@ namespace EasyFramework.Ui
             {
                 if (type == UiViewAnimationType.None || animationConfig is null)
                 {
+                    // 配了动画却没有配置资产：整套动画子系统静默失效，提示一次（否则接入期只表现为"没有动画"）
+                    if (type != UiViewAnimationType.None && !_animationConfigMissingReported)
+                    {
+                        _animationConfigMissingReported = true;
+                        D.Warning("[ UiManager ] View [" + uiView.GetType().Name +
+                                  "] requests an animation but no UiAnimationConfig is assigned; call SetUiAnimationConfig or place one at Resources/UiAnimationConfig.");
+                    }
+
                     ViewEnable(uiView, isChild);
                     beforeAnim?.Invoke();
                     return;

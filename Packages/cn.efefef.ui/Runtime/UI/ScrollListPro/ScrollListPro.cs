@@ -45,7 +45,10 @@ namespace EasyFramework.Ui
         // 归一化边缘判定容差 / Tolerance for normalized edge detection
         private const float EdgeEpsilon = 0.001f;
         // 跳转动画默认时长 / Default jump-animation duration
-        private const float DefaultScrollDuration = 0.3f;
+        // 公开：ScrollToIndexAnimated 的默认参数值就是它，业务需要显式写同一个值时只能引用常量
+        public const float DefaultScrollDuration = 0.3f;
+        // 补做重建的链深度上限：超过说明业务回调在自我触发，丢弃挂起的重建避免栈溢出
+        private const int MaxRebuildChainDepth = 3;
 
         #endregion
 
@@ -127,9 +130,10 @@ namespace EasyFramework.Ui
 
         [HeaderPro("对象池", "Object Pool", HeaderProType.Title)]
         [HeaderPro("最大空闲数量", "Max Pool Size", HeaderProType.Note)]
-        [Tooltip("最大空闲对象数（超过则直接销毁）。≤0 = 无上限。")]
+        [Tooltip("最大空闲对象数（超过则直接销毁）。≤0 = 无上限。\n" +
+                 "池的预热会被此值截断，配小了滚动时拿不到空闲实例，会反复销毁/新建 item。")]
         [SerializeField]
-        private int poolMaxSize = 20;
+        private int poolMaxSize = 32;
 
         [HeaderPro("空闲超时（秒）", "Idle Timeout (s)", HeaderProType.Note)]
         [Tooltip("空闲超时销毁（秒）。≤0 = 永不销毁。PoolManager 每 5 秒自动清理一次。")]
@@ -218,10 +222,20 @@ namespace EasyFramework.Ui
         private bool _refreshing;
         // 刷新期间登记的待补做全量重建 / Pending full rebuild registered during a refresh
         private bool _pendingRebuild;
+        // 正在执行 FullRebuild 的回收循环 / Recycling loop of FullRebuild in progress
+        private bool _rebuilding;
+        // 正在执行 ClearAll / ClearAll in progress
+        private bool _clearing;
+        // 补做的重建链深度：业务在回调里无条件再登记重建会无限递归，必须封顶 / Depth of the chained rebuilds
+        private int _rebuildChainDepth;
+        // 有索引因池不可用没取到 item，待下次刷新补齐 / Some indices failed to rent and must be retried on the next refresh
+        private bool _hasPendingRent;
         // 是否已注册 scroll 监听 / Whether the scroll listener is registered
         private bool _scrollListenerAdded;
         // 是否已向 PoolManager 注册池 / Whether the pool is registered with PoolManager
         private bool _poolInitialized;
+        // 池容量不足的告警只打一次（每次 Initialize 都会重建池） / Report an undersized pool only once
+        private bool _poolSizeWarned;
         // 滚动中 / Scrolling
         private bool _wasMoving;
         // 动画中，抑制 OnScrollChanged 刷新 / Animating; suppress OnScrollChanged refresh
@@ -254,8 +268,6 @@ namespace EasyFramework.Ui
         private readonly List<ActiveItem> _activeItems = new List<ActiveItem>();
         // 查重 / Duplicate detection map
         private readonly Dictionary<int, GameObject> _activeIndexMap = new Dictionary<int, GameObject>();
-        // 存 InstanceID 而非 GameObject 引用：池销毁 GO 后不保留强引用，避免已销毁对象泄漏 / Store InstanceID instead of a GameObject reference: no strong ref after the pool destroys the GO, avoiding leaks of destroyed objects
-        private readonly HashSet<int> _onCreateCalled = new HashSet<int>();
 
         #endregion
 
@@ -386,6 +398,10 @@ namespace EasyFramework.Ui
         public void Initialize(int totalCount)
         {
             EnsureReferences();
+            // content 未赋值时 EnsureReferences 只报错返回，后面 ApplyContentLayout 必 NRE
+            if (_contentRect == null)
+                return;
+
             ClearAll();
 
             for (int i = 0; i < totalCount; i++)
@@ -421,7 +437,9 @@ namespace EasyFramework.Ui
         /// <param name="force">true 时跳过范围比较，强制全部重建<para>True skips range comparison and forces a full rebuild</para></param>
         public void RefreshVisibleItems(bool force = false)
         {
-            if (!IsInitialized || _itemSizes.Count == 0 || _refreshing) return;
+            // _rebuilding / _clearing 期间外层正在遍历 _activeItems，此处刷新会改写它；
+            // 这两种情况外层收尾时都会整体重建/清空，直接跳过即可
+            if (!IsInitialized || _itemSizes.Count == 0 || _refreshing || _rebuilding || _clearing) return;
             _refreshing = true;
             try
             {
@@ -435,7 +453,7 @@ namespace EasyFramework.Ui
                 if (_pendingRebuild)
                 {
                     _pendingRebuild = false;
-                    FullRebuild();
+                    RunChainedRebuild();
                 }
             }
         }
@@ -498,7 +516,12 @@ namespace EasyFramework.Ui
             // 造成两轮全回收/新建、闪烁与位置跳变。
             float newScroll = Mathf.Clamp(originalScroll + actualPrepend, 0, GetMaxScrollOffset());
             SetContentScroll(newScroll);
-            FullRebuild();
+
+            // 批处理中只标脏：否则 BeginUpdate/EndUpdate 之间每调一次就重建一次，批处理形同失效
+            if (_batchDepth > 0)
+                _batchDirty = true;
+            else
+                FullRebuild();
         }
 
         /// <summary>
@@ -516,6 +539,14 @@ namespace EasyFramework.Ui
             }
 
             RebuildCumulativePositions();
+
+            // 批处理中只标脏，交由 EndUpdate 一次性重建
+            if (_batchDepth > 0)
+            {
+                _batchDirty = true;
+                return;
+            }
+
             RefreshVisibleItems(false);
             // 追加后仍不足一屏时，确保 OnReachBottom 有机会触发（业务可继续加载）
             NotifyUnderfilledBottom();
@@ -588,7 +619,7 @@ namespace EasyFramework.Ui
         {
             if (!IsInitialized || index < 0 || index >= _itemSizes.Count) return;
             // 回调里重入同样会改写 _activeItems，破坏外层遍历；与 FullRebuild 一致改为延后
-            if (_refreshing)
+            if (_refreshing || _rebuilding || _clearing)
             {
                 _pendingRebuild = true;
                 return;
@@ -625,10 +656,19 @@ namespace EasyFramework.Ui
         public void RefreshRange(int fromIndex, int toIndex)
         {
             if (!IsInitialized) return;
+            // 与 RefreshItem 同口径：外层正在遍历 _activeItems 时登记意图延后
+            if (_refreshing || _rebuilding || _clearing)
+            {
+                _pendingRebuild = true;
+                return;
+            }
+
             toIndex = Mathf.Min(toIndex, _itemSizes.Count - 1);
             // 倒序遍历，避免移除 _activeItems 元素时索引错位
             for (int i = _activeItems.Count - 1; i >= 0; i--)
             {
+                // 回调里调用 Clear()/Initialize() 会清空 _activeItems：按当前长度重新取下标，避免越界
+                if (i >= _activeItems.Count) continue;
                 var item = _activeItems[i];
                 if (item.Index < fromIndex || item.Index > toIndex) continue;
                 _activeIndexMap.Remove(item.Index);
@@ -667,8 +707,10 @@ namespace EasyFramework.Ui
                 var si = go.GetComponent<IScrollProItem>();
                 if (si != null)
                 {
-                    si.OnShow(index, true);
-                    _itemSizes[index] = si.MeasuredSize;
+                    // 与 FillAndMeasureNew 统一取 OnShow 返回值：只实现返回值、没写 MeasuredSize 的自定义 item
+                    // 走 MeasuredSize 会拿到 0，item 高度直接塌没
+                    float measured = si.OnShow(index, true);
+                    _itemSizes[index] = Mathf.Max(1f, measured);
                 }
             }
 
@@ -764,6 +806,8 @@ namespace EasyFramework.Ui
             _batchDirty = false;
             ApplyContentLayout();
             FullRebuild();
+            // 与 AppendData 保持一致：批内追加后仍不足一屏时，补发一次 OnReachBottom
+            NotifyUnderfilledBottom();
         }
 
         // 滚动控制 ================================================================

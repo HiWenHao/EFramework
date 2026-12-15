@@ -8,7 +8,7 @@ UI 管理器资产包：View 栈式打开 / 关闭、动画、子面板与 UGUI 
 
 `UiManager` 是视图门面，视图按 `UIViewType` 决定展示逻辑（缓存 / 常驻 / 单页 / 叠加提示）。`IUiView` 是所有视图的契约，`UiBinding` 提供运行时强类型组件绑定。
 
-- **视图类型** `UIViewType`：`Cache`（倒计时销毁）/ `BottomPermanent` / `Page` / `TopPermanent` / `Tips`（同类型叠加）。
+- **视图类型** `UIViewType`：`Cache`（倒计时销毁）/ `BottomPermanent` / `Page` / `TopPermanent` / `Tips`（同类型叠加）/ `Popup`（同类型叠加）。
 - **参数传递** `OpenView<T, TArgs1..5>` 与 `CloseView` / `CloseViewAndNotify` 均支持 1~5 参数；参数刷新在视图启用后、入场动画开始前执行。
 - **子面板** `AddChild<TParent, TChild>` / `GetChild` / `RemoveChild`，由父视图持有，禁止用 `OpenView` 独立打开（`UiBinding.IsChild` 会拦下）。
 - **动画** `UiAnimationConfig` + `UiViewAnimationType`，按视图类型配置时长与曲线。
@@ -345,7 +345,7 @@ int Slideshow.ElementCount { get; }
 
 /// <summary>移动到指定索引（相对当前滚动位置的增量目标）</summary>
 /// <param name="ind">目标索引</param>
-void Slideshow.MoveToIndex(int ind);
+bool Slideshow.MoveToIndex(int ind);
 
 /// <summary>立即按当前安全区刷新锚点 / 恢复启用前全屏锚点与偏移</summary>
 void SafeAreaFitter.Apply();
@@ -359,13 +359,13 @@ T UiBinding.Resolve<T>(string scriptName);
 ### 契约与枚举
 
 ```csharp
-/// <summary>所有 UI 视窗接口：View / Binding / 序列号 / OnInit / OnUpdate 等生命周期</summary>
+/// <summary>所有 UI 视窗接口：View / Binding / 序列号 / Awake / Update / Quit / Bind / Dispose 等生命周期</summary>
 interface IUiView { RectTransform View { get; } }
 
-/// <summary>UI 视窗类型：Cache / BottomPermanent / Page / TopPermanent / Tips 等</summary>
-enum UIViewType { Cache, BottomPermanent, Page, TopPermanent, Tips }
+/// <summary>UI 视窗类型：Cache / BottomPermanent / Page / TopPermanent / Tips / Popup</summary>
+enum UIViewType { Cache, BottomPermanent, Page, TopPermanent, Tips, Popup }
 
-/// <summary>滚动列表 item 完整契约：缓存尺寸 + OnCreate / OnShow / OnRecycle 生命周期</summary>
+/// <summary>滚动列表 item 完整契约：缓存尺寸 + OnCreate / OnShow / OnHide / OnDestroyed 生命周期</summary>
 interface IScrollProItem { }
 
 /// <summary>吸附策略，SetSnapStrategy 注入</summary>

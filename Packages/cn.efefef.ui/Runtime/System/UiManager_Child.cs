@@ -163,12 +163,20 @@ namespace EasyFramework.Ui
         private IUiView RentChildView<TChild>() where TChild : IUiChildView, new()
         {
             Type type = typeof(TChild);
-            if (_childCacheDic.TryGetValue(type, out var cache) && cache.Count > 0)
+            while (_childCacheDic.TryGetValue(type, out var cache) && cache.Count > 0)
             {
                 IUiView cached = cache[^1];
                 cache.RemoveAt(cache.Count - 1);
                 if (cache.Count == 0)
                     _childCacheDic.Remove(type);
+
+                // 缓存期间可能被业务 Destroy(gameObject)：失效实例直接走销毁清理（含句柄），继续取下一个
+                if (cached == null || cached.View == null)
+                {
+                    DestroyChildView(cached);
+                    continue;
+                }
+
                 return cached;
             }
 
@@ -242,15 +250,23 @@ namespace EasyFramework.Ui
         }
 
         /// <summary>
-        /// 按类型分组取父面板下全部子面板（返回只读视图）
-        /// <para>Get all children grouped by type (returns a read-only view).</para>
+        /// 按类型分组取父面板下全部子面板（返回副本）
+        /// <para>Get all children grouped by type (returns a copy).</para>
         /// </summary>
+        /// <remarks>
+        /// 返回副本而非内部索引：直接暴露 collection.ByType 会让调用方 Clear/Remove 后
+        /// All 与 ByType 失同步，GetChild / RemoveChild 随之失效。
+        /// </remarks>
         public IReadOnlyDictionary<Type, List<IUiView>> GetChildrenByType<TParent>() where TParent : IUiView
         {
             TParent parent = GetView<TParent>();
             if (parent == null || !_childViewDic.TryGetValue(parent, out var collection))
                 return new Dictionary<Type, List<IUiView>>();
-            return collection.ByType;
+
+            var copy = new Dictionary<Type, List<IUiView>>(collection.ByType.Count);
+            foreach (var kvp in collection.ByType)
+                copy[kvp.Key] = new List<IUiView>(kvp.Value);
+            return copy;
         }
 
         /// <summary>
@@ -272,6 +288,10 @@ namespace EasyFramework.Ui
         /// 移除指定子面板（按 AutoDestroy 决定回缓存倒计时或立即销毁）
         /// <para>Remove a child view (destroy countdown in cache or immediate destroy based on AutoDestroy).</para>
         /// </summary>
+        /// <remarks>
+        /// 同步关闭、<b>不播放退场动画</b>（<c>CloseViewReverseAnimation</c> 与 <c>UiAnimationConfig</c> 被忽略）；
+        /// 需要退场动画请改用 <c>CloseView(child)</c>，它走 <see cref="CloseChildWithAnim"/>。
+        /// </remarks>
         public UniTask<bool> RemoveChild<TParent, TChild>(TChild child)
             where TParent : IUiView
             where TChild : IUiChildView
@@ -290,6 +310,7 @@ namespace EasyFramework.Ui
         /// 移除父面板下某类型的全部子面板
         /// <para>Remove all children of a given type under the parent.</para>
         /// </summary>
+        /// <remarks>同步关闭、不播放退场动画；需要退场动画请对每个子面板调用 <c>CloseView(child)</c>。</remarks>
         public UniTask RemoveChildren<TParent, TChild>()
             where TParent : IUiView
             where TChild : IUiChildView
@@ -312,6 +333,7 @@ namespace EasyFramework.Ui
         /// 移除父面板下全部子面板
         /// <para>Remove all children under the parent.</para>
         /// </summary>
+        /// <remarks>同步关闭、不播放退场动画；需要退场动画请对每个子面板调用 <c>CloseView(child)</c>。</remarks>
         public UniTask RemoveAllChild<TParent>() where TParent : IUiView
         {
             TParent parent = GetView<TParent>();
@@ -331,6 +353,7 @@ namespace EasyFramework.Ui
         /// 子面板自行关闭（子面板 Logic 中调用）
         /// <para>Let a child view close itself (call from child Logic).</para>
         /// </summary>
+        /// <remarks>同步关闭、不播放退场动画；需要退场动画请改用 <c>CloseView(child)</c>。</remarks>
         public bool RemoveSelf(IUiView child)
         {
             if (child == null || !_childParentDic.TryGetValue(child, out var parent))
@@ -364,8 +387,24 @@ namespace EasyFramework.Ui
         /// <returns>是否真的执行了关闭；动画被重新打开取消时返回 false<para>Whether the close actually ran; false when canceled by a reopen</para></returns>
         private async UniTask<bool> CloseChildWithAnim(IUiView child, bool callDisable = true)
         {
-            if (child == null || child.Binding == null)
+            if (child == null)
                 return false;
+
+            if (child.Binding == null)
+            {
+                // Binding 缺失（手写 / 损坏的子面板）：动画与缓存判定都依赖它，直接销毁清理，
+                // 否则实例永久残留在 _childParentDic 里，之后每次 CloseView 都恒返回 false。
+                // 先从父面板集合里摘除：DestroyChildView 只清子面板索引，不动 _childViewDic[parent]。
+                // 销毁后该实例不可再次关闭（再次 CloseView 会因已不在子面板索引里而走主栈路径并被拒绝）。
+                D.Error(
+                    $"[ UiManager ] {child.GetType().Name} 的 UiBinding 为空，无法走子面板关闭流程，已直接销毁清理。");
+                if (_childParentDic.TryGetValue(child, out var parent) &&
+                    _childViewDic.TryGetValue(parent, out var collection))
+                    collection.Remove(child);
+                DestroyChildView(child);
+                return true;
+            }
+
             var type = child.Binding.ViewAnimationType;
             // 与主视图路径一致：关闭前取消在飞动画，并纳入 per-view CTS 生命周期，
             // 避免签名变更后遗漏 token 参数导致编译失败。

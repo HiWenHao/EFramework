@@ -9,6 +9,7 @@
  * ===============================================
  */
 
+using System.Collections.Generic;
 using System.IO;
 using EasyFramework.Edit.Windows.ConfigPanel;
 using UnityEditor;
@@ -25,6 +26,9 @@ namespace EasyFramework.Edit.SpriteTools
     [CustomEditor(typeof(AtlasCollector))]
     public class AtlasCollectorEdit : Editor
     {
+        //  覆盖已有图集是不可撤销的资产级操作，默认关闭；用户的选择跨 Inspector 重建保留
+        private const string AllOverwritePrefKey = "EF.Ui.AtlasCollector.AllOverwrite";
+
         bool _atlas;
         bool _allOverwrite;
         string _frameworkAtlasFolder;
@@ -38,7 +42,7 @@ namespace EasyFramework.Edit.SpriteTools
             _targetObjects = serializedObject.FindProperty("_objects");
             _frameworkAtlasFolder = UiBindingConfig.Instance.AtlasFolder;
 
-            _allOverwrite = true;
+            _allOverwrite = EditorPrefs.GetBool(AllOverwritePrefKey, false);
         }
 
         public override void OnInspectorGUI()
@@ -110,7 +114,14 @@ namespace EasyFramework.Edit.SpriteTools
                     if (_target.Atlas[i])
                     {
                         EditorGUILayout.LabelField(_target.Atlas[i].name, GUILayout.MinWidth(30f), GUILayout.MaxWidth(150f));
-                        EditorGUILayout.ObjectField(_target.Atlas[i], typeof(Sprite), false);
+                        //  类型必须是 SpriteAtlas：按 Sprite 传入会类型不匹配，字段恒显示 None，返回值也被丢弃
+                        EditorGUI.BeginChangeCheck();
+                        SpriteAtlas picked = (SpriteAtlas)EditorGUILayout.ObjectField(_target.Atlas[i], typeof(SpriteAtlas), false);
+                        if (EditorGUI.EndChangeCheck() && picked != _target.Atlas[i])
+                        {
+                            _target.Atlas[i] = picked;
+                            EditorUtility.SetDirty(_target);
+                        }
 
                         if (GUILayout.Button("X"))
                         {
@@ -165,7 +176,14 @@ namespace EasyFramework.Edit.SpriteTools
         void CrateTheAtlas()
         {
             EditorGUILayout.BeginHorizontal();
-            _allOverwrite = EditorGUILayout.ToggleLeft(LC.Combine("Overwrite"), _allOverwrite, GUILayout.MaxWidth(100f));
+            EditorGUI.BeginChangeCheck();
+            bool overwrite = EditorGUILayout.ToggleLeft(LC.Combine("Overwrite"), _allOverwrite, GUILayout.MaxWidth(100f));
+            if (EditorGUI.EndChangeCheck())
+            {
+                _allOverwrite = overwrite;
+                EditorPrefs.SetBool(AllOverwritePrefKey, _allOverwrite);
+            }
+
             if (GUILayout.Button(LC.Combine("Ui.CreateAtlas")))
             {
                 CreateAtlas();
@@ -174,7 +192,7 @@ namespace EasyFramework.Edit.SpriteTools
         }
         void CreateAtlas()
         {
-            ClearAllAtlas();
+            //  校验必须在清空列表之前：否则路径没配好时点一次按钮，收集好的图集列表就没了
             if (string.IsNullOrEmpty(_atlasFolder.stringValue))
             {
                 EditorUtility.DisplayDialog(LC.Combine("Hints"), LC.Combine("Ui.SelectAtlasFolder"), LC.Combine("Ok"));
@@ -187,8 +205,10 @@ namespace EasyFramework.Edit.SpriteTools
                 return;
             }
 
+            ClearAllAtlas();
+
             // 确保图集输出目录存在
-            string atlasDir = _atlasFolder.stringValue.TrimEnd('/');
+            string atlasDir = ToAbsolutePath(_atlasFolder.stringValue.TrimEnd('/'));
             if (!Directory.Exists(atlasDir))
             {
                 Directory.CreateDirectory(atlasDir);
@@ -211,32 +231,32 @@ namespace EasyFramework.Edit.SpriteTools
                 enableAlphaDilation = true,
                 padding = 8,
             };
+
+            //  只烘焙本次新建的图集：选了「不覆盖」就等于不碰已有图集，自动烘焙也不该重打它们的包
+            var createdThisRun = new List<SpriteAtlas>();
             for (int i = 0; i < _target.TargetObjects.Count; i++)
             {
                 string assetPath = Utility.Path.GetRegularPath(Path.Combine(_atlasFolder.stringValue, _target.TargetObjects[i].name + "Atlas.spriteatlas"));
-                bool result = false;
-                if (!_allOverwrite && File.Exists(assetPath))
+                if (!_allOverwrite && File.Exists(ToAbsolutePath(assetPath)))
                 {
-                    result = EditorUtility.DisplayDialog(LC.Combine("Hints"), _target.TargetObjects[i].name + LC.Combine("SC_AtlasExistAlsoOverwrite"), LC.Combine("Ok"), LC.Combine("Cancel"));
-                    if (!result)
+                    bool overwrite = EditorUtility.DisplayDialog(LC.Combine("Hints"), _target.TargetObjects[i].name + LC.Combine("SC_AtlasExistAlsoOverwrite"), LC.Combine("Ok"), LC.Combine("Cancel"));
+                    if (!overwrite)
                     {
-                        bool hasSa = false;
+                        //  不覆盖：复用磁盘上已有的图集，按实例判重避免同一资产被重复登记
+                        SpriteAtlas existing = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(assetPath);
+                        if (existing == null)
+                        {
+                            //  同名文件不是图集资产（被别的类型占用或图集文件损坏）：不能静默跳过，否则用户以为已生成
+                            UnityEngine.Debug.LogWarning(LC.Tr(
+                                "[ UiManager ] [ AtlasCollectorEdit ] {0} 已存在同名文件但不是可用的图集资产，已跳过：{1}",
+                                "[ UiManager ] [ AtlasCollectorEdit ] A file named {0} already exists but is not a usable SpriteAtlas asset; skipped: {1}",
+                                _target.TargetObjects[i].name, assetPath));
+                        }
+                        else if (!_target.Atlas.Contains(existing))
+                        {
+                            _target.Atlas.Add(existing);
+                        }
 
-                        for (int j = 0; j < _target.Atlas.Count; j++)
-                        {
-                            if (_target.Atlas[j].name == _target.TargetObjects[i].name)
-                            {
-                                hasSa = true;
-                            }
-                        }
-                        if (!hasSa)
-                        {
-                            SpriteAtlas sat = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(assetPath);
-                            if (i < _target.Atlas.Count)
-                                _target.Atlas.Insert(i, sat);
-                            else
-                                _target.Atlas.Add(sat);
-                        }
                         continue;
                     }
                 }
@@ -248,22 +268,15 @@ namespace EasyFramework.Edit.SpriteTools
                 AssetDatabase.CreateAsset(sa, assetPath);
 
                 sa.Add(new[] { _target.TargetObjects[i] });
-                if (result && i < _target.Atlas.Count && _target.Atlas[i].name != _target.TargetObjects[i].name)
-                {
-                    _target.Atlas[i] = sa;
-                }
-                else
-                {
-                    _target.Atlas.Add(sa);
-                }
-                sa = null;
+                _target.Atlas.Add(sa);
+                createdThisRun.Add(sa);
                 AssetDatabase.SaveAssets();
             }
 
-            // 创建完成后自动烘焙
-            if (_target.Atlas.Count > 0)
+            // 创建完成后自动烘焙（复用的图集不动，需要时点 Repack）
+            if (createdThisRun.Count > 0)
             {
-                SpriteAtlasUtility.PackAtlases(_target.Atlas.ToArray(), BuildTarget.NoTarget);
+                SpriteAtlasUtility.PackAtlases(createdThisRun.ToArray(), BuildTarget.NoTarget);
             }
 
             EditorUtility.SetDirty(_target);
@@ -291,6 +304,14 @@ namespace EasyFramework.Edit.SpriteTools
         #endregion
 
         #region Common Tools
+        //  资产相对路径（Assets/...）按编辑器进程当前目录解析，CWD 不是工程根时会判定 / 写到工程外；
+        //  文件系统操作一律以工程根拼成绝对路径，AssetDatabase 仍用资产相对路径
+        static string ToAbsolutePath(string assetPath)
+        {
+            string projectRoot = Path.GetDirectoryName(Application.dataPath);
+            return string.IsNullOrEmpty(projectRoot) ? assetPath : Path.Combine(projectRoot, assetPath);
+        }
+
         #region Atlas
         void ClearAtlasWithIndex(int index)
         {
