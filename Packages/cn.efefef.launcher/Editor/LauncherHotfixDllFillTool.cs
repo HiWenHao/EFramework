@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 22:40:00
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-16 18:36:00
+ * ModifyTime:      2026-12-15 11:05:00
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -154,12 +154,9 @@ namespace EasyFramework.Launcher.Editor
             if (manifest.EntryCount == 0)
                 return;
 
-            lines.Add(LC.Tr(
-                $"热更 DLL SHA-256 清单：{manifest.EntryCount} 项 → {manifest.ManifestPath}（Location：{manifest.ManifestLocation}）",
-                $"Hotfix DLL SHA-256 manifest: {manifest.EntryCount} entries -> {manifest.ManifestPath} (Location: {manifest.ManifestLocation})"));
-            lines.Add(LC.Tr(
-                "清单地址与每个条目的哈希均已按 YooAsset collector 实际解析结果生成。",
-                "Manifest address and every entry hash were resolved from the YooAsset collector."));
+            lines.Add(LC.Format("Launcher.ManifestSummaryLine",
+                manifest.EntryCount, manifest.ManifestPath, manifest.ManifestLocation));
+            lines.Add(LC.Combine("Launcher.ManifestResolvedNote"));
         }
 
         // 写回后的数组就是运行时真实加载顺序，直接念出来，省得再去 Inspector 里数

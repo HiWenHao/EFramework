@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 13:45:21
+ * ModifyTime:    2026-12-14 17:42:00
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -158,14 +158,9 @@ namespace EasyFramework.Audio
             {
                 var effect = _activeEffects[i];
                 if (effect.IsReleased) continue;
-                // Source 可能被外部 Destroy 成 fake-null：直接访问 .loop/.isPlaying 会报错，先清理条目
-                if (effect.Source == null)
+                if (!effect.Source)
                 {
-                    effect.CompletionSource?.TrySetResult();
-                    effect.CompletionSource = null;
-                    effect.Cancellation.Dispose();
-                    _activeEffectDict.Remove(effect.ID);
-                    _activeEffects.RemoveAt(i);
+                    RemoveDeadEffect(effect);
                     continue;
                 }
                 if (effect.IsPaused || effect.Source.loop || effect.Source.isPlaying) continue;
@@ -177,6 +172,20 @@ namespace EasyFramework.Audio
                 _activeEffects.RemoveAt(i);
                 _activeEffectDict.Remove(effect.ID);
             }
+        }
+
+        // F-309：Source 被外部 Destroy 成 fake-null 时统一移除条目。
+        // Tick 与 StopEffect / PauseEffect / UnPauseEffect / PauseAllEffect / UnPauseAllEffect /
+        // StopAllEffects / IsPlayingEffect / StopLoopEffect 共用——Destroy 之后、下一帧 Tick 之前的
+        // 窗口内调这些 API，裸访问 effect.Source 会抛 MissingReferenceException。
+        // 归还路径跳过 ReturnEffectToPool：物体已被销毁，无事可还。
+        private void RemoveDeadEffect(ActiveEffect effect)
+        {
+            effect.CompletionSource?.TrySetResult();
+            effect.CompletionSource = null;
+            effect.Cancellation.Dispose();
+            _activeEffectDict.Remove(effect.ID);
+            _activeEffects.Remove(effect);
         }
 
         #endregion
@@ -204,8 +213,20 @@ namespace EasyFramework.Audio
             if (go)
             {
                 var source = go.GetComponent<AudioSource>();
-                ResetEffectSource(source);
-                return source;
+                // 池内对象可能丢失 AudioSource（如被外部销毁组件后归还）：
+                // 若把 null 交给调用方，PlayEffect 会在 source.clip 处直接抛 MissingComponentException，
+                // 且残缺对象留在池里会让后续每次播放都失败。这里跳过它并销毁，走 fallback 新建。
+                if (source == null)
+                {
+                    D.Error("[ AudioSystem ] Pooled object is missing AudioSource, destroying and falling back.");
+                    PoolManager.Instance.Despawn(go);
+                    UnityEngine.Object.Destroy(go);
+                }
+                else
+                {
+                    ResetEffectSource(source);
+                    return source;
+                }
             }
 
             D.Error("[ AudioSystem ] Failed to get AudioSource from pool. Creating fallback.");
@@ -223,7 +244,6 @@ namespace EasyFramework.Audio
             if (!source || _context == null) return;
             source.Stop();
             source.gameObject.SetActive(false);
-            source.transform.SetParent(_context.EffectRoot, false);
             PoolManager.Instance.Despawn(source.gameObject);
         }
 
@@ -242,6 +262,7 @@ namespace EasyFramework.Audio
             source.outputAudioMixerGroup = _context.EffectGroup;
             source.transform.localPosition = Vector3.zero;
             source.transform.localRotation = Quaternion.identity;
+            source.transform.localScale = Vector3.one;
         }
 
         // 内部音效播放实现 / Internal effect playback implementation
@@ -460,6 +481,11 @@ namespace EasyFramework.Audio
         {
             if (!_activeEffectDict.TryGetValue(id, out var effect)) return;
             if (effect.IsReleased) return;
+            if (!effect.Source)
+            {
+                RemoveDeadEffect(effect);
+                return;
+            }
             effect.IsReleased = true;
             effect.IsPaused = false;
             effect.Source.Stop();
@@ -475,6 +501,11 @@ namespace EasyFramework.Audio
         {
             if (!_activeEffectDict.TryGetValue(id, out var effect)) return;
             if (effect.IsReleased || effect.IsPaused) return;
+            if (!effect.Source)
+            {
+                RemoveDeadEffect(effect);
+                return;
+            }
             effect.IsPaused = true;
             effect.Source.Pause();
         }
@@ -483,6 +514,11 @@ namespace EasyFramework.Audio
         {
             if (!_activeEffectDict.TryGetValue(id, out var effect)) return;
             if (effect.IsReleased || !effect.IsPaused) return;
+            if (!effect.Source)
+            {
+                RemoveDeadEffect(effect);
+                return;
+            }
             effect.Source.UnPause();
             await UniTask.Yield(PlayerLoopTiming.Update);
             if (!effect.IsReleased)
@@ -491,9 +527,15 @@ namespace EasyFramework.Audio
 
         public void PauseAllEffect()
         {
-            foreach (var effect in _activeEffects)
+            for (int i = _activeEffects.Count - 1; i >= 0; i--)
             {
+                var effect = _activeEffects[i];
                 if (effect.IsReleased || effect.IsPaused) continue;
+                if (!effect.Source)
+                {
+                    RemoveDeadEffect(effect);
+                    continue;
+                }
                 effect.IsPaused = true;
                 effect.Source.Pause();
             }
@@ -502,8 +544,15 @@ namespace EasyFramework.Audio
         public async UniTask UnPauseAllEffect()
         {
             var toUnpause = new List<ActiveEffect>();
-            foreach (var effect in _activeEffects)
+            for (int i = _activeEffects.Count - 1; i >= 0; i--)
             {
+                var effect = _activeEffects[i];
+                if (!effect.Source)
+                {
+                    RemoveDeadEffect(effect);
+                    continue;
+                }
+
                 if (!effect.IsReleased && effect.IsPaused)
                     toUnpause.Add(effect);
             }
@@ -527,6 +576,11 @@ namespace EasyFramework.Audio
             {
                 var effect = _activeEffects[i];
                 if (effect.IsReleased) continue;
+                if (!effect.Source)
+                {
+                    RemoveDeadEffect(effect);
+                    continue;
+                }
                 effect.IsReleased = true;
                 effect.Source.Stop();
                 effect.CompletionSource?.TrySetResult();
@@ -541,8 +595,14 @@ namespace EasyFramework.Audio
         public void StopLoopEffect(AudioSource source)
         {
             if (source == null || _activeEffects == null) return;
-            foreach (var effect in _activeEffects)
+            for (int i = _activeEffects.Count - 1; i >= 0; i--)
             {
+                var effect = _activeEffects[i];
+                if (!effect.Source)
+                {
+                    RemoveDeadEffect(effect);
+                    continue;
+                }
                 if (effect.Source != source) continue;
                 StopEffect(effect.ID);
                 break;
@@ -563,8 +623,14 @@ namespace EasyFramework.Audio
         public bool IsPlayingEffect(string clipName)
         {
             if (_activeEffects == null) return false;
-            foreach (var effect in _activeEffects)
+            for (int i = _activeEffects.Count - 1; i >= 0; i--)
             {
+                var effect = _activeEffects[i];
+                if (!effect.Source)
+                {
+                    RemoveDeadEffect(effect);
+                    continue;
+                }
                 if (effect.Source.isPlaying && effect.Source.clip != null && effect.Source.clip.name == clipName)
                     return true;
             }

@@ -3,6 +3,7 @@
  * Describe:        Generate the SHA-256 manifest of hot update DLLs.
  * Author:          Alvin8412
  * CreationTime:    2026-12-02 00:00:00
+ * ModifyTime:      2026-12-15 11:05:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -129,9 +130,7 @@ namespace EasyFramework.Launcher.Editor
                     manifestAssetPath = AssetDatabase.GetAssetPath(config.HotfixManifestFallback);
                     if (string.IsNullOrEmpty(manifestAssetPath))
                     {
-                        result.Error = LC.Tr(
-                            "LauncherConfig 绑定的清单资产（HotfixManifestFallback）没有有效路径。",
-                            "The manifest asset bound to HotfixManifestFallback has no valid asset path.");
+                        result.Error = LC.Combine("Launcher.ManifestAssetNoPath");
                         return result;
                     }
                 }
@@ -145,8 +144,7 @@ namespace EasyFramework.Launcher.Editor
                     string name = LauncherHotfixDllSortTool.ResolveAssemblyName(entry);
                     if (string.IsNullOrEmpty(name))
                     {
-                        result.Problems.Add(LC.Tr($"第 {i + 1} 个启用条目没有程序集名，无法登记清单。",
-                            $"Enabled entry #{i + 1} has no assembly name and cannot be added to the manifest."));
+                        result.Problems.Add(LC.Format("Launcher.ManifestEntryNoName", i + 1));
                         continue;
                     }
 
@@ -161,17 +159,13 @@ namespace EasyFramework.Launcher.Editor
                     {
                         if (!seenLocations.Add(location))
                         {
-                            result.Problems.Add(LC.Tr(
-                                $"多个热更条目共用 Location='{location}'（{name}），无法确定各自字节，请修正配置。",
-                                $"Multiple hotfix entries share Location='{location}' ({name}); their bytes are ambiguous, please fix the config."));
+                            result.Problems.Add(LC.Format("Launcher.ManifestDuplicateLocation", location, name));
                             continue;
                         }
 
                         if (!locationMap.TryResolve(location, out assetPath, out string resolveError))
                         {
-                            result.Problems.Add(LC.Tr(
-                                $"「{name}」无法解析 Location：{resolveError}",
-                                $"Failed to resolve Location for '{name}': {resolveError}"));
+                            result.Problems.Add(LC.Format("Launcher.ManifestResolveLocationFailed", name, resolveError));
                             continue;
                         }
                     }
@@ -179,18 +173,14 @@ namespace EasyFramework.Launcher.Editor
                     {
                         if (entry.FallbackAsset == null)
                         {
-                            result.Problems.Add(LC.Tr(
-                                $"「{name}」没有 Location，也没有 FallbackAsset，无法确定哈希输入。",
-                                $"'{name}' has neither a Location nor a FallbackAsset, so its hash input is undefined."));
+                            result.Problems.Add(LC.Format("Launcher.ManifestNoLocationNoFallback", name));
                             continue;
                         }
 
                         assetPath = AssetDatabase.GetAssetPath(entry.FallbackAsset);
                         if (string.IsNullOrEmpty(assetPath))
                         {
-                            result.Problems.Add(LC.Tr(
-                                $"「{name}」的 FallbackAsset 没有有效资产路径。",
-                                $"FallbackAsset for '{name}' has no valid asset path."));
+                            result.Problems.Add(LC.Format("Launcher.ManifestFallbackNoPath", name));
                             continue;
                         }
                     }
@@ -198,17 +188,14 @@ namespace EasyFramework.Launcher.Editor
                     var asset = AssetDatabase.LoadAssetAtPath<TextAsset>(assetPath);
                     if (asset == null)
                     {
-                        result.Problems.Add(LC.Tr(
-                            $"「{name}」的 Location='{location}' 解析到 {assetPath}，但它不是 TextAsset。",
-                            $"Location='{location}' for '{name}' resolved to {assetPath}, which is not a TextAsset."));
+                        result.Problems.Add(LC.Format("Launcher.ManifestNotTextAsset", name, location, assetPath));
                         continue;
                     }
 
                     byte[] bytes = asset.bytes;
                     if (bytes == null || bytes.Length == 0)
                     {
-                        result.Problems.Add(LC.Tr($"「{name}」的哈希输入为空：{assetPath}",
-                            $"Hash input for '{name}' is empty: {assetPath}"));
+                        result.Problems.Add(LC.Format("Launcher.ManifestEmptyHashInput", name, assetPath));
                         continue;
                     }
 
@@ -238,9 +225,7 @@ namespace EasyFramework.Launcher.Editor
                 {
                     if (string.IsNullOrEmpty(anchorDir))
                     {
-                        result.Error = LC.Tr(
-                            "没有可锚定清单位置的热更 .dll.bytes，请先绑定 FallbackAsset 或指定 .bytes 目录。",
-                            "No hotfix .dll.bytes is available to anchor the manifest path; bind FallbackAsset or set the .bytes folder first.");
+                        result.Error = LC.Combine("Launcher.ManifestNoAnchor");
                         return result;
                     }
 
@@ -256,9 +241,7 @@ namespace EasyFramework.Launcher.Editor
                 var manifestAsset = AssetDatabase.LoadAssetAtPath<TextAsset>(manifestAssetPath);
                 if (manifestAsset == null)
                 {
-                    result.Error = LC.Tr(
-                        $"清单已写入 {manifestAssetPath}，但无法作为 TextAsset 重新导入。",
-                        $"The manifest was written to {manifestAssetPath} but could not be re-imported as a TextAsset.");
+                    result.Error = LC.Format("Launcher.ManifestReimportFailed", manifestAssetPath);
                     return result;
                 }
 
@@ -295,8 +278,7 @@ namespace EasyFramework.Launcher.Editor
             }
             catch (Exception e)
             {
-                result.Error = LC.Tr($"生成热更 DLL 清单失败：{e.Message}",
-                    $"Failed to generate the hotfix DLL manifest: {e.Message}");
+                result.Error = LC.Format("Launcher.ManifestGenerateFailed", e.Message);
                 return result;
             }
         }
@@ -334,16 +316,12 @@ namespace EasyFramework.Launcher.Editor
                     }
 
                     assetPath = null;
-                    reason = LC.Tr(
-                        $"Location='{location}' 对应多个资产：{string.Join(", ", candidates)}",
-                        $"Location='{location}' maps to multiple assets: {string.Join(", ", candidates)}");
+                    reason = LC.Format("Launcher.LocationMultipleAssets", location, string.Join(", ", candidates));
                     return false;
                 }
 
                 assetPath = null;
-                reason = LC.Tr(
-                    $"Location='{location}' 不在 YooAsset 运行时地址映射中（AssetPath / 无后缀路径 / Address）",
-                    $"Location='{location}' is not in the YooAsset runtime address mapping (AssetPath / extensionless / Address)");
+                reason = LC.Format("Launcher.LocationNotMapped", location);
                 return false;
             }
         }
@@ -357,8 +335,7 @@ namespace EasyFramework.Launcher.Editor
 
             if (string.IsNullOrWhiteSpace(config.PackageName))
             {
-                error = LC.Tr("LauncherConfig.PackageName 为空，无法解析热更 Location。",
-                    "LauncherConfig.PackageName is empty, so hotfix Locations cannot be resolved.");
+                error = LC.Combine("Launcher.PackageNameEmpty");
                 return false;
             }
 
@@ -439,9 +416,7 @@ namespace EasyFramework.Launcher.Editor
             }
             catch (Exception e)
             {
-                error = LC.Tr(
-                    $"读取 YooAsset 收集配置失败（PackageName='{config.PackageName}'）：{e.Message}",
-                    $"Failed to read the YooAsset collector config (PackageName='{config.PackageName}'): {e.Message}");
+                error = LC.Format("Launcher.CollectorReadFailed", config.PackageName, e.Message);
                 return false;
             }
         }
@@ -455,9 +430,7 @@ namespace EasyFramework.Launcher.Editor
                 if (string.Equals(existing, assetPath, StringComparison.Ordinal))
                     return true;
 
-                error = LC.Tr(
-                    $"YooAsset 收集结果里 Location='{location}' 同时指向 {existing} 与 {assetPath}，无法建立唯一映射。",
-                    $"Location='{location}' maps to both {existing} and {assetPath} in the YooAsset collector result.");
+                error = LC.Format("Launcher.LocationConflict", location, existing, assetPath);
                 return false;
             }
 
@@ -473,15 +446,13 @@ namespace EasyFramework.Launcher.Editor
             string[] guids = AssetDatabase.FindAssets("t:AssetBundleCollectorSetting");
             if (guids.Length == 0)
             {
-                error = LC.Tr("找不到 YooAsset AssetBundleCollectorSetting，无法解析热更 Location。",
-                    "YooAsset AssetBundleCollectorSetting was not found, so hotfix Locations cannot be resolved.");
+                error = LC.Combine("Launcher.CollectorSettingMissing");
                 return false;
             }
 
             if (guids.Length > 1)
             {
-                error = LC.Tr($"找到 {guids.Length} 个 AssetBundleCollectorSetting，无法确定使用哪一个。",
-                    $"Found {guids.Length} AssetBundleCollectorSetting assets; cannot decide which one to use.");
+                error = LC.Format("Launcher.CollectorSettingMultiple", guids.Length);
                 return false;
             }
 
@@ -489,8 +460,7 @@ namespace EasyFramework.Launcher.Editor
             setting = AssetDatabase.LoadAssetAtPath<AssetBundleCollectorSetting>(path);
             if (setting == null)
             {
-                error = LC.Tr($"无法加载 YooAsset 收集配置：{path}",
-                    $"Failed to load the YooAsset collector setting: {path}");
+                error = LC.Format("Launcher.CollectorSettingLoadFailed", path);
                 return false;
             }
 
@@ -519,11 +489,8 @@ namespace EasyFramework.Launcher.Editor
             {
                 if (addresses.Count > 1)
                 {
-                    error = LC.Tr(
-                        $"清单 {manifestAssetPath} 对应多个 YooAsset Address：{FormatAddressList(addresses)}；" +
-                        "请手动指定 HotfixManifestLocation。",
-                        $"The manifest {manifestAssetPath} has multiple YooAsset Addresses: {FormatAddressList(addresses)}; " +
-                        "set HotfixManifestLocation manually.");
+                    error = LC.Format("Launcher.ManifestMultipleAddresses", manifestAssetPath,
+                        FormatAddressList(addresses));
                     return false;
                 }
 
@@ -563,16 +530,9 @@ namespace EasyFramework.Launcher.Editor
             }
 
             error = extensionless.Count > 1
-                ? LC.Tr(
-                    $"清单 {manifestAssetPath} 对应多个无后缀 Location：{FormatAddressList(extensionless)}；" +
-                    "请手动指定 HotfixManifestLocation。",
-                    $"The manifest {manifestAssetPath} has multiple extensionless Locations: {FormatAddressList(extensionless)}; " +
-                    "set HotfixManifestLocation manually.")
-                : LC.Tr(
-                    $"清单 {manifestAssetPath} 不在 YooAsset 收集结果中，无法推导 HotfixManifestLocation。" +
-                    "请把它放进热更收集器，或手动填写一个可解析的 Location。",
-                    $"The manifest {manifestAssetPath} is not produced by the YooAsset collector, so " +
-                    "HotfixManifestLocation cannot be derived. Add it to the hotfix collector or set a resolvable Location manually.");
+                ? LC.Format("Launcher.ManifestMultipleExtensionless", manifestAssetPath,
+                    FormatAddressList(extensionless))
+                : LC.Format("Launcher.ManifestNotCollected", manifestAssetPath);
             return false;
         }
 
@@ -581,23 +541,19 @@ namespace EasyFramework.Launcher.Editor
             if (!string.IsNullOrWhiteSpace(configured)
                 && !string.Equals(configured, location, StringComparison.Ordinal))
             {
-                D.Warning(LC.Tr(
-                    $"[ Launcher ] HotfixManifestLocation='{configured}' 已按 collector 实际地址更新为 '{location}'。",
-                    $"[ Launcher ] HotfixManifestLocation='{configured}' was updated to the collector address '{location}'."));
+                D.Warning(LC.Format("Launcher.ManifestLocationUpdated", configured, location));
             }
         }
 
         private static string FormatAddressList(List<string> addresses)
         {
-            return addresses.Count == 0 ? LC.Tr("（无）", "(none)") : string.Join(", ", addresses);
+            return addresses.Count == 0 ? LC.Combine("Launcher.None") : string.Join(", ", addresses);
         }
 
         private static string FormatProblems(List<string> problems)
         {
             var sb = new StringBuilder();
-            sb.AppendLine(LC.Tr(
-                "热更 DLL 完整性清单未写入，以下问题必须先修复（运行时也会拒绝加载）：",
-                "The hotfix DLL integrity manifest was not written; fix these problems first (the runtime would reject them):"));
+            sb.AppendLine(LC.Combine("Launcher.ManifestProblemsHeader"));
             for (int i = 0; i < problems.Count; i++)
                 sb.AppendLine("  - " + problems[i]);
             return sb.ToString();
@@ -610,17 +566,11 @@ namespace EasyFramework.Launcher.Editor
 
             if (result.EntryCount == 0)
             {
-                return LC.Tr("没有启用的热更程序集，未生成清单。",
-                    "No enabled hotfix assembly; no manifest was generated.");
+                return LC.Combine("Launcher.ManifestNoEnabledAssembly");
             }
 
-            return LC.Tr(
-                $"已生成热更 DLL SHA-256 清单：\n  {result.ManifestPath}\n  条目：{result.EntryCount}\n" +
-                $"  Location（collector）：{result.ManifestLocation}\n\n" +
-                "清单与每个条目的哈希均已按 collector 实际地址生成，请随热更资源一起构建/上传。",
-                $"Generated the hotfix DLL SHA-256 manifest:\n  {result.ManifestPath}\n  Entries: {result.EntryCount}\n" +
-                $"  Location (collector): {result.ManifestLocation}\n\n" +
-                "Hashes and addresses were resolved from the YooAsset collector; build/upload it with the hot update resources.");
+            return LC.Format("Launcher.ManifestGenerated",
+                result.ManifestPath, result.EntryCount, result.ManifestLocation);
         }
 
         // 同一 .bytes 目录可能被多个 LauncherConfig 共用，清单按配置名落盘避免互相覆盖
@@ -721,9 +671,7 @@ namespace EasyFramework.Launcher.Editor
                 if (string.IsNullOrEmpty(result.Error))
                     continue;
 
-                throw new BuildFailedException(LC.Tr(
-                    $"[ Launcher ] 热更 DLL 完整性清单生成失败（{config.name}）：{result.Error}",
-                    $"[ Launcher ] Failed to generate the hotfix DLL integrity manifest ({config.name}): {result.Error}"));
+                throw new BuildFailedException(LC.Format("Launcher.ManifestBuildFailed", config.name, result.Error));
             }
         }
 

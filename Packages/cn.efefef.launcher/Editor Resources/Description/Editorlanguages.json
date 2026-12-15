@@ -751,6 +751,342 @@
         "Cancel",
         "取消"
       ]
+    },
+    {
+      "name": "Launcher.AotListEmpty",
+      "desc": "HybridCLR patchAOTAssemblies 为空导致绑定中止",
+      "array": [
+        "HybridCLR patchAOTAssemblies is empty: the AOT supplemental metadata list is unconfigured and binding was aborted. If this project truly needs no supplemental metadata, clear LauncherConfig.AotMetadataDlls instead (an empty list is legal at runtime) rather than leaving the HybridCLR setting empty.",
+        "HybridCLR patchAOTAssemblies 为空：AOT 补充元数据列表未配置，绑定已中止。若本工程确不需要补充元数据，请直接清空 LauncherConfig 的 AotMetadataDlls（运行时空列表合法），而不是留空 HybridCLR 设置。"
+      ]
+    },
+    {
+      "name": "Launcher.HybridClrSettingsFileMissing",
+      "desc": "找不到 HybridCLRSettings.asset（{0}=路径）",
+      "array": [
+        "{0} was not found, so the hot update assembly list cannot be verified.",
+        "找不到 {0}，无法确认热更程序集列表。"
+      ]
+    },
+    {
+      "name": "Launcher.HybridClrParseFailed",
+      "desc": "解析 HybridCLRSettings 失败（{0}=异常信息）",
+      "array": [
+        "Failed to parse HybridCLRSettings: {0}",
+        "解析 HybridCLRSettings 失败：{0}"
+      ]
+    },
+    {
+      "name": "Launcher.MissingArrayField",
+      "desc": "HybridCLRSettings 缺少数组字段（{0}=字段名）",
+      "array": [
+        "Array field {0} was not found in HybridCLRSettings; the HybridCLR version may be incompatible.",
+        "HybridCLRSettings 中找不到数组字段 {0}，HybridCLR 版本可能不兼容。"
+      ]
+    },
+    {
+      "name": "Launcher.HotListMissingRef",
+      "desc": "热更列表某条的程序集引用丢失（{0}=字段[下标]）",
+      "array": [
+        "{0} has a missing assembly reference; the hot update list is incomplete.",
+        "{0} 的程序集引用丢失，热更列表不完整。"
+      ]
+    },
+    {
+      "name": "Launcher.HotListMissingAssetPath",
+      "desc": "热更列表某条解析不到资产路径（{0}=字段[下标]）",
+      "array": [
+        "{0} has no asset path; the hot update list is incomplete.",
+        "{0} 解析不到资产路径，热更列表不完整。"
+      ]
+    },
+    {
+      "name": "Launcher.HotListMissingGuid",
+      "desc": "热更列表某条解析不到 GUID（{0}=字段[下标]，{1}=路径）",
+      "array": [
+        "{0} ({1}) has no GUID; the hot update list is incomplete.",
+        "{0}（{1}）解析不到 GUID，热更列表不完整。"
+      ]
+    },
+    {
+      "name": "Launcher.HotListEmptyEntry",
+      "desc": "热更列表出现空条目（{0}=字段[下标]）",
+      "array": [
+        "{0} is empty; the hot update list is incomplete.",
+        "{0} 为空，热更列表不完整。"
+      ]
+    },
+    {
+      "name": "Launcher.HotListReadFailed",
+      "desc": "读取 HybridCLR 热更列表失败，边界校验阻断（{0}=原因）",
+      "array": [
+        "[ Launcher ] Failed to read the HybridCLR hot update list: {0} AOT boundary validation aborted.",
+        "[ Launcher ] 读取 HybridCLR 热更列表失败：{0} AOT 边界校验已阻断。"
+      ]
+    },
+    {
+      "name": "Launcher.RuntimeAsmdefMissing",
+      "desc": "找不到 Launcher 运行时 asmdef，阻断出包（{0}=asmdef 路径）",
+      "array": [
+        "[ Launcher ] {0} not found; AOT boundary validation aborted the build. Check whether the package was renamed, embedded, or moved.",
+        "[ Launcher ] 找不到 {0}，AOT 边界校验已阻断出包；请检查包是否被重命名/嵌入/移动。"
+      ]
+    },
+    {
+      "name": "Launcher.AllowedBaseInHotList",
+      "desc": "白名单程序集 EF.Core 出现在热更列表",
+      "array": [
+        "Allowed AOT base EF.Core is in the HybridCLR hot update list; the launcher reference will break the IL2CPP build.",
+        "白名单程序集 EF.Core 出现在 HybridCLR 热更列表，Launcher 引用它会在 il2cpp 阶段断链。"
+      ]
+    },
+    {
+      "name": "Launcher.RuntimeSourceDirMissing",
+      "desc": "找不到启动段源码目录（{0}=目录）",
+      "array": [
+        "{0} not found; boot-stage source boundary check cannot run. Check whether the package was renamed, embedded, or moved.",
+        "找不到启动段源码目录 {0}，启动段源码边界检查无法执行；请检查包是否被重命名/嵌入/移动。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestAssetNoPath",
+      "desc": "HotfixManifestFallback 绑定的资产没有有效路径",
+      "array": [
+        "The manifest asset bound to HotfixManifestFallback has no valid asset path.",
+        "LauncherConfig 绑定的清单资产（HotfixManifestFallback）没有有效路径。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestEntryNoName",
+      "desc": "启用条目缺少程序集名（{0}=条目序号）",
+      "array": [
+        "Enabled entry #{0} has no assembly name and cannot be added to the manifest.",
+        "第 {0} 个启用条目没有程序集名，无法登记清单。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestDuplicateLocation",
+      "desc": "多个条目共用同一 Location（{0}=Location，{1}=程序集名）",
+      "array": [
+        "Multiple hotfix entries share Location='{0}' ({1}); their bytes are ambiguous, please fix the config.",
+        "多个热更条目共用 Location='{0}'（{1}），无法确定各自字节，请修正配置。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestResolveLocationFailed",
+      "desc": "Location 解析失败（{0}=程序集名，{1}=原因）",
+      "array": [
+        "Failed to resolve Location for '{0}': {1}",
+        "「{0}」无法解析 Location：{1}"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestNoLocationNoFallback",
+      "desc": "既无 Location 也无 FallbackAsset（{0}=程序集名）",
+      "array": [
+        "'{0}' has neither a Location nor a FallbackAsset, so its hash input is undefined.",
+        "「{0}」没有 Location，也没有 FallbackAsset，无法确定哈希输入。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestFallbackNoPath",
+      "desc": "FallbackAsset 没有有效资产路径（{0}=程序集名）",
+      "array": [
+        "FallbackAsset for '{0}' has no valid asset path.",
+        "「{0}」的 FallbackAsset 没有有效资产路径。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestNotTextAsset",
+      "desc": "解析到的资产不是 TextAsset（{0}=程序集名，{1}=Location，{2}=资产路径）",
+      "array": [
+        "Location='{1}' for '{0}' resolved to {2}, which is not a TextAsset.",
+        "「{0}」的 Location='{1}' 解析到 {2}，但它不是 TextAsset。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestEmptyHashInput",
+      "desc": "哈希输入为空（{0}=程序集名，{1}=资产路径）",
+      "array": [
+        "Hash input for '{0}' is empty: {1}",
+        "「{0}」的哈希输入为空：{1}"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestNoAnchor",
+      "desc": "没有可锚定清单位置的热更 .dll.bytes",
+      "array": [
+        "No hotfix .dll.bytes is available to anchor the manifest path; bind FallbackAsset or set the .bytes folder first.",
+        "没有可锚定清单位置的热更 .dll.bytes，请先绑定 FallbackAsset 或指定 .bytes 目录。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestReimportFailed",
+      "desc": "清单写入后无法重新导入（{0}=资产路径）",
+      "array": [
+        "The manifest was written to {0} but could not be re-imported as a TextAsset.",
+        "清单已写入 {0}，但无法作为 TextAsset 重新导入。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestGenerateFailed",
+      "desc": "生成热更 DLL 清单失败（{0}=异常信息）",
+      "array": [
+        "Failed to generate the hotfix DLL manifest: {0}",
+        "生成热更 DLL 清单失败：{0}"
+      ]
+    },
+    {
+      "name": "Launcher.LocationMultipleAssets",
+      "desc": "Location 对应多个资产（{0}=Location，{1}=候选列表）",
+      "array": [
+        "Location='{0}' maps to multiple assets: {1}",
+        "Location='{0}' 对应多个资产：{1}"
+      ]
+    },
+    {
+      "name": "Launcher.LocationNotMapped",
+      "desc": "Location 不在运行时地址映射中（{0}=Location）",
+      "array": [
+        "Location='{0}' is not in the YooAsset runtime address mapping (AssetPath / extensionless / Address)",
+        "Location='{0}' 不在 YooAsset 运行时地址映射中（AssetPath / 无后缀路径 / Address）"
+      ]
+    },
+    {
+      "name": "Launcher.PackageNameEmpty",
+      "desc": "LauncherConfig.PackageName 为空",
+      "array": [
+        "LauncherConfig.PackageName is empty, so hotfix Locations cannot be resolved.",
+        "LauncherConfig.PackageName 为空，无法解析热更 Location。"
+      ]
+    },
+    {
+      "name": "Launcher.CollectorReadFailed",
+      "desc": "读取 YooAsset 收集配置失败（{0}=包名，{1}=异常信息）",
+      "array": [
+        "Failed to read the YooAsset collector config (PackageName='{0}'): {1}",
+        "读取 YooAsset 收集配置失败（PackageName='{0}'）：{1}"
+      ]
+    },
+    {
+      "name": "Launcher.LocationConflict",
+      "desc": "同一 Location 指向两个资产（{0}=Location，{1}=已有，{2}=新）",
+      "array": [
+        "Location='{0}' maps to both {1} and {2} in the YooAsset collector result.",
+        "YooAsset 收集结果里 Location='{0}' 同时指向 {1} 与 {2}，无法建立唯一映射。"
+      ]
+    },
+    {
+      "name": "Launcher.CollectorSettingMissing",
+      "desc": "找不到 AssetBundleCollectorSetting",
+      "array": [
+        "YooAsset AssetBundleCollectorSetting was not found, so hotfix Locations cannot be resolved.",
+        "找不到 YooAsset AssetBundleCollectorSetting，无法解析热更 Location。"
+      ]
+    },
+    {
+      "name": "Launcher.CollectorSettingMultiple",
+      "desc": "存在多个 AssetBundleCollectorSetting（{0}=数量）",
+      "array": [
+        "Found {0} AssetBundleCollectorSetting assets; cannot decide which one to use.",
+        "找到 {0} 个 AssetBundleCollectorSetting，无法确定使用哪一个。"
+      ]
+    },
+    {
+      "name": "Launcher.CollectorSettingLoadFailed",
+      "desc": "加载 AssetBundleCollectorSetting 失败（{0}=路径）",
+      "array": [
+        "Failed to load the YooAsset collector setting: {0}",
+        "无法加载 YooAsset 收集配置：{0}"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestMultipleAddresses",
+      "desc": "清单对应多个 YooAsset Address（{0}=资产路径，{1}=地址列表）",
+      "array": [
+        "The manifest {0} has multiple YooAsset Addresses: {1}; set HotfixManifestLocation manually.",
+        "清单 {0} 对应多个 YooAsset Address：{1}；请手动指定 HotfixManifestLocation。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestMultipleExtensionless",
+      "desc": "清单对应多个无后缀 Location（{0}=资产路径，{1}=地址列表）",
+      "array": [
+        "The manifest {0} has multiple extensionless Locations: {1}; set HotfixManifestLocation manually.",
+        "清单 {0} 对应多个无后缀 Location：{1}；请手动指定 HotfixManifestLocation。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestNotCollected",
+      "desc": "清单不在收集结果中（{0}=资产路径）",
+      "array": [
+        "The manifest {0} is not produced by the YooAsset collector, so HotfixManifestLocation cannot be derived. Add it to the hotfix collector or set a resolvable Location manually.",
+        "清单 {0} 不在 YooAsset 收集结果中，无法推导 HotfixManifestLocation。请把它放进热更收集器，或手动填写一个可解析的 Location。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestLocationUpdated",
+      "desc": "HotfixManifestLocation 已按 collector 地址更新（{0}=原值，{1}=新值）",
+      "array": [
+        "[ Launcher ] HotfixManifestLocation='{0}' was updated to the collector address '{1}'.",
+        "[ Launcher ] HotfixManifestLocation='{0}' 已按 collector 实际地址更新为 '{1}'。"
+      ]
+    },
+    {
+      "name": "Launcher.None",
+      "desc": "空列表占位（（无））",
+      "array": [
+        "(none)",
+        "（无）"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestProblemsHeader",
+      "desc": "清单未写入且存在问题时的标题",
+      "array": [
+        "The hotfix DLL integrity manifest was not written; fix these problems first (the runtime would reject them):",
+        "热更 DLL 完整性清单未写入，以下问题必须先修复（运行时也会拒绝加载）："
+      ]
+    },
+    {
+      "name": "Launcher.ManifestNoEnabledAssembly",
+      "desc": "没有启用的热更程序集",
+      "array": [
+        "No enabled hotfix assembly; no manifest was generated.",
+        "没有启用的热更程序集，未生成清单。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestGenerated",
+      "desc": "清单生成成功（{0}=路径，{1}=条目数，{2}=Location）",
+      "array": [
+        "Generated the hotfix DLL SHA-256 manifest:\n  {0}\n  Entries: {1}\n  Location (collector): {2}\n\nHashes and addresses were resolved from the YooAsset collector; build/upload it with the hot update resources.",
+        "已生成热更 DLL SHA-256 清单：\n  {0}\n  条目：{1}\n  Location（collector）：{2}\n\n清单与每个条目的哈希均已按 collector 实际地址生成，请随热更资源一起构建/上传。"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestBuildFailed",
+      "desc": "打包期清单生成失败（{0}=配置名，{1}=错误）",
+      "array": [
+        "[ Launcher ] Failed to generate the hotfix DLL integrity manifest ({0}): {1}",
+        "[ Launcher ] 热更 DLL 完整性清单生成失败（{0}）：{1}"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestSummaryLine",
+      "desc": "同步结果里的清单摘要行（{0}=条目数，{1}=路径，{2}=Location）",
+      "array": [
+        "Hotfix DLL SHA-256 manifest: {0} entries -> {1} (Location: {2})",
+        "热更 DLL SHA-256 清单：{0} 项 → {1}（Location：{2}）"
+      ]
+    },
+    {
+      "name": "Launcher.ManifestResolvedNote",
+      "desc": "同步结果里的清单解析说明",
+      "array": [
+        "Manifest address and every entry hash were resolved from the YooAsset collector.",
+        "清单地址与每个条目的哈希均已按 YooAsset collector 实际解析结果生成。"
+      ]
     }
   ]
 }

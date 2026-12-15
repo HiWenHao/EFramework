@@ -3,9 +3,9 @@
  * Describe:        Auto-bind LauncherConfig AOT metadata dlls from HybridCLR settings.
  * Author:          Alvin8412
  * CreationTime:    2026-11-16 18:45:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-16 18:45:00
- * ScriptVersion:   0.1
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-15 10:45:00
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -77,8 +77,15 @@ namespace EasyFramework.Launcher.Editor
             }
 
             string[] names = settings.patchAOTAssemblies;
+            // F-205：空数组按 fail-closed 处理。这里静默返回会把「未配置」伪装成「全部绑定成功」，
+            // 漏过一次 AOT 元数据缺失，玩家端就是 MissingMethodException，排查成本远高于多拦一次。
+            // 若工程确不需要补充元数据（无跨程序集泛型），请直接清空 LauncherConfig.AotMetadataDlls，
+            // 运行时空列表是合法的；这里拦的是「设置留空导致绑定被静默跳过」的配置错误形态。
             if (names == null || names.Length == 0)
+            {
+                result.Error = LC.Combine("Launcher.AotListEmpty");
                 return result;
+            }
 
             var assets = new TextAsset[names.Length];
             for (int i = 0; i < names.Length; i++)

@@ -3,9 +3,9 @@
  * Describe:        This script is used to validate the AOT boundary of EF.Launcher.
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 16:38:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-12-03 12:00:00
- * ScriptVersion:   0.5
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-15 10:45:00
+ * ScriptVersion:   0.6
  * ================================================
  */
 
@@ -104,9 +104,7 @@ namespace EasyFramework.Launcher.Editor
 
                 if (!File.Exists(HybridClrSettingsPath))
                 {
-                    error = LC.Tr(
-                        $"找不到 {HybridClrSettingsPath}，无法确认热更程序集列表。",
-                        $"{HybridClrSettingsPath} was not found, so the hot update assembly list cannot be verified.");
+                    error = LC.Format("Launcher.HybridClrSettingsFileMissing", HybridClrSettingsPath);
                     return false;
                 }
 
@@ -135,8 +133,7 @@ namespace EasyFramework.Launcher.Editor
                 }
                 catch (Exception e)
                 {
-                    error = LC.Tr($"解析 HybridCLRSettings 失败：{e.Message}",
-                        $"Failed to parse HybridCLRSettings: {e.Message}");
+                    error = LC.Format("Launcher.HybridClrParseFailed", e.Message);
                     return false;
                 }
             }
@@ -147,9 +144,7 @@ namespace EasyFramework.Launcher.Editor
                 var list = serialized.FindProperty(DefinitionsSection);
                 if (list == null || !list.isArray)
                 {
-                    error = LC.Tr(
-                        $"HybridCLRSettings 中找不到数组字段 {DefinitionsSection}，HybridCLR 版本可能不兼容。",
-                        $"Array field {DefinitionsSection} was not found in HybridCLRSettings; the HybridCLR version may be incompatible.");
+                    error = LC.Format("Launcher.MissingArrayField", DefinitionsSection);
                     return false;
                 }
 
@@ -158,27 +153,21 @@ namespace EasyFramework.Launcher.Editor
                     var asset = list.GetArrayElementAtIndex(i).objectReferenceValue;
                     if (asset == null)
                     {
-                        error = LC.Tr(
-                            $"{DefinitionsSection}[{i}] 的程序集引用丢失，热更列表不完整。",
-                            $"{DefinitionsSection}[{i}] has a missing assembly reference; the hot update list is incomplete.");
+                        error = LC.Format("Launcher.HotListMissingRef", $"{DefinitionsSection}[{i}]");
                         return false;
                     }
 
                     string path = AssetDatabase.GetAssetPath(asset);
                     if (string.IsNullOrEmpty(path))
                     {
-                        error = LC.Tr(
-                            $"{DefinitionsSection}[{i}] 解析不到资产路径，热更列表不完整。",
-                            $"{DefinitionsSection}[{i}] has no asset path; the hot update list is incomplete.");
+                        error = LC.Format("Launcher.HotListMissingAssetPath", $"{DefinitionsSection}[{i}]");
                         return false;
                     }
 
                     string guid = AssetDatabase.AssetPathToGUID(path);
                     if (string.IsNullOrEmpty(guid))
                     {
-                        error = LC.Tr(
-                            $"{DefinitionsSection}[{i}]（{path}）解析不到 GUID，热更列表不完整。",
-                            $"{DefinitionsSection}[{i}] ({path}) has no GUID; the hot update list is incomplete.");
+                        error = LC.Format("Launcher.HotListMissingGuid", $"{DefinitionsSection}[{i}]", path);
                         return false;
                     }
 
@@ -196,9 +185,7 @@ namespace EasyFramework.Launcher.Editor
                 var list = serialized.FindProperty(propertyName);
                 if (list == null || !list.isArray)
                 {
-                    error = LC.Tr(
-                        $"HybridCLRSettings 中找不到数组字段 {propertyName}，HybridCLR 版本可能不兼容。",
-                        $"Array field {propertyName} was not found in HybridCLRSettings; the HybridCLR version may be incompatible.");
+                    error = LC.Format("Launcher.MissingArrayField", propertyName);
                     return false;
                 }
 
@@ -207,9 +194,7 @@ namespace EasyFramework.Launcher.Editor
                     string name = list.GetArrayElementAtIndex(i).stringValue;
                     if (string.IsNullOrWhiteSpace(name))
                     {
-                        error = LC.Tr(
-                            $"{propertyName}[{i}] 为空，热更列表不完整。",
-                            $"{propertyName}[{i}] is empty; the hot update list is incomplete.");
+                        error = LC.Format("Launcher.HotListEmptyEntry", $"{propertyName}[{i}]");
                         return false;
                     }
 
@@ -271,19 +256,13 @@ namespace EasyFramework.Launcher.Editor
             // 解析失败必须硬失败：空的热更列表会让所有引用都被判为合法，门禁等于失效
             if (!HotUpdateIndex.TryBuild(out var hot, out string hotError))
             {
-                D.Error(LC.Tr(
-                    $"[ Launcher ] 读取 HybridCLR 热更列表失败：{hotError} AOT 边界校验已阻断。",
-                    $"[ Launcher ] Failed to read the HybridCLR hot update list: {hotError} " +
-                    "AOT boundary validation aborted."));
+                D.Error(LC.Format("Launcher.HotListReadFailed", hotError));
                 return false;
             }
 
             if (!index.TryGetByPath(RuntimeAsmdefPath, out var runtime))
             {
-                D.Error(LC.Tr(
-                    $"[ Launcher ] 找不到 {RuntimeAsmdefPath}，AOT 边界校验已阻断出包；请检查包是否被重命名/嵌入/移动。",
-                    $"[ Launcher ] {RuntimeAsmdefPath} not found; AOT boundary validation aborted the build. " +
-                    "Check whether the package was renamed, embedded, or moved."));
+                D.Error(LC.Format("Launcher.RuntimeAsmdefMissing", RuntimeAsmdefPath));
                 return false;
             }
 
@@ -404,17 +383,20 @@ namespace EasyFramework.Launcher.Editor
                 || hot.Paths.Contains(AllowedAotBasePath)
                 || hot.Names.Contains(AllowedAotBaseName))
             {
-                violations.Add(LC.Tr(
-                    "白名单程序集 EF.Core 出现在 HybridCLR 热更列表，Launcher 引用它会在 il2cpp 阶段断链。",
-                    "Allowed AOT base EF.Core is in the HybridCLR hot update list; the launcher reference will break the IL2CPP build."));
+                violations.Add(LC.Combine("Launcher.AllowedBaseInHotList"));
             }
         }
 
         // 启动段源码静态检查：对 Core 的访问只准收口在桥接文件里，且全段禁止碰框架管理器单例
         private static void CheckRuntimeSourceBoundary(List<string> violations)
         {
+            // F-205：目录缺失按 fail-closed 处理。包被重命名/移动后这里静默 return，
+            // 启动段源码检查整体失效，门禁形同虚设；找不到该扫的目录本身就是异常状态。
             if (!Directory.Exists(RuntimeSourceDir))
+            {
+                violations.Add(LC.Format("Launcher.RuntimeSourceDirMissing", RuntimeSourceDir));
                 return;
+            }
 
             // 递归：按 SRP 拆到 Runtime/Steps/ 之类的子目录后，只扫顶层会让门禁静默失效
             string[] files = Directory.GetFiles(RuntimeSourceDir, "*.cs", SearchOption.AllDirectories);

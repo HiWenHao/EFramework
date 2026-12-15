@@ -11,6 +11,16 @@ using Random = UnityEngine.Random;
 using EasyFramework.Edit;
 using EasyFramework.Edit.Windows;
 
+/*
+ * ================================================
+ * Describe:      PlayerPrefs 编辑器窗口：注册表/plist 读取、搜索、增删改与加密密钥管理。
+ * Author:        Alvin8412
+ * CreationTime:  2026-11-13 11:20:00
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-15 10:20:00
+ * ScriptVersion: 0.2
+ * ================================================
+ */
 namespace Sabresaurus.PlayerPrefsEditor
 {
     public class PlayerPrefsEditor : EditorWindowBase
@@ -1289,6 +1299,8 @@ namespace Sabresaurus.PlayerPrefsEditor
                 }
 
                 // Determine when the plist was last written to
+                // macOS 分支不加聚焦门：这里只做一次 mtime stat（无注册表遍历成本），
+                // 且 OnGUI 本身由 OnInspectorUpdate 的聚焦门控 Repaint 驱动，失焦时窗口不重绘即不轮询
                 DateTime lastWriteTime = File.GetLastWriteTimeUtc(playerPrefsPath);
 
                 // If we haven't deserialized the PlayerPrefs already, or the written file has changed then deserialize
@@ -1317,8 +1329,11 @@ namespace Sabresaurus.PlayerPrefsEditor
             }
             else if (Application.platform == RuntimePlatform.WindowsEditor)
             {
-                // Windows works a bit differently to OSX, we just regularly query the registry. So don't query too often
-                if (!_lastDeserialization.HasValue || DateTime.UtcNow - _lastDeserialization.Value > TimeSpan.FromMilliseconds(500))
+                // F-221：轮询仅在窗口聚焦时执行（失焦的窗口既看不见也不会被用户编辑，
+                // 继续查注册表纯属空耗）；间隔从 500ms 放宽到 2s（同样阈值写死在下一行）。
+                if (EditorWindow.focusedWindow == this
+                    && (!_lastDeserialization.HasValue
+                        || DateTime.UtcNow - _lastDeserialization.Value > TimeSpan.FromMilliseconds(2000)))
                 {
                     // Deserialize the actual PlayerPrefs from registry into a cache
                     _deserializedPlayerPrefs = new List<PlayerPrefPair>(RetrieveSavedPrefs(PlayerSettings.companyName, PlayerSettings.productName));
@@ -1419,8 +1434,12 @@ namespace Sabresaurus.PlayerPrefsEditor
             }
             else if (_inspectorUpdateFrame % 10 == 0) // Once a second (every 10th frame)
             {
-                // Force the window to repaint
-                Repaint();
+                // F-221：强制重绘同样只在窗口聚焦时执行；失焦窗口无人观看，重绘只是空耗
+                if (EditorWindow.focusedWindow == this)
+                {
+                    // Force the window to repaint
+                    Repaint();
+                }
             }
 
             // Track what frame we're on, so we can call code less often
