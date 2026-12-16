@@ -16,6 +16,8 @@ UI manager asset package: stack-based view open / close, animation, child panels
 - **Code generation** `UiBindingEditor` generates strongly-typed View code from `UiBinding`.
 
 > The method is `CloseViewAndNotify`, there is no `CloseAndNotify`; argument order is "view to close, view to receive, args".
+>
+> Animation time bases are intentionally not unified (each semantics stands on its own): `Slideshow` easing and auto-play use `Time.deltaTime` and pause with `Time.timeScale`, while `CircularScrollList` snapping uses `Time.unscaledTime` and keeps playing while paused.
 
 ## Features
 
@@ -155,15 +157,15 @@ IReadOnlyDictionary<Type, List<IUiView>> GetChildrenByType<TParent>();
 /// <summary>Get the parent view of a child.</summary>
 TParent GetParentOf<TParent>(IUiView child);
 
-/// <summary>Remove a child view (destroy countdown in cache or immediate destroy based on AutoDestroy).</summary>
+/// <summary>Remove a child view (destroy countdown in cache or immediate destroy based on AutoDestroy); plays the child's own exit animation, returns false when cancelled by a reopen.</summary>
 UniTask<bool> RemoveChild<TParent, TChild>(TChild child);
 
-/// <summary>Remove all children of a type / under the parent.</summary>
+/// <summary>Remove all children of a type / under the parent; each plays its exit animation before closing, a child reopened during its animation is kept open.</summary>
 UniTask RemoveChildren<TParent, TChild>();
 UniTask RemoveAllChild<TParent>();
 
-/// <summary>Let a child view close itself (call from child Logic).</summary>
-bool RemoveSelf(IUiView child);
+/// <summary>Let a child view close itself (call from child Logic); plays the child's own exit animation.</summary>
+UniTask<bool> RemoveSelf(IUiView child);
 
 /// <summary>Refresh child view data (reuses the IUiEnable contract).</summary>
 void RefreshChild<TParent, TChild, TArgs1>(TChild child, TArgs1 a1);

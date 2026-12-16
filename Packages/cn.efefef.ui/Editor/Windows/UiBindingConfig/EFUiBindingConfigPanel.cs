@@ -45,7 +45,15 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
         public override void LoadWindowData()
         {
-            BindConfig(UiBindingConfig.Instance);
+            UiBindingConfig config = UiBindingConfig.Instance;
+            if (!config)
+            {
+                //  配置资产缺失且无法自动创建（如配置目录只读）：解绑，避免面板继续编辑上一份资产
+                UnbindConfig();
+                return;
+            }
+
+            BindConfig(config);
             _atlasFolder = FindConfigProperty("_atlasFolder");
             _uiPrefabPath = FindConfigProperty("_uiPrefabPath");
             _uiCodePath = FindConfigProperty("_uiCodePath");
@@ -56,6 +64,12 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
 
         protected override void OnPanelGUI()
         {
+            if (SerializedConfig == null)
+            {
+                EditorGUILayout.HelpBox(LC.Combine("Ui.ConfigNotExist"), MessageType.Warning);
+                return;
+            }
+
             SerializedConfig.Update();
 
             using var changeCheckScope = new EditorGUI.ChangeCheckScope();

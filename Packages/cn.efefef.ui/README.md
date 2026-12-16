@@ -16,6 +16,8 @@ UI 管理器资产包：View 栈式打开 / 关闭、动画、子面板与 UGUI 
 - **代码生成** `UiBindingEditor` 从 `UiBinding` 生成强类型 View 代码。
 
 > 方法名是 `CloseViewAndNotify`，不存在 `CloseAndNotify`；参数顺序为「关闭的视图, 接收的视图, 参数」。
+>
+> 动画时间基准有意不统一（各自语义成立）：`Slideshow` 的缓动与自动轮播用 `Time.deltaTime`，随 `Time.timeScale` 暂停；`CircularScrollList` 的吸附动画用 `Time.unscaledTime`，暂停时仍会播完。
 
 ## 特性
 
@@ -155,15 +157,15 @@ IReadOnlyDictionary<Type, List<IUiView>> GetChildrenByType<TParent>();
 /// <summary>取子面板的父 View</summary>
 TParent GetParentOf<TParent>(IUiView child);
 
-/// <summary>移除指定子面板（按 AutoDestroy 决定回缓存倒计时或立即销毁）</summary>
+/// <summary>移除指定子面板（按 AutoDestroy 决定回缓存倒计时或立即销毁）；按子面板自身动画设置播放退场动画，动画期间被重新打开取消时返回 false</summary>
 UniTask<bool> RemoveChild<TParent, TChild>(TChild child);
 
-/// <summary>移除父面板下某类型 / 全部子面板</summary>
+/// <summary>移除父面板下某类型 / 全部子面板；逐个播放退场动画后关闭，动画期间被重新打开的子面板会放弃关闭并保留</summary>
 UniTask RemoveChildren<TParent, TChild>();
 UniTask RemoveAllChild<TParent>();
 
-/// <summary>子面板自行关闭（子面板 Logic 中调用）</summary>
-bool RemoveSelf(IUiView child);
+/// <summary>子面板自行关闭（子面板 Logic 中调用）；按子面板自身动画设置播放退场动画</summary>
+UniTask<bool> RemoveSelf(IUiView child);
 
 /// <summary>主动刷新子面板数据（复用 IUiEnable 契约）</summary>
 void RefreshChild<TParent, TChild, TArgs1>(TChild child, TArgs1 a1);

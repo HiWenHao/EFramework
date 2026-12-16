@@ -289,10 +289,10 @@ namespace EasyFramework.Ui
         /// <para>Remove a child view (destroy countdown in cache or immediate destroy based on AutoDestroy).</para>
         /// </summary>
         /// <remarks>
-        /// 同步关闭、<b>不播放退场动画</b>（<c>CloseViewReverseAnimation</c> 与 <c>UiAnimationConfig</c> 被忽略）；
-        /// 需要退场动画请改用 <c>CloseView(child)</c>，它走 <see cref="CloseChildWithAnim"/>。
+        /// 走 <see cref="CloseChildWithAnim"/>：按子面板自身的 <c>ViewAnimationType</c> + <c>CloseViewReverseAnimation</c>
+        /// + <c>UiAnimationConfig</c> 决定是否播放退场动画，动画播完才真正关闭；动画期间被重新打开取消时返回 false。
         /// </remarks>
-        public UniTask<bool> RemoveChild<TParent, TChild>(TChild child)
+        public async UniTask<bool> RemoveChild<TParent, TChild>(TChild child)
             where TParent : IUiView
             where TChild : IUiChildView
         {
@@ -300,18 +300,17 @@ namespace EasyFramework.Ui
             if (parent == null || child == null ||
                 !_childViewDic.TryGetValue(parent, out var collection) ||
                 !collection.All.Contains(child))
-                return UniTask.FromResult(false);
+                return false;
 
-            CloseChildView(child);
-            return UniTask.FromResult(true);
+            return await CloseChildWithAnim(child);
         }
 
         /// <summary>
         /// 移除父面板下某类型的全部子面板
         /// <para>Remove all children of a given type under the parent.</para>
         /// </summary>
-        /// <remarks>同步关闭、不播放退场动画；需要退场动画请对每个子面板调用 <c>CloseView(child)</c>。</remarks>
-        public UniTask RemoveChildren<TParent, TChild>()
+        /// <remarks>逐个播放退场动画后关闭（判定口径同 <see cref="RemoveChild{TParent,TChild}"/>），按添加顺序依次进行；动画期间被重新打开的子面板会放弃关闭并保留。</remarks>
+        public async UniTask RemoveChildren<TParent, TChild>()
             where TParent : IUiView
             where TChild : IUiChildView
         {
@@ -322,19 +321,17 @@ namespace EasyFramework.Ui
                 var snapshot = new List<IUiView>(list);
                 for (int i = 0; i < snapshot.Count; i++)
                 {
-                    CloseChildView(snapshot[i]);
+                    await CloseChildWithAnim(snapshot[i]);
                 }
             }
-
-            return UniTask.CompletedTask;
         }
 
         /// <summary>
         /// 移除父面板下全部子面板
         /// <para>Remove all children under the parent.</para>
         /// </summary>
-        /// <remarks>同步关闭、不播放退场动画；需要退场动画请对每个子面板调用 <c>CloseView(child)</c>。</remarks>
-        public UniTask RemoveAllChild<TParent>() where TParent : IUiView
+        /// <remarks>逐个播放退场动画后关闭（判定口径同 <see cref="RemoveChild{TParent,TChild}"/>），按添加顺序依次进行；动画期间被重新打开的子面板会放弃关闭并保留。</remarks>
+        public async UniTask RemoveAllChild<TParent>() where TParent : IUiView
         {
             TParent parent = GetView<TParent>();
             if (parent != null && _childViewDic.TryGetValue(parent, out var collection))
@@ -342,26 +339,25 @@ namespace EasyFramework.Ui
                 var snapshot = new List<IUiView>(collection.All);
                 for (int i = 0; i < snapshot.Count; i++)
                 {
-                    CloseChildView(snapshot[i]);
+                    await CloseChildWithAnim(snapshot[i]);
                 }
             }
-
-            return UniTask.CompletedTask;
         }
 
         /// <summary>
         /// 子面板自行关闭（子面板 Logic 中调用）
         /// <para>Let a child view close itself (call from child Logic).</para>
         /// </summary>
-        /// <remarks>同步关闭、不播放退场动画；需要退场动画请改用 <c>CloseView(child)</c>。</remarks>
-        public bool RemoveSelf(IUiView child)
+        /// <remarks>
+        /// 走 <see cref="CloseChildWithAnim"/>：按子面板自身的动画设置决定是否播放退场动画；动画期间被重新打开取消时返回 false。
+        /// </remarks>
+        public async UniTask<bool> RemoveSelf(IUiView child)
         {
             if (child == null || !_childParentDic.TryGetValue(child, out var parent))
                 return false;
             if (!_childViewDic.TryGetValue(parent, out var collection) || !collection.All.Contains(child))
                 return false;
-            CloseChildView(child);
-            return true;
+            return await CloseChildWithAnim(child);
         }
 
         /// <summary>
@@ -384,10 +380,15 @@ namespace EasyFramework.Ui
         /// 播放退场动画后关闭子面板（供 CloseView(instance) 走子面板路径时调用）
         /// <para>Close a child after playing the exit animation (used by CloseView(instance) for child views).</para>
         /// </summary>
-        /// <returns>是否真的执行了关闭；动画被重新打开取消时返回 false<para>Whether the close actually ran; false when canceled by a reopen</para></returns>
+        /// <returns>是否真的执行了关闭；动画被重新打开取消、或子面板已不在子面板索引里时返回 false<para>Whether the close actually ran; false when canceled by a reopen or when the child is no longer registered</para></returns>
         private async UniTask<bool> CloseChildWithAnim(IUiView child, bool callDisable = true)
         {
             if (child == null)
+                return false;
+
+            // 已不在子面板索引里（被其它路径先关闭 / 父面板级联销毁）：放弃本次关闭。
+            // 批量移除逐个 await 退场动画，期间外部可能先关掉后面的子面板；重复关闭会把同一实例二次登记进缓存。
+            if (_childParentDic == null || !_childParentDic.ContainsKey(child))
                 return false;
 
             if (child.Binding == null)
@@ -441,6 +442,10 @@ namespace EasyFramework.Ui
                 RestoreTransformIfNoActiveAnimation(child, startPosition, startScale, cts);
                 return false;
             }
+
+            // 动画期间子面板已不在索引里（父面板级联销毁 / 外部清理 / Quit 置空索引）：不再二次关闭
+            if (_childParentDic == null || !_childParentDic.ContainsKey(child))
+                return false;
 
             CloseChildView(child, callDisable);
             return true;

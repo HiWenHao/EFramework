@@ -671,6 +671,14 @@
         "[ UiManager ] [ UiBindingEditor ] Generation aborted: the button event marker region in existing Logic [{0}] is incomplete or out of order (Start={1}, End={2}). Restore the marker lines, or delete the Logic file and regenerate.",
         "[ UiManager ] [ UiBindingEditor ] 生成已终止：存量 Logic [{0}] 的按钮事件标记区不完整或顺序错误（Start={1}, End={2}）。请补回标记行，或删除该 Logic 文件重新生成。"
       ]
+    },
+    {
+      "name": "Ui.ConfigNotExist",
+      "desc": "UI 绑定配置资产缺失提示",
+      "array": [
+        "UI binding config asset (UiBindingConfig) was not found and could not be created. The config folder may be read-only; create the asset manually or fix the folder, then reopen this panel.",
+        "未找到 UI 绑定配置资产（UiBindingConfig），且无法自动创建。配置目录可能只读，请手动创建该资产或修复目录后重新打开本面板。"
+      ]
     }
   ]
 }
