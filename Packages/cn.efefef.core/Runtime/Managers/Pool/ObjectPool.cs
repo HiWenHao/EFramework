@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-04-30 14:22:14
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-16 10:45:00
  * ScriptVersion:   0.1
  * ===============================================
  */
@@ -32,6 +32,9 @@ namespace EasyFramework.Pool
         private readonly ConcurrentStack<T> _stack;
         // 保护"检查上限 + 入栈"的原子性（多线程 Recycle） / Guards the atomicity of limit-check plus push (multi-thread Recycle)
         private readonly object _gate = new object();
+        // 在池实例集合：重复归还检测（C03-24），与 _gate 同锁维护
+        // Set of instances currently inside the pool: double-return detection (C03-24), maintained under the same _gate
+        private readonly System.Collections.Generic.HashSet<T> _inPool = new System.Collections.Generic.HashSet<T>();
 
         /// <summary>
         /// 通用对象池，可用于任何 class 类型。
@@ -57,7 +60,15 @@ namespace EasyFramework.Pool
         /// </summary>
         public T Get()
         {
-            return _stack.TryPop(out var item) ? item : _factory();
+            if (_stack.TryPop(out var item))
+            {
+                lock (_gate)
+                {
+                    _inPool.Remove(item);
+                }
+                return item;
+            }
+            return _factory();
         }
 
         /// <summary>
@@ -73,12 +84,22 @@ namespace EasyFramework.Pool
 
             _reset?.Invoke(item);
 
-            // 检查上限与入栈必须在同一把锁内，否则并发 Recycle 会一起通过检查而超过 _maxSize
+            // 检查上限、判重与入栈必须在同一把锁内，否则并发 Recycle 会一起通过检查而超过 _maxSize；
+            // 同一实例二次归还会被压栈两次，之后两次 Get 拿到同一实例造成数据串扰（C03-24）
             // 重置回调保持在锁外执行，避免用户代码在锁内造成重入
             lock (_gate)
             {
+                if (_inPool.Contains(item))
+                {
+                    UnityEngine.Debug.LogWarning($"[Pool] Double return ignored: {item.GetType().Name}");
+                    return;
+                }
+
                 if (_stack.Count < _maxSize)
+                {
                     _stack.Push(item);
+                    _inPool.Add(item);
+                }
             }
         }
 
@@ -88,7 +109,12 @@ namespace EasyFramework.Pool
         /// </summary>
         public void Clear()
         {
-            _stack.Clear();
+            // C03-23：与 Recycle 的"检查上限 + 入栈"同锁，否则交错执行时结果不可预期
+            lock (_gate)
+            {
+                _stack.Clear();
+                _inPool.Clear();
+            }
         }
     }
 }

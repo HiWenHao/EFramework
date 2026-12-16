@@ -4,7 +4,7 @@
  * Author:			Alvin8412
  * CreationTime:	2026-05-10 19:09:43
  * ModifyAuthor:	Alvin5100
- * ModifyTime:		2026-12-08 14:48:21
+ * ModifyTime:		2026-12-16 10:45:00
  * ScriptVersion:	0.1
  * ===============================================
  */
@@ -17,7 +17,7 @@ namespace EasyFramework.Pool
     /// GameObject 对象池接口，扩展自 IPool&lt;GameObject&gt;
     /// <para>GameObject pool interface, extending IPool&lt;GameObject&gt;.</para>
     /// </summary>
-    public interface IGameObjectPool : IPool<GameObject>, IClearablePool
+    public interface IGameObjectPool : IPool<GameObject>, IClearablePool, System.IDisposable
     {
         /// <summary>
         /// 空闲对象数量

@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-04-30 14:22:56
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-16 10:45:00
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -457,6 +457,10 @@ namespace EasyFramework.Pool
             _disposed = true;
             _releaseRequested = false;
             _retainCount = 0;
+            // C03-19：销毁后 TotalCount/ActiveCount 仍返回旧值，与 IsAlive == false 矛盾；
+            // 按 DestroyRoot 之后的实际残留（脱到场景根的活跃对象）校正计数
+            _activeCount = _active.Count;
+            _aliveCount = _active.Count + _stack.Count;
 
             DestroyRoot();
 

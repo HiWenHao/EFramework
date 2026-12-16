@@ -6,7 +6,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-06-17 16:31:29
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-16 10:45:00
  * Version:       2.0
  * ===============================================
  */
@@ -60,6 +60,12 @@ public sealed partial class EFC : MonoBehaviour
     // 框架生命周期令牌源：Initialize 重建、QuitGames 取消，用于取消在途的异步任务
     // Framework lifetime token source: rebuilt on Initialize, cancelled on QuitGames to abort in-flight tasks
     private static volatile CancellationTokenSource _lifetimeCts;
+
+    // 生命周期令牌的缓存值（C03-32）：CancellationToken 是值类型，缓存后读取不受 CTS Dispose 影响；
+    // RebuildLifetime / CancelLifetime 在锁内同步维护，公开属性只读此字段
+    // Cached value of the lifetime token (C03-32): CancellationToken is a value type, so reads
+    // survive CTS disposal; maintained under the lock by RebuildLifetime / CancelLifetime
+    private static CancellationToken _lifetimeToken = CancellationToken.None;
 
     // 框架宿主实例；使用 Unity 重载 == 判定 fake-null
     // Framework host instance; uses Unity overloaded == for fake-null detection
@@ -377,21 +383,30 @@ public sealed partial class EFC : MonoBehaviour
     // Rebuilds the lifetime token source; the cancelled old instance can then be released
     private static void RebuildLifetime()
     {
-        var old = _lifetimeCts;
-        _lifetimeCts = new CancellationTokenSource();
-        if (old == null) return;
-        old.Cancel();
-        old.Dispose();
+        lock (LockObj)
+        {
+            var old = _lifetimeCts;
+            _lifetimeCts = new CancellationTokenSource();
+            // C03-32：锁内同步缓存 Token 值，公开属性读值类型不触碰已 Dispose 的 CTS
+            _lifetimeToken = _lifetimeCts.Token;
+            if (old == null) return;
+            old.Cancel();
+            old.Dispose();
+        }
     }
 
     // 取消生命周期：框架退出时让所有绑定 LifetimeToken 的异步任务立刻终止
     // Cancels the lifetime so all tasks bound to LifetimeToken abort immediately on teardown
     private static void CancelLifetime()
     {
-        var cts = _lifetimeCts;
-        if (cts == null || cts.IsCancellationRequested)
-            return;
-        cts.Cancel();
+        lock (LockObj)
+        {
+            var cts = _lifetimeCts;
+            if (cts == null || cts.IsCancellationRequested)
+                return;
+            cts.Cancel();
+            // Cancel 后缓存值即处于取消态，无需重读 Token（避免与 Dispose 竞争）
+        }
     }
 
     // 恢复驱动：先确保宿主真实存在，再置运行标志，避免"标志为真但帧泵不存在"

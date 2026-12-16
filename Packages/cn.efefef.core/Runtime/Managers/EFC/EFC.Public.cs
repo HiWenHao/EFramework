@@ -5,7 +5,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2022-06-17 16:31:29
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 14:48:21
+ * ModifyTime:      2026-12-16 10:45:00
  * Version:         2.0
  * ===============================================
  */
@@ -56,7 +56,16 @@ public sealed partial class EFC
     /// <para>Framework lifetime token: renewed on Initialize, canceled on QuitGames.
     /// Pass to UniTask waits so pending tasks abort instead of resuming after teardown.</para>
     /// </summary>
-    public static CancellationToken LifetimeToken => _lifetimeCts?.Token ?? CancellationToken.None;
+    public static CancellationToken LifetimeToken
+    {
+        get
+        {
+            // C03-32：RebuildLifetime / CancelLifetime 会在锁内 Cancel + Dispose 旧的 CTS，
+            // 工作线程读 Token 撞上已 Dispose 的实例会抛 ObjectDisposedException。
+            // 缓存 Token 值到字段（值类型，读取无生命周期问题）后原 CTS 可安全释放。
+            return _lifetimeToken;
+        }
+    }
 
     #endregion
 

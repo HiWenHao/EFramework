@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-01 21:26:21
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-16 10:45:00
  * ScriptVersion: 0.4
  * ===============================================
  */
@@ -85,7 +85,19 @@ namespace EasyFramework.Managers.Assets
 
             var key = new CacheKey(path, typeof(T));
             if (_assetsDictionary.TryGetValue(key, out var assetsObject))
-                return assetsObject as T;
+            {
+                // C03-28：缓存对象可能已被外部卸载成 fake-null —— 死条目不移除的话，
+                // 此后每次 Load 都命中死条目永远失败。命中即校验，失效则移除后走重新加载。
+                if (assetsObject == null)
+                {
+                    _assetsDictionary.Remove(key);
+                    Log($"Cache entry for '{path}' was destroyed externally, reloading.");
+                }
+                else
+                {
+                    return assetsObject as T;
+                }
+            }
 
             T asset = Resources.Load<T>(path);
             if (asset == null)
@@ -109,12 +121,22 @@ namespace EasyFramework.Managers.Assets
 
             var key = new CacheKey(path, typeof(T));
             if (_assetsDictionary.TryGetValue(key, out var existing))
-                return existing as T;
+            {
+                // C03-28：异步路径与同步路径同规则——命中死条目（fake-null）先移除再重新加载
+                if (existing == null)
+                {
+                    _assetsDictionary.Remove(key);
+                    Log($"Cache entry for '{path}' was destroyed externally, reloading async.");
+                }
+                else
+                {
+                    return existing as T;
+                }
+            }
 
             var asyncOp = Resources.LoadAsync<T>(path);
             // 尊重调用方取消，避免取消后仍继续加载并写入缓存
             await asyncOp.ToUniTask(cancellationToken: token);
-            token.ThrowIfCancellationRequested();
 
             if (asyncOp.asset == null)
             {

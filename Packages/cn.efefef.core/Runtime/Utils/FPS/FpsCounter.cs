@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-11-14 11:12:28
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:48:21
+ * ModifyTime:    2026-12-16 10:45:00
  * ScriptVersion: 0.1
  * ===============================================
 */
@@ -82,6 +82,11 @@ namespace EasyFramework
 
         public void Update(float realElapseSeconds)
         {
+            // C01-029：NaN / 负时间会永久毒化计数器（NaN 累加后 _timeLeft <= 0 永远为 false 的反面：
+            // _accumulator 变 NaN 后 _currentFps 恒为 NaN）。非法输入直接丢弃本帧。
+            if (float.IsNaN(realElapseSeconds) || realElapseSeconds < 0f)
+                return;
+
             _frames++;
             _accumulator += realElapseSeconds;
             _timeLeft -= realElapseSeconds;

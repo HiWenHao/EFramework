@@ -6,7 +6,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-12-02 10:42:28
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-09 10:00:00
+ * ModifyTime:    2026-12-16 10:45:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -68,6 +68,8 @@ namespace EasyFramework
         public static void WriteAllBytesAtomic(string path, byte[] data, bool keepTempOnFailure = true)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentException("Path cannot be empty.", nameof(path));
+            // C01-031：data 为 null 时 stream.Write(data, 0, 0) 不抛，但会产出 0 字节空文件并原子替换目标 —— 静默损坏
+            if (data == null) throw new ArgumentNullException(nameof(data), "Data cannot be null.");
 
             string tempPath = BuildTempPath(path);
             try

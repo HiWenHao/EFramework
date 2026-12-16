@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2022-07-15 10:43:32
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 14:59:51
+ * ModifyTime:    2026-12-15 16:30:00
  * Version:       0.1
  * ===============================================
  */
@@ -256,16 +256,37 @@ namespace EasyFramework.Managers
         /// <para>文件名字，请带着后缀,例如: .wav</para></param>
         public AudioClip GetAudioClipWithPath(string filePath, string name)
         {
-            if (!filePath.StartsWith(Application.persistentDataPath) && !filePath.StartsWith(Application.dataPath))
-            {
-                D.Warning(
-                    "This only supports files that are stored using Unity's Application data path. \nTo load bundled resources use 'Resources.Load(\"filename\") typeof(AudioClip)' method. \nhttps://docs.unity3d.com/ScriptReference/Resources.Load.html");
-                return null;
-            }
-
+            // C03-14：原实现只做 StartsWith 前缀判断，persistentDataPath + "/../任意目录" 可绕过；
+            // 且 name 含 ../ 或为绝对路径时不受约束。改为 GetFullPath 规范化后比较：
+            // 允许（a）目标落在 persistentDataPath / dataPath 之下，或（b）filePath 本身在许可根下且目标在 filePath 之下。
+            // 规范化与读取同入 try：name 为 null / 路径含非法字符时与旧行为一致走 catch 返回 null，不向外抛
             try
             {
-                byte[] fileBytes = File.ReadAllBytes(Path.Combine(filePath, name));
+                string fullFilePath = Path.GetFullPath(filePath);
+                string fullTarget = Path.GetFullPath(Path.Combine(filePath, name));
+                string persistentRoot = Path.GetFullPath(Application.persistentDataPath);
+                string dataRoot = Path.GetFullPath(Application.dataPath);
+
+                bool targetUnderRoot =
+                    fullTarget.StartsWith(persistentRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || fullTarget.StartsWith(dataRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || fullTarget == persistentRoot
+                    || fullTarget == dataRoot;
+                bool fileUnderRoot =
+                    fullFilePath.StartsWith(persistentRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || fullFilePath.StartsWith(dataRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+                bool targetUnderFile =
+                    fullTarget.StartsWith(fullFilePath + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || fullTarget == fullFilePath;
+
+                if (!(targetUnderRoot || (fileUnderRoot && targetUnderFile)))
+                {
+                    D.Warning(
+                        "This only supports files that are stored using Unity's Application data path. \nTo load bundled resources use 'Resources.Load(\"filename\") typeof(AudioClip)' method. \nhttps://docs.unity3d.com/ScriptReference/Resources.Load.html");
+                    return null;
+                }
+
+                byte[] fileBytes = File.ReadAllBytes(fullTarget);
                 return ByteArrayToAudioClip(fileBytes, name);
             }
             catch (Exception e)
@@ -303,8 +324,20 @@ namespace EasyFramework.Managers
             ushort channels = BitConverter.ToUInt16(fileBytes, 22);
             int sampleRate = BitConverter.ToInt32(fileBytes, 24);
             ushort bitDepth = BitConverter.ToUInt16(fileBytes, 34);
-            int headerOffset = 16 + 4 + subchunk1 + 4;
+            // C03-10：subchunk1 直接来自文件字节，畸形数据会让 headerOffset 溢出 int 或越界，
+            // BitConverter.ToInt32 在 ValidateWavDataSize 之前就崩 —— 用 long 计算并先校验头边界
+            long headerOffsetLong = 16L + 4L + subchunk1 + 4L;
+            if (headerOffsetLong < 0 || headerOffsetLong + 4 > fileBytes.Length)
+                throw new Exception(
+                    $"Invalid wav header: subchunk1 size {subchunk1} pushes the data header offset to {headerOffsetLong}, outside the {fileBytes.Length}-byte buffer.");
+            int headerOffset = (int)headerOffsetLong;
             int subchunk2 = BitConverter.ToInt32(fileBytes, headerOffset);
+            // C03-11：channels / sampleRate 非法值会让 AudioClip.Create 抛原生 ArgumentException，
+            // 与本方法统一抛 Exception 的约定不符且报错误导 —— 提前校验给出明确信息
+            if (channels < 1)
+                throw new Exception($"Invalid wav header: channels {channels} must be at least 1.");
+            if (sampleRate <= 0)
+                throw new Exception($"Invalid wav header: sample rate {sampleRate} must be positive.");
             float[] data = bitDepth switch
             {
                 8 => Convert8BitByteArrayToAudioClipData(fileBytes, headerOffset, subchunk2),
@@ -558,21 +591,19 @@ namespace EasyFramework.Managers
         // 浮点采样转 16 位 PCM 字节数组 / Converts float samples to a 16-bit PCM byte array
         private byte[] ConvertAudioClipDataToInt16ByteArray(float[] data)
         {
-            MemoryStream dataStream = new MemoryStream();
-            int x = sizeof(Int16);
-            Int16 maxValue = Int16.MaxValue;
-            int i = 0;
-            while (i < data.Length)
+            // C03-06：Convert.ToInt16 是 checked 语义，采样值 > 1.0 时抛 OverflowException → 改为饱和截断
+            // C03-07：原实现每采样一次 BitConverter.GetBytes + MemoryStream.Write（1 分钟 48kHz 立体声 = 576 万次小分配）
+            // → 预分配目标数组后直接按小端写入，零额外分配
+            byte[] bytes = new byte[data.Length * sizeof(short)];
+            const float maxValue = short.MaxValue;
+            for (int i = 0; i < data.Length; i++)
             {
-                dataStream.Write(BitConverter.GetBytes(Convert.ToInt16(data[i] * maxValue)), 0, x);
-                ++i;
+                short sample = (short)Mathf.Clamp(data[i] * maxValue, short.MinValue, short.MaxValue);
+                int offset = i * sizeof(short);
+                bytes[offset] = (byte)(sample & 0xFF);
+                bytes[offset + 1] = (byte)((sample >> 8) & 0xFF);
             }
 
-            byte[] bytes = dataStream.ToArray();
-            // Validate converted bytes
-            if (data.Length * x != bytes.Length)
-                D.Error($"Unexpected float[] to Int16 to byte[] size: {data.Length * x} == {bytes.Length}");
-            dataStream.Dispose();
             return bytes;
         }
 
@@ -745,7 +776,10 @@ namespace EasyFramework.Managers
         {
             Vector3 dis = target.position - observer.position;
 
-            float angleAcos = Mathf.Acos(Vector3.Dot(dis.normalized, observer.forward)) * Mathf.Rad2Deg;
+            // C03-08：点积因浮点误差可能略超 ±1，Acos 会返回 NaN 且 NaN < x 恒 false ——
+            // 目标正好在正前方时扇形判定反而失效，必须先 clamp
+            float dot = Mathf.Clamp(Vector3.Dot(dis.normalized, observer.forward), -1f, 1f);
+            float angleAcos = Mathf.Acos(dot) * Mathf.Rad2Deg;
 
             if (angleAcos < angle * 0.5f && dis.magnitude < radius)
             {
@@ -770,15 +804,24 @@ namespace EasyFramework.Managers
             RenderTexture prevActive = RenderTexture.active;
 
             RenderTexture rt = new RenderTexture(width, height, 16);
+            // C03-13：tex2D 声明在 try 外；ReadPixels/Apply 抛异常时在 catch 中销毁，避免泄漏一张 GPU 纹理
+            Texture2D tex2D = null;
             try
             {
                 camera.targetTexture = rt;
                 camera.Render();
                 RenderTexture.active = rt;
-                Texture2D tex2D = new Texture2D(width, height);
+                tex2D = new Texture2D(width, height);
                 tex2D.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 tex2D.Apply();
                 return tex2D;
+            }
+            catch
+            {
+                // 异常路径：纹理已创建但不会返回给调用方，销毁防止 GPU 泄漏
+                if (tex2D != null)
+                    Object.Destroy(tex2D);
+                throw;
             }
             finally
             {
