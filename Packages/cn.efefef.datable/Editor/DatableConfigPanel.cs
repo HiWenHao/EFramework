@@ -3,8 +3,8 @@
  * Describe:        Excel表配置面板, 简化配表和生成数据等繁琐内容
  * Author:          Alvin8412
  * CreationTime:    2026-07-14 17:51:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-10-21 14:55:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-16 11:45:00
  * ScriptVersion:   0.3
  * ================================================
  */
@@ -266,8 +266,7 @@ namespace EasyFramework.Dataable
                 if (File.Exists(path))
                     EditorUtility.OpenWithDefaultApp(path);
                 else
-                    D.Warning(LC.Tr("[ DatableConfigPanel ] 文件不存在，无法打开：{0}",
-                        "[ DatableConfigPanel ] File does not exist, cannot open: {0}", path));
+                    D.Warning(LC.Format("Datable.FileDoesNotExistCannot", path));
             }
 
             EditorGUILayout.EndHorizontal();
@@ -279,9 +278,7 @@ namespace EasyFramework.Dataable
             string root = _config?.ResolveSourcePath();
             if (string.IsNullOrEmpty(root) || !File.Exists(absolutePath))
             {
-                D.Warning(LC.Tr("[ DatableConfigPanel ] 无法生成：文件不存在或未配置源路径：{0}",
-                    "[ DatableConfigPanel ] Cannot generate: file does not exist or source path is not set: {0}",
-                    absolutePath));
+                D.Warning(LC.Format("Datable.CannotGenerateFileDoesNot", absolutePath));
                 return;
             }
 
@@ -290,19 +287,14 @@ namespace EasyFramework.Dataable
             var tableNames = EasyFramework.Edit.XlsxRowAppender.GetTableNamesByInput(relative);
             if (tableNames.Count == 0)
             {
-                D.Warning(LC.Tr("[ DatableConfigPanel ] 未在 __tables__.xlsx 中找到「{0}」对应的表定义，无法单表生成。请检查 E列 input 配置。",
-                    "[ DatableConfigPanel ] No table definition for \"{0}\" found in __tables__.xlsx; single-table generation aborted. Check the input column E.",
-                    relative));
+                D.Warning(LC.Format("Datable.NoTableDefinitionFor0", relative));
                 return;
             }
 
             if (GenerateTables(tableNames))
-                D.Log(LC.Tr("[ DatableConfigPanel ] 单表生成完成：{0}",
-                    "[ DatableConfigPanel ] Single-table generation completed: {0}", relative));
+                D.Log(LC.Format("Datable.SingleTableGenerationCompleted0", relative));
             else
-                D.Error(LC.Tr("[ DatableConfigPanel ] 单表数据刷新失败：{0}，详情见上方错误信息。",
-                    "[ DatableConfigPanel ] Single-table data refresh failed: {0}. See errors above for details.",
-                    relative));
+                D.Error(LC.Format("Datable.SingleTableDataRefreshFailed", relative));
         }
 
         // 初始化配置
@@ -412,8 +404,7 @@ namespace EasyFramework.Dataable
             string src = Path.Combine(ToolSourceDir, "DataTables");
             if (!Directory.Exists(src))
             {
-                D.Warning(LC.Tr("[ DatableConfigPanel ] 包内默认配置缺失：{0}",
-                    "[ DatableConfigPanel ] Package default configuration missing: {0}", src));
+                D.Warning(LC.Format("Datable.PackageDefaultConfigurationMissing0", src));
                 return;
             }
 
@@ -628,9 +619,7 @@ namespace EasyFramework.Dataable
                     _config = EditorUtils.LoadSettingAtPath<DatableConfig>(path);
                 else
                 {
-                    D.Warning(LC.Tr(
-                        "[ DatableConfig ] 配置未生成, 请先生成相关配置。",
-                        "[ DatableConfig ] Configuration not generated. Please generate the relevant configuration first."));
+                    D.Warning(LC.Format("Datable.ConfigurationNotGeneratedPleaseGenerate"));
                     return false;
                 }
             }
@@ -638,8 +627,7 @@ namespace EasyFramework.Dataable
             string sourcePath = _config.ResolveSourcePath();
             if (!Directory.Exists(sourcePath))
             {
-                D.Warning(LC.Tr("[ DatableConfigPanel ] Excel 源路径无效或未设置：{0}",
-                    "[ DatableConfigPanel ] Excel source path is invalid or not set: {0}", sourcePath));
+                D.Warning(LC.Format("Datable.ExcelSourcePathIsInvalid", sourcePath));
                 return false;
             }
 
@@ -647,9 +635,7 @@ namespace EasyFramework.Dataable
             string userConf = Path.Combine(ExcelFolderPath, LubanConfFileName);
             if (!File.Exists(userConf))
             {
-                D.Warning(LC.Tr("[ DatableConfigPanel ] 未找到用户配置副本：{0}，请重新打开面板以自动创建默认配置。",
-                    "[ DatableConfigPanel ] User config copy not found: {0}. Reopen the panel to auto-create the default config.",
-                    userConf));
+                D.Warning(LC.Format("Datable.UserConfigCopyNotFound", userConf));
                 return false;
             }
 
@@ -675,13 +661,10 @@ namespace EasyFramework.Dataable
                 }
                 catch (Exception e)
                 {
-                    D.Error(LC.Tr(
-                        "[ DatableConfigPanel ] 无法创建单表生成临时目录：{0}\n{1}",
-                        "[ DatableConfigPanel ] Failed to create the temporary directory for single-table generation: {0}\n{1}",
-                        tempRoot, e.Message));
+                    D.Error(LC.Format("Datable.FailedToCreateTheTemporary", tempRoot, e.Message));
                     // 根目录可能已建立、子目录才失败：此处尚未进入后续 try/finally，需主动清理
                     TryDeleteDirectory(tempRoot,
-                        LC.Tr("单表生成临时目录", "Temporary directory for single-table generation"));
+                        LC.Format("Datable.TemporaryDirectoryForSingleTable"));
                     return false;
                 }
             }
@@ -709,9 +692,7 @@ namespace EasyFramework.Dataable
                 {
                     if (!File.Exists(tablesPath))
                     {
-                        D.Error(LC.Tr("[ DatableConfigPanel ] 未找到表定义文件，无法单表生成：{0}",
-                            "[ DatableConfigPanel ] Table definition file not found, cannot generate single table: {0}",
-                            tablesPath));
+                        D.Error(LC.Format("Datable.TableDefinitionFileNotFound", tablesPath));
                         return false;
                     }
 
@@ -726,9 +707,7 @@ namespace EasyFramework.Dataable
                     string tempTables = Path.Combine(tempRoot, TablesFileName);
                     if (!XlsxRowAppender.CreateFilteredTablesWorkbook(tableFullNames, tempTables))
                     {
-                        D.Error(LC.Tr("[ DatableConfigPanel ] 精简表定义失败，本次不生成。临时表定义：{0}",
-                            "[ DatableConfigPanel ] Failed to create the filtered table definition; nothing generated. Temp definition: {0}",
-                            tempTables));
+                        D.Error(LC.Format("Datable.FailedToCreateTheFiltered", tempTables));
                         return false;
                     }
 
@@ -736,9 +715,7 @@ namespace EasyFramework.Dataable
                     confForRun = Path.Combine(tempRoot, LubanConfFileName);
                     if (!CreateTempConfig(userConf, sourcePath, tempTables, confForRun))
                     {
-                        D.Error(LC.Tr("[ DatableConfigPanel ] 临时 Luban 配置创建/改写失败，本次不生成：{0}",
-                            "[ DatableConfigPanel ] Failed to create/rewrite the temporary Luban config; nothing generated: {0}",
-                            confForRun));
+                        D.Error(LC.Format("Datable.FailedToCreateRewriteThe", confForRun));
                         return false;
                     }
 
@@ -757,9 +734,7 @@ namespace EasyFramework.Dataable
                 var result = ProcessToolkit.RunCaptured("dotnet", toolDir, args.ToArray());
                 if (result.ExitCode != 0)
                 {
-                    D.Error(LC.Tr("[ DatableConfigPanel ] Luban 执行失败，退出码 {0}。\n{1}\n{2}",
-                        "[ DatableConfigPanel ] Luban execution failed with exit code {0}.\n{1}\n{2}",
-                        result.ExitCode, result.Error, result.Output));
+                    D.Error(LC.Format("Datable.LubanExecutionFailedWithExit", result.ExitCode, result.Error, result.Output));
                     return false;
                 }
 
@@ -768,9 +743,7 @@ namespace EasyFramework.Dataable
                 // 合并回去会破坏全量生成的代码注册表。单表改的是数据内容，表结构没变，代码保持全量时的版本即可。
                 if (!isFull && !MergeOutput(outDataDir, dataDir))
                 {
-                    D.Error(LC.Tr("[ DatableConfigPanel ] 单表数据合并失败：{0} → {1}",
-                        "[ DatableConfigPanel ] Failed to merge single-table data: {0} → {1}",
-                        outDataDir, dataDir));
+                    D.Error(LC.Format("Datable.FailedToMergeSingleTable", outDataDir, dataDir));
                     return false;
                 }
 
@@ -779,7 +752,7 @@ namespace EasyFramework.Dataable
                 if (!isFull)
                 {
                     TryDeleteDirectory(tempRoot,
-                        LC.Tr("单表生成临时目录", "Temporary directory for single-table generation"));
+                        LC.Format("Datable.TemporaryDirectoryForSingleTable"));
                     tempRoot = null;
                 }
 
@@ -789,8 +762,7 @@ namespace EasyFramework.Dataable
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ DatableConfigPanel ] 生成过程异常：{0}",
-                    "[ DatableConfigPanel ] Generation failed: {0}", e));
+                D.Error(LC.Format("Datable.GenerationFailed0", e));
                 return false;
             }
             finally
@@ -798,7 +770,7 @@ namespace EasyFramework.Dataable
                 // 清理临时输出目录（含精简表定义与临时 conf）；原始 __tables__.xlsx 全程未被修改。
                 // 统一走 TryDeleteDirectory：清理失败只告警，不影响已完成的生成结果。
                 TryDeleteDirectory(tempRoot,
-                    LC.Tr("单表生成临时目录", "Temporary directory for single-table generation"));
+                    LC.Format("Datable.TemporaryDirectoryForSingleTable"));
             }
         }
 
@@ -809,9 +781,7 @@ namespace EasyFramework.Dataable
         {
             if (!Directory.Exists(sourceDir))
             {
-                D.Error(LC.Tr("[ DatableConfigPanel ] 单表产物目录不存在，无法合并：{0}",
-                    "[ DatableConfigPanel ] Single-table output directory does not exist, cannot merge: {0}",
-                    sourceDir));
+                D.Error(LC.Format("Datable.SingleTableOutputDirectoryDoes", sourceDir));
                 return false;
             }
 
@@ -868,16 +838,14 @@ namespace EasyFramework.Dataable
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ DatableConfigPanel ] 合并单表产物失败，已回滚目标目录：{0}",
-                    "[ DatableConfigPanel ] Failed to merge single-table output; the target directory was rolled back: {0}",
-                    e.Message));
+                D.Error(LC.Format("Datable.FailedToMergeSingleTable2", e.Message));
                 RollbackMerge(addedDests, overwrittenDests, overwrittenBackups, createdDirs);
                 return false;
             }
             finally
             {
                 TryDeleteDirectory(backupRoot,
-                    LC.Tr("合并备份临时目录", "Temporary directory for merge backup"));
+                    LC.Format("Datable.TemporaryDirectoryForMergeBackup"));
             }
         }
 
@@ -914,9 +882,7 @@ namespace EasyFramework.Dataable
                 }
                 catch (Exception e)
                 {
-                    D.Warning(LC.Tr("[ DatableConfigPanel ] 回滚时删除新增文件失败：{0}\n{1}",
-                        "[ DatableConfigPanel ] Failed to delete an added file during rollback: {0}\n{1}",
-                        dest, e.Message));
+                    D.Warning(LC.Format("Datable.FailedToDeleteAnAdded", dest, e.Message));
                 }
             }
 
@@ -929,9 +895,7 @@ namespace EasyFramework.Dataable
                 }
                 catch (Exception e)
                 {
-                    D.Warning(LC.Tr("[ DatableConfigPanel ] 回滚时还原文件失败：{0}\n{1}",
-                        "[ DatableConfigPanel ] Failed to restore a file during rollback: {0}\n{1}",
-                        overwrittenDests[i], e.Message));
+                    D.Warning(LC.Format("Datable.FailedToRestoreAFile", overwrittenDests[i], e.Message));
                 }
             }
 
@@ -946,9 +910,7 @@ namespace EasyFramework.Dataable
                 }
                 catch (Exception e)
                 {
-                    D.Warning(LC.Tr("[ DatableConfigPanel ] 回滚时清理空目录失败：{0}\n{1}",
-                        "[ DatableConfigPanel ] Failed to clean up an empty directory during rollback: {0}\n{1}",
-                        dir, e.Message));
+                    D.Warning(LC.Format("Datable.FailedToCleanUpAn", dir, e.Message));
                 }
             }
         }
@@ -963,9 +925,7 @@ namespace EasyFramework.Dataable
             }
             catch (Exception e)
             {
-                D.Warning(LC.Tr("[ DatableConfigPanel ] {0}清理失败，可手动删除：{1}\n{2}",
-                    "[ DatableConfigPanel ] Failed to clean up {0}; you may delete it manually: {1}\n{2}",
-                    description, dir, e.Message));
+                D.Warning(LC.Format("Datable.FailedToCleanUp0", description, dir, e.Message));
             }
         }
 
@@ -977,9 +937,7 @@ namespace EasyFramework.Dataable
             // 安全边界：该改写只用于单表生成的临时 conf，绝不覆盖用户原始 luban.conf。
             if (IsSamePath(sourceConf, targetConf))
             {
-                D.Error(LC.Tr("[ DatableConfigPanel ] 临时 conf 目标与原始配置相同，拒绝改写：{0}",
-                    "[ DatableConfigPanel ] Temporary conf target is the same as the original config; rewrite refused: {0}",
-                    targetConf));
+                D.Error(LC.Format("Datable.TemporaryConfTargetIsThe", targetConf));
                 return false;
             }
 
@@ -990,9 +948,7 @@ namespace EasyFramework.Dataable
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ DatableConfigPanel ] 读取 Luban 配置失败：{0}\n{1}",
-                    "[ DatableConfigPanel ] Failed to read the Luban config: {0}\n{1}",
-                    sourceConf, e.Message));
+                D.Error(LC.Format("Datable.FailedToReadTheLuban", sourceConf, e.Message));
                 return false;
             }
 
@@ -1018,10 +974,7 @@ namespace EasyFramework.Dataable
             // 否则临时 conf 所在目录（%TEMP%）会被当成基准，Luban 读不到数据。
             if (!ReplaceJsonFileName(ref text, "__tables__.xlsx", tempTables))
             {
-                D.Error(LC.Tr(
-                    "[ DatableConfigPanel ] 临时 conf 改写失败：配置中未找到 __tables__.xlsx 的 fileName 项。\n配置：{0}",
-                    "[ DatableConfigPanel ] Failed to rewrite the temporary conf: no __tables__.xlsx fileName entry found.\nConfig: {0}",
-                    sourceConf));
+                D.Error(LC.Format("Datable.FailedToRewriteTheTemporary", sourceConf));
                 return false;
             }
 
@@ -1031,10 +984,7 @@ namespace EasyFramework.Dataable
             var dataDirMatches = DataDirFieldRegex.Matches(text);
             if (dataDirMatches.Count != 1)
             {
-                D.Error(LC.Tr(
-                    "[ DatableConfigPanel ] 临时 conf 改写失败：配置中应有且仅有一个 dataDir，实际 {0} 个。为避免改坏多数据源配置，本次不生成。\n配置：{1}",
-                    "[ DatableConfigPanel ] Failed to rewrite the temporary conf: exactly one dataDir is expected, but {0} were found. Aborting to avoid corrupting multi-source configs.\nConfig: {1}",
-                    dataDirMatches.Count, sourceConf));
+                D.Error(LC.Format("Datable.FailedToRewriteTheTemporary2", dataDirMatches.Count, sourceConf));
                 return false;
             }
 
@@ -1050,9 +1000,7 @@ namespace EasyFramework.Dataable
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ DatableConfigPanel ] 写入临时 Luban 配置失败：{0}\n{1}",
-                    "[ DatableConfigPanel ] Failed to write the temporary Luban config: {0}\n{1}",
-                    targetConf, e.Message));
+                D.Error(LC.Format("Datable.FailedToWriteTheTemporary", targetConf, e.Message));
                 return false;
             }
         }

@@ -95,7 +95,7 @@ public interface ILauncherView
 
     /// <summary>启动失败回调，可调用 retry 重试。文案由实现方按 code 自行解析</summary>
     /// <param name="code">失败原因</param>
-    /// <param name="retry">重试回调，可为空（重试次数用尽时为空委托）</param>
+    /// <param name="retry">重试回调，可为空（重试次数用尽时为 null）</param>
     void OnError(LauncherErrorCode code, Action retry);
 }
 
@@ -153,14 +153,14 @@ public sealed class LauncherConfig : ScriptableObject
 
     // 入口
     public string EntryType = string.Empty;              // 热更入口类型全名（如 EFExample.HotfixTest）
-    public string EntryMethod = "Init";                  // 入口方法，public/private static 无参
+    public string EntryMethod = "Init";                  // 入口方法，public/private static 无参；返回 void / IEnumerator / Task / UniTask / UniTask<T> 会被等待
 }
 
 /// <summary>热更 DLL 的 SHA-256 清单，随热更资源一同下发</summary>
 public sealed class HotfixDllManifest
 {
     public const int CurrentVersion = 2;                 // 当前清单格式版本
-    public int version = CurrentVersion;                 // 运行时必须与 CurrentVersion 一致
+    public int version = 0;                              // 运行时必须与 CurrentVersion 一致；缺 version 字段解析为 0 即被拒
     public HotfixDllHashEntry[] assemblies;              // 每个热更程序集的程序集名与 SHA-256
 }
 
@@ -239,10 +239,10 @@ void LauncherBoundaryValidator.ValidateFromCommandLine();
 ## 流水线与清单
 
 - 主链 8 段状态：`Booting → Initializing → CheckingVersion → Downloading → LoadingMetadata → LoadingHotfix → Invoking → Completed`；`WaitingForConfirm` 为可选闸门，位于 `LoadingHotfix` 与 `Invoking` 之间。
-- 热更入口必须是无参 `static`（public / private 均可）：返回 `IEnumerator` / `Task` 会被等待后再标 `Completed`；返回 `UniTask` 会打 Warning 并立即完成（AOT 侧拿不到 UniTask 类型，无法等待）。
+- 热更入口必须是无参 `static`（public / private 均可）：返回 `void` 立即完成且**不打告警**；返回 `IEnumerator` / `Task` / `UniTask` / `UniTask<T>` 会被等待后再标 `Completed`（`UniTask<T>` 经反射取 `AsUniTask()`）；返回其它类型只打 Warning 并立即完成。入口必须可重入：失败后重试会再次调用 `ILauncherHook.OnBoot` 与热更入口，Launcher 不做「已调用」标记。
 - 清单校验在加载前进行：清单缺失 / 无法解析 / 版本不符 / 条目缺 `name` 或 `sha256` / 地址不一致 / 哈希不一致一律失败。
 - 配了 `HotfixManifestLocation` 却加载失败时**不会**回落到 `HotfixManifestFallback`，避免把「远端清单缺失」静默降级成通过；回退仅用于未配置 Location 的离线 / 编辑器模拟场景。
-- AOT 元数据不在 SHA-256 清单范围内：`AotMetadataDlls` 是配置直接引用的 `TextAsset`，经 `RuntimeApi.LoadMetadataForAOTAssembly` 加载，既不走 Location 的 CDN 下载路径，也不走 `Assembly.Load(byte[])`；二次加载返回非 OK 时会跳过已加载项，不误报失败。
+- AOT 元数据不在 SHA-256 清单范围内：`AotMetadataDlls` 是配置直接引用的 `TextAsset`，经 `RuntimeApi.LoadMetadataForAOTAssembly` 加载，既不走 Location 的 CDN 下载路径，也不走 `Assembly.Load(byte[])`；二次加载返回非 OK 时会跳过已加载项，不误报失败。**这是安全边界而非实现细节：`AotMetadataDlls` 当前不参与任何完整性校验**，若它与热更 DLL 被打进同一个 bundle 并随热更下发，校验强度与热更 DLL 不对称。
 
 ## 边界与注意
 
@@ -251,10 +251,13 @@ void LauncherBoundaryValidator.ValidateFromCommandLine();
 - CDN 地址唯一真源是 `ProjectConfig.ResourcesArea`（`InnerUrl` / `StandbyUrl`）；资产缺失时可能为 null，读取需判空。
 - 边界按「热更列表 + 程序集名」判定，不按包路径；`EF.Editor` 在编辑器侧，不进包体。
 - SHA-256 清单是**完整性校验，不是签名**：防下载损坏、误替换、CDN 回源错文件；无法防御能同时改写清单与 DLL 的攻击者，该威胁模型需另加公钥签名。
+- 资源地址不做 scheme / host 校验：非 https 的主 / 备地址只在 `LauncherRemoteServices` 构造时打 `D.Warning`，**不会被拒绝**（内网 http 调试需要）；主备地址不同且都非 https 时各打一条，地址为空则不打。是否强制 https、是否加 host 白名单、是否给清单加公钥签名，均属尚未落地的安全决策。
 - 配了 `HotfixManifestLocation` 却加载失败不会静默回退；`HotfixManifestFallback` 仅用于未配置 Location 的场景。
 - 打包前 `LauncherHotfixManifestBuildGate` 会重新生成清单；条目 Location 解析不到、多个条目共用同一 Location、清单资产不在 collector 中或对应多个地址，均中止出包。`Location` 过期时按 collector 的唯一实际地址自动更新并打 Warning。
+- 出包前必须手动执行一次 `EFTools/🚀 Launcher/🔄 Sync Hotfix Dll Entries`：它会补齐缺失的热更条目、**默认只补空字段**（已填的 Location / FallbackAsset 不覆盖，只在结果里标为「⚠ 保留（与规则不符）」，勾选绑定选项「覆盖已填的 Location / FallbackAsset」才会重写）、绑定 AOT 元数据（`AotMetadataDlls`；只要有一项缺失就整体不写盘，只列出缺失名）、重新生成清单。**当前版本没有构建期门禁校验 AOT 元数据是否与热更程序集同步**——`LauncherBoundaryBuildGate` 只校验热更边界，`LauncherHotfixManifestBuildGate` 只重新生成清单，两者都不检查 `AotMetadataDlls`，绑定过期不会在出包时被拦下。构建期门禁计划在 1.0.1 补齐。
 - 生成器解析 Location 与运行时一致，接受三种形态：资产路径、`SupportExtensionless` 开启时的无后缀路径、collector 的 Address；同一 Location 命中多个不同资产时直接失败。
 - 更换 YooAsset 地址规则后，生成器按新规则重新解析并更新 `HotfixManifestLocation`；旧清单 `location` 与新地址不一致时运行时明确报错。
 - `ILauncherView` 实现必须放在 AOT 程序集且只用 UGUI / TMP；`EF.UI` 在热更层，启动时不可用。
-- `ILauncherHook.OnBoot` / `ILauncherEnterConfirm.OnReadyToEnter` 未回调时按 `TimeoutSeconds` 超时失败（对应 `HookFailed` / `ConfirmFailed`）；`TimeoutSeconds <= 0` 时不启用超时，会一直等待。
+- `ILauncherHook.OnBoot` / `ILauncherEnterConfirm.OnReadyToEnter` 未回调时按 `TimeoutSeconds` 超时失败（对应 `HookFailed` / `ConfirmFailed`）；`TimeoutSeconds == 0` 时不启用超时，会一直等待（负值已在启动前被拦成 `ConfigInvalid`）。
+- 启动前会拦下取值非法的配置（`ConfigInvalid`）：`TimeoutSeconds < 0`、`DownloadingMaxNumber < 1`、`FailedTryAgain < 0`。`TimeoutSeconds == 0` 仍按「不启用超时」放行，Inspector 会打一条告警。
 - `Samples~/BootScene` 的示例需保留独立 asmdef：否则脚本掉进 `Assembly-CSharp` 并自动引用 `autoReferenced` 程序集（含 `EF.Core`），AOT 边界会被破坏。

@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-10 15:26:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-22 16:40:00
+ * ModifyTime:      2026-12-16 12:35:00
  * ScriptVersion:   1.0
  * ================================================
  */
@@ -682,9 +682,11 @@ namespace EasyFramework.Localization.Edit
             int currentGroupIndex = options.IndexOf(entry.group ?? string.Empty);
             if (currentGroupIndex < 0)
             {
-                // key 的分组不在登记表中（可能手改过 JSON）：在临时副本里补到首位，
-                // 不能改动共享列表，否则会影响其它行
-                options = new List<string>(options) { entry.group };
+                // key 的分组不在登记表中（可能手改过 JSON）：在临时副本里**插到首位**，
+                // 与下面 currentGroupIndex = 0 对应；原来的 Add 追加到末尾却把索引设 0，
+                // 会让面板显示别的分组，点一下就把 key 写错组（U14-08）
+                options = new List<string>(options);
+                options.Insert(0, entry.group);
                 currentGroupIndex = 0;
             }
 
@@ -1772,11 +1774,15 @@ namespace EasyFramework.Localization.Edit
             var issues = new List<string>();
             if (_file == null) return issues;
 
+            // U14-16：与 ValidateStatic（约 :1711）的诊断口径统一——只标记「第二次及以后出现的同名项」，
+            // 原来的 IsDuplicated 全表扫描会把首次出现的那个也标成重复（首项本身没错）。
+            // Ordinal 与 :1709 保持一致
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in _file.keys)
             {
                 if (string.IsNullOrEmpty(entry.name))
                     issues.Add($"{LC.Combine("NameIsEmpty")}");
-                else if (IsDuplicated(entry))
+                else if (!seen.Add(entry.name))
                     issues.Add($"{LC.Combine("Row")} {LC.Combine("Repetition")}: {entry.name}");
 
                 if (!entry.IsValidName())

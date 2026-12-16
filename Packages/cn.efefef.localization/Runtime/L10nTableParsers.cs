@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-30 14:30:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-05 18:44:10
+ * ModifyTime:      2026-12-16 12:35:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -127,11 +127,17 @@ namespace EasyFramework.Localization
                 if (rows == null) return false;
 
                 var result = new Dictionary<string, string>(StringComparer.Ordinal);
+                int duplicateCount = 0;
                 foreach (var row in rows)
                 {
                     if (string.IsNullOrEmpty(row?.key)) continue;
+                    // U12-11：重复 key 原本静默「后写胜」，配置里写错两次不会被发现。
+                    // 行为保持不变（仍后写胜），但汇总告警一次，避免逐条刷屏
+                    if (result.ContainsKey(row.key)) duplicateCount++;
                     result[row.key] = row.value ?? string.Empty;
                 }
+                if (duplicateCount > 0)
+                    Debug.LogWarning($"[L10n] {sourceName} 存在 {duplicateCount} 个重复 key（后写覆盖先写），请检查配置表。");
 
                 table = result;
                 return true;
@@ -186,14 +192,19 @@ namespace EasyFramework.Localization
                 if (size < 0 || size > MaxRecords) return false;
 
                 var result = new Dictionary<string, string>(size, StringComparer.Ordinal);
+                int duplicateCount = 0;
                 for (int i = 0; i < size; i++)
                 {
                     var key = buf.ReadString();
                     var value = buf.ReadString();
                     // 空 value 合法（未翻译项），保留为空串，不中断整表解析
                     if (string.IsNullOrEmpty(key)) continue;
+                    // U12-11：与 JSON 分支同口径——行为不变（后写胜），仅汇总告警
+                    if (result.ContainsKey(key)) duplicateCount++;
                     result[key] = value ?? string.Empty;
                 }
+                if (duplicateCount > 0)
+                    Debug.LogWarning($"[L10n] {sourceName} 存在 {duplicateCount} 个重复 key（后写覆盖先写），请检查配置表。");
 
                 // 强校验：标准布局应恰好耗尽全部字节；有剩余说明布局与预期不符（如 Luban 版本差异），安全拒绝
                 if (buf.Remaining != 0) return false;

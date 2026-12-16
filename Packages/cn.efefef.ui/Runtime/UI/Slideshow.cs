@@ -49,6 +49,10 @@ namespace EasyFramework.Ui
         /// <summary>元素总数 <para>Total number of elements</para></summary>
         public int ElementCount => _elementCount;
 
+        /// <summary>
+        /// 构造函数（禁止直接 new，仅由 Unity 序列化/AddComponent 创建）。
+        /// <para>Constructor (direct instantiation is forbidden; created only by Unity serialization or AddComponent).</para>
+        /// </summary>
         protected Slideshow()
         {
         }

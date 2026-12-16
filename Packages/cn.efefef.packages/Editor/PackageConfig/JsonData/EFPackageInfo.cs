@@ -3,8 +3,8 @@
  * Describe:     展示单个资源包信息
  * Author:        Alvin8412
  * CreationTime:  2026-04-14 15:41:21
- * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-05-29 23:45:00
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-16 11:40:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -84,13 +84,15 @@ namespace EasyFramework.Packages
         /// 服务器版本
         /// <para>Server version</para>
         /// </summary>
-        [SerializeField] public string ServerVersion = "0.0.1";
+        // U17-015：默认值与 core 实际版本 0.1.0 对齐。F-04 修的是 CreatePackageJson 的硬编码，
+        // 本文件未被覆盖；新建 EFPackageInfo（面板 Add / 远端目录合并）时仍会拿到错误的 0.0.1
+        [SerializeField] public string ServerVersion = "0.1.0";
 
         /// <summary>
         /// 当前版本
         /// <para>Current version</para>
         /// </summary>
-        [SerializeField] public string CurrentVersion = "0.0.1";
+        [SerializeField] public string CurrentVersion = "0.1.0";
 
         /// <summary>
         /// 待发布版本：在面板上做过版本上升、但尚未写入 package.json 的目标版本；

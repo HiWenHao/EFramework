@@ -5,8 +5,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-04-02 21:36:59
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-06 01:30:54
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-16 11:38:28
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -77,8 +77,12 @@ namespace EasyFramework.Http
         }
 
         /// <summary>
-        /// 重试策略（具体类型，便于旧代码直接访问字段）；设为 null 恢复默认
-        /// <para>Retry policy (concrete type for legacy access); null restores the default</para>
+        /// 重试策略（具体类型，便于旧代码直接访问字段）；设为 null 恢复默认。
+        /// <para>注入自定义 <see cref="IHttpRetryPolicy"/> 时本属性返回 null（类型不匹配），
+        /// 这不代表「未配置」；要读取当前生效的策略请改用 <see cref="CurrentRetryPolicy"/>。</para>
+        /// <para>Retry policy (concrete type for legacy access); null restores the default.
+        /// Returns null when a custom <see cref="IHttpRetryPolicy"/> is injected — that does not mean "unconfigured";
+        /// use <see cref="CurrentRetryPolicy"/> to read the active policy.</para>
         /// </summary>
         public HttpRetryPolicy RetryPolicy
         {
@@ -192,7 +196,12 @@ namespace EasyFramework.Http
         /// Date、X-Request-Id、traceparent 等易变头不在白名单内，因此不会影响缓存键。
         /// <para>实际缓存键 = 本白名单 ∪ 所有被判定为鉴权的头（显式登记或头名命中
         /// token/auth/session/credential/secret/key/bearer/jwt 的保守规则），后者无法被移除。</para>
-        /// <para>Default header names that participate in the cache key (case-insensitive).</para>
+        /// <para>注意：会改变响应内容、但头名不含鉴权片段的自定义默认头（如 X-App-Version、X-Platform、
+        /// X-Channel、X-Region）默认不参与缓存键。注入缓存后必须用 <see cref="AddCacheKeyHeader"/> 显式登记，
+        /// 否则不同版本 / 渠道会命中同一份响应。单次请求头（<see cref="HttpRequest.Headers"/>）不受此限制，全部入键。</para>
+        /// <para>Default header names that participate in the cache key (case-insensitive).
+        /// Custom default headers that alter responses but carry no auth fragment (X-App-Version, X-Channel, ...)
+        /// are excluded by default and must be registered via <see cref="AddCacheKeyHeader"/> when caching is enabled.</para>
         /// </summary>
         public IReadOnlyCollection<string> CacheKeyHeaderNames => _cacheKeyHeaderNames;
 
@@ -515,14 +524,28 @@ namespace EasyFramework.Http
         }
 
         /// <summary>
-        /// 一次性配置四类服务
-        /// <para>Configure all four HTTP services at once</para>
+        /// 一次性配置四类服务（整体替换，不是逐字段合并）
+        /// <para>Configure all four HTTP services at once (full replace, not a field-by-field merge)</para>
         /// </summary>
+        /// <remarks>
+        /// 包内未填的字段一律回落到默认实现，因此本方法会覆盖此前用 SetSender / SetCache /
+        /// SetRetryPolicy / SetSettings 单独注入的实现。Init 前后语义一致；Init 前被替换掉的暂存注入
+        /// 会留一条 D.Warning。只想改其中一类服务请用对应的 Set* 方法。
+        /// <para>Unset fields fall back to the package defaults, so this replaces anything previously injected via
+        /// SetSender / SetCache / SetRetryPolicy / SetSettings. Semantics are identical before and after Init;
+        /// before Init, a discarded pending bundle is logged with D.Warning. Use the Set* methods to swap one service.</para>
+        /// </remarks>
         /// <param name="services">四类服务配置包，如果为空则会回归到默认实现 <para>Services bundle, If it is empty, it will fall back to the default implementation.</para></param>
         public void Configure(HttpServices services)
         {
             if (_context == null)
             {
+                //  整体替换与 Init 后一致（Init 后 Configure 同样把未填字段回落默认）。
+                //  改成逐字段合并会让 Init 前后语义分叉，因此只补留痕，不改语义
+                //  Full replace matches the post-Init path (which also resets unset fields to defaults).
+                //  A field-by-field merge would fork pre/post-Init semantics, so only log the discard
+                if (_pending != null)
+                    D.Warning("[ HttpManager ] Configure before Init replaces the pending Set* injections (full-replace semantics, same as after Init).");
                 _pending = services;
                 return;
             }
@@ -645,13 +668,34 @@ namespace EasyFramework.Http
             if (response.IsSuccess) return;
             throw new HttpResponseException(
                 response.StatusCode,
-                $"HTTP Error: {response.Error} (Status: {response.StatusCode}, URL: {url})",
+                $"HTTP Error: {response.Error} (Status: {response.StatusCode}, URL: {SanitizeUrl(url)})",
                 response.Text);
         }
 
         #endregion
 
         #region GET 请求 / GET Requests
+
+        // GET 文本请求的公共编排：构建请求 → 缓存/发送 → 失败抛异常 → 返回完整响应。
+        // 泛型重载需要真实 StatusCode 与原始响应体，故与 GetStringAsync 共用这一份请求构造
+        // Shared GET-text orchestration. The generic overload needs the real StatusCode and raw body,
+        // so it shares this single request construction with GetStringAsync
+        private async UniTask<HttpResponse> GetTextResponseAsync(string url, Dictionary<string, string> headers,
+            int? timeout, CancellationToken token)
+        {
+            var request = new HttpRequest
+            {
+                Url = url,
+                Method = UnityWebRequest.kHttpVerbGET,
+                Headers = headers,
+                TimeoutOverride = timeout,
+                Result = HttpRequest.ResultKind.Text
+            };
+
+            var response = await ResolveAsync(request, token);
+            ThrowIfFailed(response, url);
+            return response;
+        }
 
         /// <summary>
         /// 异步 Get 请求，返回文本
@@ -665,17 +709,7 @@ namespace EasyFramework.Http
         public async UniTask<string> GetStringAsync(string url, Dictionary<string, string> headers = null,
             int? timeout = null, CancellationToken cancellationToken = default)
         {
-            var request = new HttpRequest
-            {
-                Url = url,
-                Method = UnityWebRequest.kHttpVerbGET,
-                Headers = headers,
-                TimeoutOverride = timeout,
-                Result = HttpRequest.ResultKind.Text
-            };
-
-            var response = await ResolveAsync(request, cancellationToken);
-            ThrowIfFailed(response, url);
+            var response = await GetTextResponseAsync(url, headers, timeout, cancellationToken);
             return response.Text;
         }
 
@@ -689,12 +723,14 @@ namespace EasyFramework.Http
         /// <param name="timeout">超时覆盖（秒），null 用默认<para>Timeout override in seconds, null = default</para></param>
         /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
         /// <returns>反序列化后的对象<para>Deserialized object of type T</para></returns>
+        /// <exception cref="HttpResponseException">请求失败，或响应体不是合法 JSON / 与 T 不匹配
+        /// <para>Request failed, or the body is not valid JSON / does not match T</para></exception>
         public async UniTask<T> GetAsync<T>(string url, Dictionary<string, string> headers = null,
             JsonSerializerSettings serializerSettings = null, int? timeout = null,
             CancellationToken cancellationToken = default)
         {
-            string json = await GetStringAsync(url, headers, timeout, cancellationToken);
-            return JsonConvert.DeserializeObject<T>(json, serializerSettings);
+            var response = await GetTextResponseAsync(url, headers, timeout, cancellationToken);
+            return DeserializeBody<T>(response, url, serializerSettings);
         }
 
         /// <summary>
@@ -753,6 +789,27 @@ namespace EasyFramework.Http
 
         #region POST 请求 / POST Requests
 
+        // POST JSON 请求的公共编排，与 GetTextResponseAsync 同理：让泛型重载拿到真实 StatusCode 与原始响应体
+        // Shared POST-JSON orchestration, same rationale as GetTextResponseAsync
+        private async UniTask<HttpResponse> PostJsonResponseAsync(string url, string postData,
+            Dictionary<string, string> headers, int? timeout, CancellationToken token)
+        {
+            var request = new HttpRequest
+            {
+                Url = url,
+                Method = UnityWebRequest.kHttpVerbPOST,
+                Body = Encoding.UTF8.GetBytes(postData ?? string.Empty),
+                ContentType = "application/json",
+                Headers = headers,
+                TimeoutOverride = timeout,
+                Result = HttpRequest.ResultKind.Text
+            };
+
+            var response = await ResolveAsync(request, token);
+            ThrowIfFailed(response, url);
+            return response;
+        }
+
         /// <summary>
         /// 异步 Post 请求（JSON 字符串）
         /// <para>Async POST request (raw JSON string)</para>
@@ -767,19 +824,7 @@ namespace EasyFramework.Http
             Dictionary<string, string> headers = null, int? timeout = null,
             CancellationToken cancellationToken = default)
         {
-            var request = new HttpRequest
-            {
-                Url = url,
-                Method = UnityWebRequest.kHttpVerbPOST,
-                Body = Encoding.UTF8.GetBytes(postData ?? string.Empty),
-                ContentType = "application/json",
-                Headers = headers,
-                TimeoutOverride = timeout,
-                Result = HttpRequest.ResultKind.Text
-            };
-
-            var response = await ResolveAsync(request, cancellationToken);
-            ThrowIfFailed(response, url);
+            var response = await PostJsonResponseAsync(url, postData, headers, timeout, cancellationToken);
             return response.Text;
         }
 
@@ -794,14 +839,16 @@ namespace EasyFramework.Http
         /// <param name="timeout">超时覆盖（秒），null 用默认<para>Timeout override in seconds, null = default</para></param>
         /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
         /// <returns>反序列化后的响应对象<para>Deserialized response of type T2</para></returns>
+        /// <exception cref="HttpResponseException">请求失败，或响应体不是合法 JSON / 与 T2 不匹配
+        /// <para>Request failed, or the body is not valid JSON / does not match T2</para></exception>
         public async UniTask<T2> PostJsonAsync<T1, T2>(string url, T1 postData,
             Dictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
             int? timeout = null,
             CancellationToken cancellationToken = default)
         {
             string jsonData = JsonConvert.SerializeObject(postData, serializerSettings);
-            string response = await PostJsonAsync(url, jsonData, headers, timeout, cancellationToken);
-            return JsonConvert.DeserializeObject<T2>(response, serializerSettings);
+            var response = await PostJsonResponseAsync(url, jsonData, headers, timeout, cancellationToken);
+            return DeserializeBody<T2>(response, url, serializerSettings);
         }
 
         /// <summary>
@@ -834,8 +881,13 @@ namespace EasyFramework.Http
         }
 
         /// <summary>
-        /// 异步 Post 上传文件请求
-        /// <para>Async POST file upload request</para>
+        /// 异步 Post 上传文件请求。
+        /// <para>内存注意：整个文件会被读入托管堆，表单与上传缓冲各持一份，峰值约 2× 文件大小。
+        /// 超大文件请自行分片上传（MultipartFormFileSection 不支持流）。</para>
+        /// <para>Async POST file upload request.
+        /// Memory note: the whole file is read into the managed heap and held by both the form section and the
+        /// upload buffer, peaking at roughly 2x the file size. Chunk large uploads yourself
+        /// (MultipartFormFileSection does not support streams).</para>
         /// </summary>
         /// <param name="url">请求地址<para>Request URL</para></param>
         /// <param name="filePath">本地文件路径<para>Local file path</para></param>
@@ -844,7 +896,8 @@ namespace EasyFramework.Http
         /// <param name="headers">附加请求头，可空<para>Extra headers, nullable</para></param>
         /// <param name="timeout">超时覆盖（秒），null 用默认<para>Timeout override in seconds, null = default</para></param>
         /// <param name="cancellationToken">取消令牌<para>Cancellation token</para></param>
-        /// <returns>响应文本；文件不存在或失败返回空<para>Response text; empty on missing file or failure</para></returns>
+        /// <returns>响应文本；文件不存在或失败返回空。失败时状态码与错误体只进日志，不返回给调用方
+        /// <para>Response text; empty on missing file or failure. On failure the status code and error body go to the log only</para></returns>
         public async UniTask<string> UploadFileAsync(string url, string filePath, string fieldName = "fileName",
             Dictionary<string, string> additionalFields = null, Dictionary<string, string> headers = null,
             int? timeout = null, CancellationToken cancellationToken = default)
@@ -876,7 +929,12 @@ namespace EasyFramework.Http
             }
             catch (Exception ex)
             {
-                D.Exception($"[ HttpManager ] Upload file failed: {ex.Message} (Path: {filePath})");
+                //  必须用 D.Error 而非 D.Exception：后者在 SetThrowOnException(true) 下会抛，
+                //  会破坏本方法「失败返回空」的既定契约。堆栈与状态码一并留痕，便于区分 401/500
+                //  D.Error, never D.Exception: the latter throws under SetThrowOnException(true) and would break
+                //  this method's documented "empty on failure" contract. Keep the stack and status code for triage
+                var httpEx = ex as HttpResponseException;
+                D.Error($"[ HttpManager ] Upload file failed: {ex} (Path: {filePath}, Status: {httpEx?.StatusCode ?? 0})");
                 return string.Empty;
             }
         }
@@ -946,8 +1004,9 @@ namespace EasyFramework.Http
         #region DOWNLOAD 请求 / Download Requests
 
         /// <summary>
-        /// 异步 Get 文件下载请求（返回是否成功，不抛异常）
-        /// <para>Async GET file download (returns success, no exception)</para>
+        /// 异步 Get 文件下载请求（HTTP 层失败返回 false 不抛异常；非法保存路径等请求构造期错误不在此保证内）
+        /// <para>Async GET file download (HTTP-layer failures return false without throwing; request-construction
+        /// errors such as an invalid save path are not covered by that guarantee)</para>
         /// </summary>
         /// <param name="url">请求地址<para>Request URL</para></param>
         /// <param name="savePath">本地保存路径<para>Local save path</para></param>
@@ -976,6 +1035,54 @@ namespace EasyFramework.Http
         #endregion
 
         #region 工具 / Utilities
+
+        //  异常消息里只保留 scheme://host/path，剥掉 query、fragment 与 userinfo：OSS 预签名链接、
+        //  ?access_token=、https://user:pass@host 这类凭证不能随未捕获异常进日志。
+        //  不用 GetLeftPart(UriPartial.Path)——它含整个 authority，会把 user:pass@ 一起留下。
+        //  取舍：query 里的非敏感排错信息（如 ?id=）也一并丢失。
+        //  相对 / 畸形 URL 走手工截断兜底，绝不抛异常（本方法在异常构造路径上调用）
+        //  Keep only scheme://host/path in exception messages so presigned links, ?access_token= and
+        //  https://user:pass@host never reach the log. GetLeftPart(UriPartial.Path) keeps the whole
+        //  authority including userinfo, so request the components explicitly instead.
+        //  Trade-off: non-sensitive query info (?id=) is lost too. Relative / malformed URLs fall back to a
+        //  manual cut; this must never throw because it runs while an exception is being constructed
+        private static string SanitizeUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return string.Empty;
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+                return uri.GetComponents(
+                    UriComponents.Scheme | UriComponents.Host | UriComponents.Port | UriComponents.Path,
+                    UriFormat.UriEscaped);
+
+            int cut = url.IndexOfAny(new[] { '?', '#' });
+            return cut >= 0 ? url.Substring(0, cut) : url;
+        }
+
+        //  反序列化失败收敛为 HttpResponseException：服务端返回 200 + HTML（网关错误页 / 强制门户）
+        //  或字段类型不匹配时，业务的 catch (HttpResponseException) 才能命中。
+        //  StatusCode 填真实 HTTP 码（0 在本框架里保留给传输层错误，填 0 会误导）；
+        //  serializerSettings 原样透传，不覆盖调用方意图
+        //  Reduce deserialization failures to HttpResponseException so business catch blocks work on 200 + HTML
+        //  (gateway error page / captive portal) or type mismatches. StatusCode carries the real HTTP code
+        //  (0 is reserved for transport errors). serializerSettings is passed through untouched
+        private static T DeserializeBody<T>(HttpResponse response, string url, JsonSerializerSettings settings)
+        {
+            try
+            {
+                return JsonConvert.DeserializeObject<T>(response.Text, settings);
+            }
+            catch (Exception ex) when (ex is JsonException || ex is ArgumentNullException)
+            {
+                //  ArgumentNullException 来自 response.Text 为 null（自定义 IHttpSender 可以返回 null），
+                //  它不是 JsonException，漏掉会让这个可替换边界上的坏响应逃逸成未收敛异常
+                //  ArgumentNullException comes from a null response.Text (a custom IHttpSender may return null);
+                //  it is not a JsonException, so omitting it lets a bad response escape unconverted
+                throw new HttpResponseException(
+                    response.StatusCode,
+                    $"HTTP JSON deserialize failed (Status: {response.StatusCode}, URL: {SanitizeUrl(url)}): {ex.Message}",
+                    response.Text);
+            }
+        }
 
         // 按文件扩展名解析 MIME 类型，未知扩展名返回 application/octet-stream
         // Resolve the MIME type by file extension; unknown extensions map to application/octet-stream

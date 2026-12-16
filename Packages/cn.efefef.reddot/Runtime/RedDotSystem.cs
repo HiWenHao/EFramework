@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 11:35:35
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 13:24:25
+ * ModifyTime:    2026-12-16 16:00:00
  * ScriptVersion: 0.1
  * ================================================
  */
@@ -257,9 +257,14 @@ namespace EasyFramework.RedDot
                     if (!string.IsNullOrEmpty(def.ParentKey) && !_nodes.ContainsKey(def.ParentKey))
                         continue;
 
+                    // U18-08：RegisterNode 对已存在的 key 静默返回旧节点；这里先判断是否为新建，
+                    // 避免把"已存在"也计进 registered（返回值虚高，调用方据此误判注册数量）。
+                    // 已存在的 key 属幂等复用，不告警（避免正常重复注册刷屏），只是不计入新建数
+                    bool isNew = !_nodes.ContainsKey(def.Key);
                     RegisterNode(def.Key, def.ParentKey, def.DisplayType, def.ImagePath);
                     pending.RemoveAt(i);
-                    registered++;
+                    if (isNew)
+                        registered++;
                     progressed = true;
                 }
 

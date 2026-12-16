@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 13:49:16
- * ScriptVersion:   0.6
+ * ModifyTime:      2026-12-16 12:20:00
+ * ScriptVersion:   0.8
  * ================================================
  */
 
@@ -98,10 +98,6 @@ namespace EasyFramework.Launcher
         // Broadcast progress at 10Hz; per-frame string building in the view costs far more than the visual difference
         private const float ProgressIntervalSeconds = 0.1f;
 
-        // 重试耗尽时给界面的空回调，避免界面拿到 null 后空引用
-        // No-op retry callback given to the view when retries are exhausted, avoiding a null reference
-        private static readonly Action NoopRetry = () => { };
-
         // 解析后的界面实现 / Resolved view implementation
         private ILauncherView _view;
         // 解析后的项目钩子实现 / Resolved project boot hook
@@ -134,11 +130,14 @@ namespace EasyFramework.Launcher
         private readonly StateMachine _fsm = new StateMachine(nameof(Launcher));
 
         // 已加载的热更程序集 / Loaded hot update assemblies
+        // 故意保持实例级：static 持有 Assembly 引用会让热更程序集跨场景常驻内存；
+        // 去重集合是 static 的，新实例命中去重时要把已加载的 Assembly 认领回本列表
         private readonly List<Assembly> _hotfixAssemblies = new List<Assembly>();
 
         // Assembly.Load(byte[]) 每次都会创建新程序集；重试时重复加载同名 dll 会产生第二份类型身份
         // Assembly.Load(byte[]) creates a new assembly each time; reloading the same dll on retry yields duplicate type identities
-        private readonly HashSet<string> _loadedAssemblyNames = new HashSet<string>();
+        // static 才兑现下面「进程级」的语义：新实例（回启动场景重跑）必须看得见上一个实例已加载的名字
+        private static readonly HashSet<string> _loadedAssemblyNames = new HashSet<string>();
 
         // 已成功补充过 AOT 元数据的程序集名（TextAsset.name）：
         // HybridCLR 二次 LoadMetadataForAOTAssembly 返回非 OK，重试时跳过已加载项防止误报失败。
@@ -147,7 +146,7 @@ namespace EasyFramework.Launcher
         // Names of assemblies whose AOT metadata was supplemented (TextAsset.name). HybridCLR rejects a second
         // LoadMetadataForAOTAssembly, so retries skip loaded items. Process-scoped and never cleared across pipeline
         // restarts: loaded differential metadata cannot be undone. An OK result only means this call succeeded.
-        private readonly HashSet<string> _aotMetadataLoadedNames = new HashSet<string>();
+        private static readonly HashSet<string> _aotMetadataLoadedNames = new HashSet<string>();
 
         #endregion
 
@@ -201,6 +200,8 @@ namespace EasyFramework.Launcher
             _fsm.Allow((int)LauncherState.Failed, (int)LauncherState.Retrying);
             _fsm.Allow((int)LauncherState.Failed, (int)LauncherState.Booting);
             _fsm.Allow((int)LauncherState.Retrying, (int)LauncherState.Idle);
+            // Run() 之前外部直接调 Retry() 走的就是 Idle→Retrying；不登记会让界面与 Diagnose 各说一套状态
+            _fsm.Allow((int)LauncherState.Idle, (int)LauncherState.Retrying);
             _fsm.SetInitial((int)LauncherState.Idle);
         }
 
@@ -254,9 +255,7 @@ namespace EasyFramework.Launcher
             if (_running || _fsm.Current == (int)LauncherState.Completed || _retryScheduled)
                 return;
 
-            int max = _config != null && _config.MaxRetryCount > 0
-                ? _config.MaxRetryCount
-                : DefaultMaxRetryCount;
+            int max = GetMaxRetryCount();
 
             if (_retryCount >= max)
             {
@@ -264,7 +263,8 @@ namespace EasyFramework.Launcher
                     $"Retry attempts exhausted ({_retryCount}/{max})");
                 D.Error($"{LogTag} {L("启动失败", "Boot failed")} [{LauncherErrorCode.RetryExhausted}] {message}");
                 SetState(LauncherState.Failed);
-                BroadcastError(LauncherErrorCode.RetryExhausted, NoopRetry);
+                // 耗尽时下发 null 而不是空委托：空委托会让界面画出一个点了没反应的死按钮
+                BroadcastError(LauncherErrorCode.RetryExhausted, null);
                 return;
             }
 
@@ -276,6 +276,17 @@ namespace EasyFramework.Launcher
             SetState(LauncherState.Retrying);
             _retryScheduled = true;
             RetryAfterDelayAsync(delay, _destroyToken).Forget();
+        }
+
+        // 重试预算上限：配置缺失或非正时回落默认值。Retry 与 Fail 必须同口径，
+        // 否则 Fail 会把已耗尽的预算当成还能重试，下发一个点了必然再失败的按钮
+        // Retry budget cap: falls back to the default when the config is missing or non-positive.
+        // Retry and Fail must agree, otherwise Fail would offer a retry that is already exhausted
+        private int GetMaxRetryCount()
+        {
+            return _config != null && _config.MaxRetryCount > 0
+                ? _config.MaxRetryCount
+                : DefaultMaxRetryCount;
         }
 
         #endregion
@@ -459,29 +470,40 @@ namespace EasyFramework.Launcher
             var downloader = _package.CreateResourceDownloader(_config.DownloadingMaxNumber, _config.FailedTryAgain);
             if (downloader.TotalDownloadCount > 0)
             {
-                downloader.BeginDownload();
-                float nextReport = 0f;
-                while (!downloader.IsDone)
+                // 取消（宿主销毁）或异常退出时下载器仍在后台跑，会与重试新建的下载器并存抢带宽、写同一份缓存
+                try
                 {
-                    // 节流：下载可能跑几分钟，每帧广播会让界面每帧拼一次字符串（数十 KB/s 的 GC）
-                    if (Time.unscaledTime >= nextReport)
+                    downloader.BeginDownload();
+                    float nextReport = 0f;
+                    while (!downloader.IsDone)
                     {
-                        ReportProgress(downloader.CurrentDownloadCount, downloader.TotalDownloadCount,
-                            downloader.CurrentDownloadBytes, downloader.TotalDownloadBytes);
-                        nextReport = Time.unscaledTime + ProgressIntervalSeconds;
+                        // 节流：下载可能跑几分钟，每帧广播会让界面每帧拼一次字符串（数十 KB/s 的 GC）
+                        if (Time.unscaledTime >= nextReport)
+                        {
+                            ReportProgress(downloader.CurrentDownloadCount, downloader.TotalDownloadCount,
+                                downloader.CurrentDownloadBytes, downloader.TotalDownloadBytes);
+                            nextReport = Time.unscaledTime + ProgressIntervalSeconds;
+                        }
+
+                        await UniTask.NextFrame(token);
                     }
 
-                    await UniTask.NextFrame(token);
+                    ReportProgress(downloader.CurrentDownloadCount, downloader.TotalDownloadCount,
+                        downloader.CurrentDownloadBytes, downloader.TotalDownloadBytes);
+
+                    if (downloader.Status != EOperationStatus.Succeed)
+                    {
+                        Fail(LauncherErrorCode.DownloadFailed,
+                            L($"资源下载失败：{downloader.Error}", $"Resource download failed: {downloader.Error}"));
+                        return;
+                    }
                 }
-
-                ReportProgress(downloader.CurrentDownloadCount, downloader.TotalDownloadCount,
-                    downloader.CurrentDownloadBytes, downloader.TotalDownloadBytes);
-
-                if (downloader.Status != EOperationStatus.Succeed)
+                finally
                 {
-                    Fail(LauncherErrorCode.DownloadFailed,
-                        L($"资源下载失败：{downloader.Error}", $"Resource download failed: {downloader.Error}"));
-                    return;
+                    // 必须放在失败判定之后：CancelDownload 会把 Error 改写成 "User cancel."，污染失败文案。
+                    // 正常收口（成功或失败）时 YooAsset 已把 _steps 置 Done，这里是 no-op；只有取消/异常才真取消。
+                    // 用 CancelDownload 而非 PauseDownload：本轮不保留断点续传语义。
+                    downloader.CancelDownload();
                 }
             }
 
@@ -533,7 +555,18 @@ namespace EasyFramework.Launcher
                     string assemblyName = ResolveAssemblyName(entry, entryName);
 
                     if (assemblyName != null && _loadedAssemblyNames.Contains(assemblyName))
+                    {
+                        // 去重集合是进程级、_hotfixAssemblies 是实例级：新实例必须把已加载的 Assembly 认领回来，
+                        // 否则下面 Count == 0 的兜底会把「上个实例已加载」误判成「一个都没加载」而 Fail
+                        var alreadyLoaded = FindLoadedAssembly(assemblyName);
+                        if (alreadyLoaded == null)
+                            Warn($"热更程序集 {assemblyName} 标记为已加载，但当前域里找不到，无法回填。",
+                                $"Hotfix assembly {assemblyName} is marked loaded but was not found in the current domain; cannot backfill.");
+                        else if (!_hotfixAssemblies.Contains(alreadyLoaded))
+                            _hotfixAssemblies.Add(alreadyLoaded);
+
                         continue;
+                    }
 
 #if UNITY_EDITOR
                     // 编辑器模拟模式：热更 asmdef 本来就跟着工程编译进 ScriptAssemblies，
@@ -686,6 +719,7 @@ namespace EasyFramework.Launcher
 
             #region 7. 调热更入口
 
+            // 入口必须可重入：失败后重试会再次调用 ILauncherHook.OnBoot 与热更入口，Launcher 不做「已调用」标记
             SetState(LauncherState.Invoking);
             var entryResult = new StepResult();
             await InvokeEntryStepAsync(entryResult);
@@ -700,6 +734,9 @@ namespace EasyFramework.Launcher
 
             #region 8. 完成
 
+            // 账本 U09-03 要求的复位点。注意 Completed 是终态（Run() 与 Retry() 都在其上硬返回），
+            // 本行在当前实现里不会被再次读到；真正给玩家恢复出口需要对外 ResetRetryCount() 或允许重跑，属待决策
+            _retryCount = 0;
             SetState(LauncherState.Completed);
 
             #endregion
@@ -736,6 +773,31 @@ namespace EasyFramework.Launcher
             if (string.IsNullOrWhiteSpace(_config.EntryMethod))
             {
                 error = L("EntryMethod 为空", "EntryMethod is empty");
+                return false;
+            }
+
+            // 取值非法必须在启动前拦住：负超时会让 UnityWebRequest 走「不启用超时」，连接挂起且不报错时启动一直挂着。
+            // 0 并发在 YooAsset 2.3.19 里会被 Mathf.Clamp(downloadingMaxNumber, 1, MAX_LOADER_COUNT) 兜成 1，不会崩，
+            // 但配置本身无意义，这里按「写错就早失败」拦下，不依赖第三方库的兜底。
+            // TimeoutSeconds == 0 保持「不启用超时」的既有语义，不判非法。
+            if (_config.TimeoutSeconds < 0)
+            {
+                error = L($"TimeoutSeconds 不能为负数（当前 {_config.TimeoutSeconds}）",
+                    $"TimeoutSeconds must not be negative (current {_config.TimeoutSeconds})");
+                return false;
+            }
+
+            if (_config.DownloadingMaxNumber < 1)
+            {
+                error = L($"DownloadingMaxNumber 至少为 1（当前 {_config.DownloadingMaxNumber}）",
+                    $"DownloadingMaxNumber must be at least 1 (current {_config.DownloadingMaxNumber})");
+                return false;
+            }
+
+            if (_config.FailedTryAgain < 0)
+            {
+                error = L($"FailedTryAgain 不能为负数（当前 {_config.FailedTryAgain}）",
+                    $"FailedTryAgain must not be negative (current {_config.FailedTryAgain})");
                 return false;
             }
 
@@ -844,7 +906,7 @@ namespace EasyFramework.Launcher
         private async UniTask<(HotfixDllManifest manifest, string error)> LoadHotfixManifestAsync(
             CancellationToken token)
         {
-            string json;
+            string json = null;
 
             if (!string.IsNullOrWhiteSpace(_config.HotfixManifestLocation))
             {
@@ -865,7 +927,12 @@ namespace EasyFramework.Launcher
                     status = handle.Status;
                     lastError = handle.LastError;
                     if (status == EOperationStatus.Succeed)
+                    {
                         asset = handle.GetAssetObject<TextAsset>();
+                        // 与 DLL 分支同一口径：文本必须在 Release 之前取，句柄释放后再读 TextAsset 属于 use-after-release
+                        if (asset != null)
+                            json = asset.text;
+                    }
                 }
                 finally
                 {
@@ -880,8 +947,6 @@ namespace EasyFramework.Launcher
                         $"Failed to load the hotfix DLL integrity manifest: {_config.HotfixManifestLocation} ({lastError}). " +
                         "Hotfix assemblies are not loaded without a manifest."));
                 }
-
-                json = asset.text;
             }
             else if (_config.HotfixManifestFallback != null)
             {
@@ -1034,10 +1099,9 @@ namespace EasyFramework.Launcher
             using (var sha = SHA256.Create())
             {
                 byte[] hash = sha.ComputeHash(bytes);
-                var sb = new StringBuilder(hash.Length * 2);
-                for (int i = 0; i < hash.Length; i++)
-                    sb.Append(hash[i].ToString("x2"));
-                return sb.ToString();
+                // 工程 apiCompatibilityLevel = .NET Standard 2.1，没有 Convert.ToHexString / SHA256.HashData；
+                // 清单里的 sha256 是小写十六进制，ToLowerInvariant 不可省
+                return BitConverter.ToString(hash).Replace("-", string.Empty).ToLowerInvariant();
             }
         }
 
@@ -1211,13 +1275,57 @@ namespace EasyFramework.Launcher
                 return;
             }
 
+            if (returned is UniTask uniTask)
+            {
+                try
+                {
+                    await uniTask;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    MarkFailed(result, LauncherErrorCode.EntryThrew,
+                        L($"热更入口异步任务失败：{e.Message}", $"Hotfix entry async task failed: {e.Message}"));
+                }
+
+                return;
+            }
+
+            // UniTask<T> 装箱后拿不到 T，只能按泛型定义反射取 AsUniTask()（UniTask 2.5.10 Runtime/UniTask.cs:427）
+            var returnedType = returned?.GetType();
+            if (returnedType != null && returnedType.IsGenericType
+                && returnedType.GetGenericTypeDefinition() == typeof(UniTask<>))
+            {
+                var asUniTask = returnedType.GetMethod("AsUniTask");
+                if (asUniTask != null && asUniTask.Invoke(returned, null) is UniTask genericTask)
+                {
+                    try
+                    {
+                        await genericTask;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception e)
+                    {
+                        MarkFailed(result, LauncherErrorCode.EntryThrew,
+                            L($"热更入口异步任务失败：{e.Message}", $"Hotfix entry async task failed: {e.Message}"));
+                    }
+
+                    return;
+                }
+            }
+
             if (returned != null)
             {
-                // 启动器是 AOT 程序集，拿不到 UniTask 类型；只能提示，不能替它等
                 Warn($"热更入口返回 {returned.GetType().Name}，启动器不会等待该类型。" +
-                     "需要「初始化完成后再标启动完成」请返回 IEnumerator 或 Task。",
+                     "需要「初始化完成后再标启动完成」请返回 IEnumerator / Task / UniTask / UniTask<T>。",
                     $"Hotfix entry returned {returned.GetType().Name}; the launcher will not await it. " +
-                    "Return IEnumerator or Task to defer the Completed state until initialization finishes.");
+                    "Return IEnumerator / Task / UniTask / UniTask<T> to defer the Completed state until initialization finishes.");
             }
         }
 
@@ -1229,9 +1337,8 @@ namespace EasyFramework.Launcher
             result.Error = message;
         }
 
-#if UNITY_EDITOR
-        // 编辑器模拟模式按程序集名在当前域里找已编译版本
-        // In editor simulate mode, find the already-compiled assembly by name in the current domain
+        // 不能放进 #if UNITY_EDITOR：去重命中时的回填在真机同样要跑，方法缺失会让整包编译失败
+        // Must stay outside #if UNITY_EDITOR: the dedup backfill also runs in player builds
         private static Assembly FindLoadedAssembly(string assemblyName)
         {
             var assemblies = AppDomain.CurrentDomain.GetAssemblies();
@@ -1243,7 +1350,6 @@ namespace EasyFramework.Launcher
 
             return null;
         }
-#endif
 
         // 在已加载热更程序集与当前域中查找类型 / Find a type in loaded hotfix assemblies and the current domain
         private Type FindType(string fullName)
@@ -1309,9 +1415,14 @@ namespace EasyFramework.Launcher
         private void SetState(LauncherState state)
         {
             int id = (int)state;
-            // 同状态不重复转移，避免 FSM 告警刷屏；界面仍收到通知
-            if (_fsm.Current != id)
-                _fsm.Transition(id);
+            // 同状态不重复转移，避免 FSM 告警刷屏
+            if (_fsm.Current != id && !_fsm.Transition(id))
+            {
+                // 非法转移必须连界面一起停：否则界面显示的状态与 Diagnose() 里的 _fsm.CurrentName 互相矛盾
+                Warn($"状态转移被拒绝：{_fsm.CurrentName} → {state}，界面不会收到该状态。",
+                    $"State transition rejected: {_fsm.CurrentName} → {state}; the view will not receive this state.");
+                return;
+            }
 
             if (_view == null)
                 return;
@@ -1350,6 +1461,26 @@ namespace EasyFramework.Launcher
             // 状态必须走 SetState：直接赋属性会让界面收不到 Failed，独立加载屏会停在上一阶段
             SetState(LauncherState.Failed);
             Diagnose();
+
+            // 预算已耗尽时不能再下发 SafeRetry：管线收口后 finally 会调 Retry()，其耗尽分支会再广播一次
+            // OnError(RetryExhausted)，把具体失败码连同可用委托一起覆盖掉，界面只剩一个点了没反应的按钮。
+            // 这里只下发一次 RetryExhausted + null，具体失败码留在上面的 D.Error 里
+            // Never hand out SafeRetry once the budget is exhausted: the pipeline's finally calls Retry(),
+            // whose exhausted branch would broadcast a second OnError(RetryExhausted) and overwrite both the
+            // specific failure code and the usable delegate. Broadcast exactly once here; the specific code
+            // stays in the D.Error line above.
+            if (_retryCount >= GetMaxRetryCount())
+            {
+                BroadcastError(LauncherErrorCode.RetryExhausted, null);
+
+                // 还要清掉在途的排队请求：界面若攥着更早一次失败下发的 SafeRetry，在本次管线运行中调用它，
+                // SafeRetry 会把 _autoRetryRequested 置位；不清掉的话 finally 仍会调 Retry() 再广播一次
+                // Also clear any queued request: a view still holding the SafeRetry handed out by an earlier
+                // failure can set _autoRetryRequested while this pipeline is in flight; leaving it set would
+                // make the finally block call Retry() and broadcast a second time
+                _autoRetryRequested = false;
+                return;
+            }
 
             // 下发安全重试委托：界面在 OnError 里同步调用时 _running 仍为 true，
             // Retry 会直接 return 被静默吞掉；SafeRetry 被拦时记入请求，管线收口后自动执行
@@ -1407,15 +1538,19 @@ namespace EasyFramework.Launcher
                   $"CoreReady={EFC.Projects}");
         }
 
+        // 系统语言只在首次用到时读一次：每条日志都做 native 调用纯属浪费
+        private static SystemLanguage? _systemLanguage;
+
         // 按 EFC.Projects 的语言配置择一：AutoLanguage 开启时跟随系统语言（与 PreferenceManager.IsZh 同口径）。
         // 仅用于日志文案；配置缺失时不当作中文，回落英文，避免因为一句日志把启动流程炸掉。
         // Pick the log language from EFC.Projects, following the system language when AutoLanguage is on.
         // Log text only; missing config falls back to English so a log line can never break the boot flow.
         private static bool IsZh()
         {
+            // DisplayLanguage 分支保持动态（用户可在运行时切语言），只缓存不会变的系统语言
             var language = EFC.Projects != null && !EFC.Projects.AutoLanguage
                 ? EFC.Projects.DisplayLanguage
-                : Application.systemLanguage;
+                : (_systemLanguage ??= Application.systemLanguage);
             return language is SystemLanguage.Chinese
                 or SystemLanguage.ChineseSimplified
                 or SystemLanguage.ChineseTraditional;
@@ -1451,14 +1586,15 @@ namespace EasyFramework.Launcher
         // 在自身与子物体上查找首个实现 T 的组件 / Find the first component implementing T on self or children
         private T FindComponent<T>() where T : class
         {
-            var behaviours = GetComponentsInChildren<MonoBehaviour>(true);
-            foreach (var mono in behaviours)
-            {
-                if (mono is T target)
-                    return target;
-            }
+            // 启动最早期不该为一次查找分配整份 MonoBehaviour 数组；泛型版本命中即返回，搜索顺序同为深度优先
+            var target = GetComponentInChildren<T>(true);
 
-            return null;
+            // 命中未激活物体上的实现时界面不会显示，只在日志里点名，避免「没有界面反馈」无从查起
+            if (target is Component component && component.gameObject != null && !component.gameObject.activeInHierarchy)
+                Warn($"{typeof(T).Name} 的实现挂在未激活的物体 [{component.gameObject.name}] 上，启动过程不会有界面反馈。",
+                    $"The {typeof(T).Name} implementation sits on the inactive object [{component.gameObject.name}]; there will be no UI feedback during boot.");
+
+            return target;
         }
 
         #endregion

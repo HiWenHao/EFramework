@@ -4,11 +4,12 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 13:49:16
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-16 12:20:00
+ * ScriptVersion:   0.2
  * ================================================
  */
 
+using System;
 using YooAsset;
 
 namespace EasyFramework.Launcher
@@ -30,6 +31,21 @@ namespace EasyFramework.Launcher
             _fallbackHost = string.IsNullOrWhiteSpace(fallbackHost)
                 ? _mainHost
                 : fallbackHost.TrimEnd('/');
+
+            // 只告警不拒绝：内网 http 调试必须能跑；是否强制 https / host 白名单属安全策略，需用户决策
+            WarnIfNotHttps(_mainHost);
+            if (!string.Equals(_fallbackHost, _mainHost, StringComparison.Ordinal))
+                WarnIfNotHttps(_fallbackHost);
+        }
+
+        // 明文链路上清单与 DLL 可以被同一个中间人一起替换，SHA-256 只能发现损坏与误替换
+        private static void WarnIfNotHttps(string host)
+        {
+            if (string.IsNullOrEmpty(host) || host.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            D.Warning($"[ Launcher ] 资源地址不是 https：{host}。明文链路上清单与 DLL 可被中间人同时替换，" +
+                      "SHA-256 完整性校验发现不了这种替换；正式包请走 https。");
         }
 
         string IRemoteServices.GetRemoteMainURL(string fileName) => $"{_mainHost}/{fileName}";

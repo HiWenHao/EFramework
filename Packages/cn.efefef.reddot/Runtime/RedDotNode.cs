@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:11:19
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 22:24:18
+ * ModifyTime:    2026-12-16 16:00:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -125,6 +125,9 @@ namespace EasyFramework.RedDot
         {
             if (DisplayType == RedDotDisplayType.Dot)
                 number = number > 0 ? 1 : 0;
+            // U18-11：负数对 Count 型节点无意义（聚合值可能为负、UI 与数据语义不一致），钳制到 0
+            else if (number < 0)
+                number = 0;
 
             // 优先与 pending 值比较，避免同帧多次调用时丢失更新
             int compareValue = _hasPendingNumber ? _pendingNumber : Number;

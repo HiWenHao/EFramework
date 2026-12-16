@@ -183,6 +183,478 @@
         "[ DatableConfigPanel ] Output directory cleared; the original content is backed up at: {0}",
         "[ DatableConfigPanel ] 已清空输出目录，原内容备份在：{0}"
       ]
+    },
+    {
+      "name": "Datable.FileDoesNotExistCannot",
+      "desc": "[ DatableConfigPanel ] 文件不存在，无法打开：{0}",
+      "array": [
+        "[ DatableConfigPanel ] File does not exist, cannot open: {0}",
+        "[ DatableConfigPanel ] 文件不存在，无法打开：{0}"
+      ]
+    },
+    {
+      "name": "Datable.CannotGenerateFileDoesNot",
+      "desc": "[ DatableConfigPanel ] 无法生成：文件不存在或未配置源路径：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Cannot generate: file does not exist or source path is not set: {0}",
+        "[ DatableConfigPanel ] 无法生成：文件不存在或未配置源路径：{0}"
+      ]
+    },
+    {
+      "name": "Datable.NoTableDefinitionFor0",
+      "desc": "[ DatableConfigPanel ] 未在 __tables__.xlsx 中找到「{0}」对应的表定义，无法单",
+      "array": [
+        "[ DatableConfigPanel ] No table definition for \"{0}\" found in __tables__.xlsx; single-table generation aborted. Check the input column E.",
+        "[ DatableConfigPanel ] 未在 __tables__.xlsx 中找到「{0}」对应的表定义，无法单表生成。请检查 E列 input 配置。"
+      ]
+    },
+    {
+      "name": "Datable.SingleTableGenerationCompleted0",
+      "desc": "[ DatableConfigPanel ] 单表生成完成：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Single-table generation completed: {0}",
+        "[ DatableConfigPanel ] 单表生成完成：{0}"
+      ]
+    },
+    {
+      "name": "Datable.SingleTableDataRefreshFailed",
+      "desc": "[ DatableConfigPanel ] 单表数据刷新失败：{0}，详情见上方错误信息。",
+      "array": [
+        "[ DatableConfigPanel ] Single-table data refresh failed: {0}. See errors above for details.",
+        "[ DatableConfigPanel ] 单表数据刷新失败：{0}，详情见上方错误信息。"
+      ]
+    },
+    {
+      "name": "Datable.PackageDefaultConfigurationMissing0",
+      "desc": "[ DatableConfigPanel ] 包内默认配置缺失：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Package default configuration missing: {0}",
+        "[ DatableConfigPanel ] 包内默认配置缺失：{0}"
+      ]
+    },
+    {
+      "name": "Datable.ConfigurationNotGeneratedPleaseGenerate",
+      "desc": "[ DatableConfig ] 配置未生成, 请先生成相关配置。",
+      "array": [
+        "[ DatableConfig ] Configuration not generated. Please generate the relevant configuration first.",
+        "[ DatableConfig ] 配置未生成, 请先生成相关配置。"
+      ]
+    },
+    {
+      "name": "Datable.ExcelSourcePathIsInvalid",
+      "desc": "[ DatableConfigPanel ] Excel 源路径无效或未设置：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Excel source path is invalid or not set: {0}",
+        "[ DatableConfigPanel ] Excel 源路径无效或未设置：{0}"
+      ]
+    },
+    {
+      "name": "Datable.UserConfigCopyNotFound",
+      "desc": "[ DatableConfigPanel ] 未找到用户配置副本：{0}，请重新打开面板以自动创建默认配置。",
+      "array": [
+        "[ DatableConfigPanel ] User config copy not found: {0}. Reopen the panel to auto-create the default config.",
+        "[ DatableConfigPanel ] 未找到用户配置副本：{0}，请重新打开面板以自动创建默认配置。"
+      ]
+    },
+    {
+      "name": "Datable.FailedToCreateTheTemporary",
+      "desc": "[ DatableConfigPanel ] 无法创建单表生成临时目录：{0}\n{1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to create the temporary directory for single-table generation: {0}\n{1}",
+        "[ DatableConfigPanel ] 无法创建单表生成临时目录：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Datable.TemporaryDirectoryForSingleTable",
+      "desc": "单表生成临时目录",
+      "array": [
+        "Temporary directory for single-table generation",
+        "单表生成临时目录"
+      ]
+    },
+    {
+      "name": "Datable.TableDefinitionFileNotFound",
+      "desc": "[ DatableConfigPanel ] 未找到表定义文件，无法单表生成：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Table definition file not found, cannot generate single table: {0}",
+        "[ DatableConfigPanel ] 未找到表定义文件，无法单表生成：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToCreateTheFiltered",
+      "desc": "[ DatableConfigPanel ] 精简表定义失败，本次不生成。临时表定义：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to create the filtered table definition; nothing generated. Temp definition: {0}",
+        "[ DatableConfigPanel ] 精简表定义失败，本次不生成。临时表定义：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToCreateRewriteThe",
+      "desc": "[ DatableConfigPanel ] 临时 Luban 配置创建/改写失败，本次不生成：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to create/rewrite the temporary Luban config; nothing generated: {0}",
+        "[ DatableConfigPanel ] 临时 Luban 配置创建/改写失败，本次不生成：{0}"
+      ]
+    },
+    {
+      "name": "Datable.LubanExecutionFailedWithExit",
+      "desc": "[ DatableConfigPanel ] Luban 执行失败，退出码 {0}。\n{1}\n{2}",
+      "array": [
+        "[ DatableConfigPanel ] Luban execution failed with exit code {0}.\n{1}\n{2}",
+        "[ DatableConfigPanel ] Luban 执行失败，退出码 {0}。\n{1}\n{2}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToMergeSingleTable",
+      "desc": "[ DatableConfigPanel ] 单表数据合并失败：{0} → {1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to merge single-table data: {0} → {1}",
+        "[ DatableConfigPanel ] 单表数据合并失败：{0} → {1}"
+      ]
+    },
+    {
+      "name": "Datable.GenerationFailed0",
+      "desc": "[ DatableConfigPanel ] 生成过程异常：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Generation failed: {0}",
+        "[ DatableConfigPanel ] 生成过程异常：{0}"
+      ]
+    },
+    {
+      "name": "Datable.SingleTableOutputDirectoryDoes",
+      "desc": "[ DatableConfigPanel ] 单表产物目录不存在，无法合并：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Single-table output directory does not exist, cannot merge: {0}",
+        "[ DatableConfigPanel ] 单表产物目录不存在，无法合并：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToMergeSingleTable2",
+      "desc": "[ DatableConfigPanel ] 合并单表产物失败，已回滚目标目录：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to merge single-table output; the target directory was rolled back: {0}",
+        "[ DatableConfigPanel ] 合并单表产物失败，已回滚目标目录：{0}"
+      ]
+    },
+    {
+      "name": "Datable.TemporaryDirectoryForMergeBackup",
+      "desc": "合并备份临时目录",
+      "array": [
+        "Temporary directory for merge backup",
+        "合并备份临时目录"
+      ]
+    },
+    {
+      "name": "Datable.FailedToDeleteAnAdded",
+      "desc": "[ DatableConfigPanel ] 回滚时删除新增文件失败：{0}\n{1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to delete an added file during rollback: {0}\n{1}",
+        "[ DatableConfigPanel ] 回滚时删除新增文件失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToRestoreAFile",
+      "desc": "[ DatableConfigPanel ] 回滚时还原文件失败：{0}\n{1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to restore a file during rollback: {0}\n{1}",
+        "[ DatableConfigPanel ] 回滚时还原文件失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToCleanUpAn",
+      "desc": "[ DatableConfigPanel ] 回滚时清理空目录失败：{0}\n{1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to clean up an empty directory during rollback: {0}\n{1}",
+        "[ DatableConfigPanel ] 回滚时清理空目录失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToCleanUp0",
+      "desc": "[ DatableConfigPanel ] {0}清理失败，可手动删除：{1}\n{2}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to clean up {0}; you may delete it manually: {1}\n{2}",
+        "[ DatableConfigPanel ] {0}清理失败，可手动删除：{1}\n{2}"
+      ]
+    },
+    {
+      "name": "Datable.TemporaryConfTargetIsThe",
+      "desc": "[ DatableConfigPanel ] 临时 conf 目标与原始配置相同，拒绝改写：{0}",
+      "array": [
+        "[ DatableConfigPanel ] Temporary conf target is the same as the original config; rewrite refused: {0}",
+        "[ DatableConfigPanel ] 临时 conf 目标与原始配置相同，拒绝改写：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToReadTheLuban",
+      "desc": "[ DatableConfigPanel ] 读取 Luban 配置失败：{0}\n{1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to read the Luban config: {0}\n{1}",
+        "[ DatableConfigPanel ] 读取 Luban 配置失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToRewriteTheTemporary",
+      "desc": "[ DatableConfigPanel ] 临时 conf 改写失败：配置中未找到 __tables__.xlsx 的",
+      "array": [
+        "[ DatableConfigPanel ] Failed to rewrite the temporary conf: no __tables__.xlsx fileName entry found.\nConfig: {0}",
+        "[ DatableConfigPanel ] 临时 conf 改写失败：配置中未找到 __tables__.xlsx 的 fileName 项。\n配置：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToRewriteTheTemporary2",
+      "desc": "[ DatableConfigPanel ] 临时 conf 改写失败：配置中应有且仅有一个 dataDir，实际 {0",
+      "array": [
+        "[ DatableConfigPanel ] Failed to rewrite the temporary conf: exactly one dataDir is expected, but {0} were found. Aborting to avoid corrupting multi-source configs.\nConfig: {1}",
+        "[ DatableConfigPanel ] 临时 conf 改写失败：配置中应有且仅有一个 dataDir，实际 {0} 个。为避免改坏多数据源配置，本次不生成。\n配置：{1}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToWriteTheTemporary",
+      "desc": "[ DatableConfigPanel ] 写入临时 Luban 配置失败：{0}\n{1}",
+      "array": [
+        "[ DatableConfigPanel ] Failed to write the temporary Luban config: {0}\n{1}",
+        "[ DatableConfigPanel ] 写入临时 Luban 配置失败：{0}\n{1}"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedNoDataTo",
+      "desc": "[ XlsxRowAppender ] 追加失败：没有可写入的数据",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: no data to write",
+        "[ XlsxRowAppender ] 追加失败：没有可写入的数据"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedColumnIndexMust",
+      "desc": "[ XlsxRowAppender ] 追加失败：列号必须从 1 开始（A 列 = 1）",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: column index must start at 1 (A = 1)",
+        "[ XlsxRowAppender ] 追加失败：列号必须从 1 开始（A 列 = 1）"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedUniquenessColumn0",
+      "desc": "[ XlsxRowAppender ] 追加失败：唯一性判定列 {0} 不在待写入数据中",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: uniqueness column {0} is not among the cells to write",
+        "[ XlsxRowAppender ] 追加失败：唯一性判定列 {0} 不在待写入数据中"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedValueOfColumn",
+      "desc": "[ XlsxRowAppender ] 追加失败：第 {0} 列的值为空",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: value of column {0} is empty",
+        "[ XlsxRowAppender ] 追加失败：第 {0} 列的值为空"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedValueType1",
+      "desc": "[ XlsxRowAppender ] 追加失败：第 {0} 列的值类型 {1} 不支持（仅 int / string）",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: value type {1} of column {0} is not supported (int / string only)",
+        "[ XlsxRowAppender ] 追加失败：第 {0} 列的值类型 {1} 不支持（仅 int / string）"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedColumn0Already",
+      "desc": "[ XlsxRowAppender ] 追加失败：第 {0} 列已存在相同数据「{1}」（重复追加）",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: column {0} already contains the same value '{1}' (duplicate append)",
+        "[ XlsxRowAppender ] 追加失败：第 {0} 列已存在相同数据「{1}」（重复追加）"
+      ]
+    },
+    {
+      "name": "Datable.CheckFailedColumnIndexMust",
+      "desc": "[ XlsxRowAppender ] 检测失败：列号必须从 1 开始（A 列 = 1）",
+      "array": [
+        "[ XlsxRowAppender ] Check failed: column index must start at 1 (A = 1)",
+        "[ XlsxRowAppender ] 检测失败：列号必须从 1 开始（A 列 = 1）"
+      ]
+    },
+    {
+      "name": "Datable.CheckFailedValueToCheck",
+      "desc": "[ XlsxRowAppender ] 检测失败：检测内容为空",
+      "array": [
+        "[ XlsxRowAppender ] Check failed: value to check is empty",
+        "[ XlsxRowAppender ] 检测失败：检测内容为空"
+      ]
+    },
+    {
+      "name": "Datable.RemoveFailedColumnIndexMust",
+      "desc": "[ XlsxRowAppender ] 删除失败：列号必须从 1 开始（A 列 = 1）",
+      "array": [
+        "[ XlsxRowAppender ] Remove failed: column index must start at 1 (A = 1)",
+        "[ XlsxRowAppender ] 删除失败：列号必须从 1 开始（A 列 = 1）"
+      ]
+    },
+    {
+      "name": "Datable.RemoveFailedValueToMatch",
+      "desc": "[ XlsxRowAppender ] 删除失败：匹配内容为空",
+      "array": [
+        "[ XlsxRowAppender ] Remove failed: value to match is empty",
+        "[ XlsxRowAppender ] 删除失败：匹配内容为空"
+      ]
+    },
+    {
+      "name": "Datable.RemoveFailed0",
+      "desc": "[ XlsxRowAppender ] 删除失败：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Remove failed: {0}",
+        "[ XlsxRowAppender ] 删除失败：{0}"
+      ]
+    },
+    {
+      "name": "Datable.ReadFailedColumnNumbersMust",
+      "desc": "[ XlsxRowAppender ] 读取失败：列号必须从 1 开始（A 列 = 1）",
+      "array": [
+        "[XlsxRowAppender] Read failed: Column numbers must start from 1 (column A = 1)",
+        "[ XlsxRowAppender ] 读取失败：列号必须从 1 开始（A 列 = 1）"
+      ]
+    },
+    {
+      "name": "Datable.FilterFailedNoTablesSpecified",
+      "desc": "[ XlsxRowAppender ] 精简失败：没有指定要保留的表",
+      "array": [
+        "[ XlsxRowAppender ] Filter failed: no tables specified to keep",
+        "[ XlsxRowAppender ] 精简失败：没有指定要保留的表"
+      ]
+    },
+    {
+      "name": "Datable.FilterFailedTheWorkbookHas",
+      "desc": "[ XlsxRowAppender ] 精简表定义失败：工作簿缺少 sheetData 节点，目标：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Filter failed: the workbook has no sheetData node, target: {0}",
+        "[ XlsxRowAppender ] 精简表定义失败：工作簿缺少 sheetData 节点，目标：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToFilterTableDefinitions",
+      "desc": "[ XlsxRowAppender ] 精简表定义失败（目标：{1}）：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Failed to filter table definitions (target: {1}): {0}",
+        "[ XlsxRowAppender ] 精简表定义失败（目标：{1}）：{0}"
+      ]
+    },
+    {
+      "name": "Datable.BeanRegistrationFailedBeanFull",
+      "desc": "[ XlsxRowAppender ] bean 登记失败：bean 全名为空",
+      "array": [
+        "[ XlsxRowAppender ] Bean registration failed: bean full name is empty",
+        "[ XlsxRowAppender ] bean 登记失败：bean 全名为空"
+      ]
+    },
+    {
+      "name": "Datable.BeanRegistrationFailed0Has",
+      "desc": "[ XlsxRowAppender ] bean 登记失败：{0} 没有字段",
+      "array": [
+        "[ XlsxRowAppender ] Bean registration failed: {0} has no fields",
+        "[ XlsxRowAppender ] bean 登记失败：{0} 没有字段"
+      ]
+    },
+    {
+      "name": "Datable.BeanRegistrationFailed0Has2",
+      "desc": "[ XlsxRowAppender ] bean 登记失败：{0} 存在空字段名或空类型",
+      "array": [
+        "[ XlsxRowAppender ] Bean registration failed: {0} has an empty field name or type",
+        "[ XlsxRowAppender ] bean 登记失败：{0} 存在空字段名或空类型"
+      ]
+    },
+    {
+      "name": "Datable.BeanRegistrationFailed0",
+      "desc": "[ XlsxRowAppender ] bean 登记失败：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Bean registration failed: {0}",
+        "[ XlsxRowAppender ] bean 登记失败：{0}"
+      ]
+    },
+    {
+      "name": "Datable.AppendFailedColumn0Already2",
+      "desc": "[ XlsxRowAppender ] 追加失败：第 {0} 列已存在「{1}」",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: column {0} already contains '{1}'",
+        "[ XlsxRowAppender ] 追加失败：第 {0} 列已存在「{1}」"
+      ]
+    },
+    {
+      "name": "Datable.TableDefinitionFileNotFound2",
+      "desc": "[ XlsxRowAppender ] 找不到表定义文件：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Table definition file not found: {0}",
+        "[ XlsxRowAppender ] 找不到表定义文件：{0}"
+      ]
+    },
+    {
+      "name": "Datable.MissingXlWorkbookXmlNot",
+      "desc": "[ XlsxRowAppender ] 缺少 xl/workbook.xml，不是有效的 xlsx 文件",
+      "array": [
+        "[ XlsxRowAppender ] Missing xl/workbook.xml, not a valid xlsx file",
+        "[ XlsxRowAppender ] 缺少 xl/workbook.xml，不是有效的 xlsx 文件"
+      ]
+    },
+    {
+      "name": "Datable.NoWorksheetFoundInWorkbook",
+      "desc": "[ XlsxRowAppender ] workbook.xml 中没有工作表",
+      "array": [
+        "[ XlsxRowAppender ] No worksheet found in workbook.xml",
+        "[ XlsxRowAppender ] workbook.xml 中没有工作表"
+      ]
+    },
+    {
+      "name": "Datable.MissingXlRelsWorkbookXml",
+      "desc": "[ XlsxRowAppender ] 缺少 xl/_rels/workbook.xml.rels",
+      "array": [
+        "[ XlsxRowAppender ] Missing xl/_rels/workbook.xml.rels",
+        "[ XlsxRowAppender ] 缺少 xl/_rels/workbook.xml.rels"
+      ]
+    },
+    {
+      "name": "Datable.WorkbookXmlRelsRootIs",
+      "desc": "[ XlsxRowAppender ] workbook.xml.rels 根节点为空，无法解析",
+      "array": [
+        "[ XlsxRowAppender ] workbook.xml.rels root is null, parse failed",
+        "[ XlsxRowAppender ] workbook.xml.rels 根节点为空，无法解析"
+      ]
+    },
+    {
+      "name": "Datable.RidNotFoundInWorkbook",
+      "desc": "[ XlsxRowAppender ] workbook.xml.rels 中找不到 rId：{0}",
+      "array": [
+        "[ XlsxRowAppender ] rId not found in workbook.xml.rels: {0}",
+        "[ XlsxRowAppender ] workbook.xml.rels 中找不到 rId：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToParseTheWorkbook",
+      "desc": "[ XlsxRowAppender ] 解析工作簿失败：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Failed to parse the workbook: {0}",
+        "[ XlsxRowAppender ] 解析工作簿失败：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToWriteTheWorkbook",
+      "desc": "[ XlsxRowAppender ] 写入工作簿失败：{0}",
+      "array": [
+        "[ XlsxRowAppender ] Failed to write the workbook: {0}",
+        "[ XlsxRowAppender ] 写入工作簿失败：{0}"
+      ]
+    },
+    {
+      "name": "Datable.FailedToWriteTheWorkbook2",
+      "desc": "[ XlsxRowAppender ] 写入工作簿失败：{0}\n目标路径：{1}",
+      "array": [
+        "[ XlsxRowAppender ] Failed to write the workbook: {0}\nTarget path: {1}",
+        "[ XlsxRowAppender ] 写入工作簿失败：{0}\n目标路径：{1}"
+      ]
+    },
+    {
+      "name": "Datable.RowHasContentRefuseOverwrite",
+      "desc": "指定行 {0} 已有内容，拒绝覆盖",
+      "array": [
+        "The specified row {0} already contains content and cannot be overwritten.",
+        "指定行 {0} 已有内容，拒绝覆盖"
+      ]
     }
   ]
 }

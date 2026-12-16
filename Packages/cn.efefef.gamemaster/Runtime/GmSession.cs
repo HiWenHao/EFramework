@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-24
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 18:38:01
+ * ModifyTime:    2026-12-16 16:05:00
  * Version:       0.1
  * ===============================================
  */
@@ -61,6 +61,8 @@ namespace EasyFramework.GameMaster
         private readonly Dictionary<string, int> _index = new Dictionary<string, int>();
 
         // 执行历史（ID + 结果）/ Execution history (ID + result)
+        // U07-03：历史上限（环形丢弃最旧），避免长时间运行 + 高频命令时无界增长
+        private const int MaxHistoryCount = 200;
         private readonly List<GmResult> _history = new List<GmResult>();
 
         // 会话取消令牌源（Quit 后为 null，作为代际守卫）/ Session cancellation token source (null after Quit, acts as a generation guard)
@@ -187,7 +189,9 @@ namespace EasyFramework.GameMaster
             _running = true;
             try
             {
-                // 先快照条目，避免命令内 Register 追加导致索引漂移 / 同一批重复执行
+                // 先快照 ID 列表，避免命令内 Register 追加导致本轮被新命令污染（只执行开始时已注册的一批）。
+                // U07-13：注意是按 ID 重新 Find 取当前委托——若命令内 Register 覆盖了后续某个 ID，
+                // 本轮会执行覆盖后的新委托（这是当前设计，不是快照冻结委托）；如需冻结委托需另改语义。
                 var batch = GetInfos();
                 foreach (var gmCommandInfo in batch)
                 {
@@ -214,6 +218,12 @@ namespace EasyFramework.GameMaster
         {
             var current = _sessionCts;
             if (current == null) return;
+
+            // U07-02：空闲时（无在途命令）直接返回——原实现每次点击 CancelAll 都退役一个 CTS，
+            // 反复点击无界增长且这些 CTS 要等到会话 Dispose 才释放。
+            // 只有真有在途命令时才需要 Cancel + 换源
+            if (!_running)
+                return;
 
             // 只取消"当前在途"命令：取消后立即换一个新 CTS 供后续命令使用。
             // 原实现永久 Cancel 同一个 CTS，导致 CancelAll 之后所有命令恒被取消。
@@ -330,6 +340,9 @@ namespace EasyFramework.GameMaster
         private void AddHistory(GmResult result)
         {
             if (_sessionCts == null) return;
+            // U07-03：环形丢弃最旧，避免高频命令时 _history 无界增长
+            if (_history.Count >= MaxHistoryCount)
+                _history.RemoveAt(0);
             _history.Add(result);
         }
 

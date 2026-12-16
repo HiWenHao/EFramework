@@ -6,7 +6,7 @@ Tree-structured red dot system: dirty-flag refresh, batching, data-driven bulk r
 
 ## Core Concepts
 
-`RedDotSystem` is the data facade, `RedDotView` the Unity component facade. Nodes form a tree keyed by dot-separated keys; child changes propagate upward as the parent's aggregated value.
+`RedDotSystem` is the data facade, `RedDotView` the Unity component facade. Nodes form a tree via explicitly registered `parentKey` relations (no dotted-key auto-parsing); child changes propagate upward as the parent's aggregated value.
 
 - **Dirty system** `RedDotDirtySystem`: collects dirty nodes and flushes them in `LateUpdate`; `Flush()` forces an immediate flush ignoring batch state.
 - **Batch system** `RedDotBatchSystem`: `BeginBatch` / `EndBatch` come in pairs, flush only when depth returns to zero.
@@ -17,7 +17,7 @@ Tree-structured red dot system: dirty-flag refresh, batching, data-driven bulk r
 
 ## Features
 
-- **Tree aggregation**: parent-child relations are expressed by dotted key paths, child changes propagate upward; `RegisterTree` registers in topological order, parents need not precede children.
+- **Tree aggregation**: parent-child relations are expressed by an explicit `parentKey` at registration time (not dotted key paths), child changes propagate upward; `RegisterTree` registers in topological order, parents need not precede children.
 - **Missing-parent placeholders**: a parent key referenced but not registered gets an auto-created `Dot` placeholder; cycles skip remaining nodes with a warning.
 - **Batching**: `SetNumbers` auto wraps `Begin/End` for a single flush; nested `BeginBatch` uses a depth counter.
 - **Four display types**: `RedDotDisplayType` with `Dot` / `Number` / `Image` / `ImageNumber`.

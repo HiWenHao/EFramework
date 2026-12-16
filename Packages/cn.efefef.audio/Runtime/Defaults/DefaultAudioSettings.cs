@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-08 13:45:21
+ * ModifyTime:    2026-12-16 12:25:00
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -201,12 +201,17 @@ namespace EasyFramework.Audio
 
             while (elapsed < duration)
             {
+                // V2-NEW-02：淡变期间 BGM 源可能被 Quit/业务 Destroy 成 fake-null，
+                // 下面 .clip/.volume 裸访问会抛 MissingReferenceException。与 FadeVolume 入口守卫同口径
+                if (!source) return;
                 if (source.clip != clipAtStart) return;
                 elapsed += ignoreTimeScale ? Time.unscaledDeltaTime : Time.deltaTime;
                 source.volume = Mathf.Lerp(from, 0f, elapsed / duration);
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
 
+            // 循环最后一次 await 之后源仍可能被销毁，收尾前再判一次
+            if (!source) return;
             if (source.clip != clipAtStart) return;
             source.Stop();
             source.volume = 0f;
@@ -226,11 +231,14 @@ namespace EasyFramework.Audio
             float elapsed = 0f;
             while (elapsed < duration)
             {
+                // V2-NEW-02 同源：入口守卫挡不住 await 期间 source 被销毁，循环内每次都复检
+                if (!source) return;
                 elapsed += ignoreTimeScale ? Time.unscaledDeltaTime : Time.deltaTime;
                 source.volume = Mathf.Lerp(from, to, elapsed / duration);
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
 
+            if (!source) return;
             source.volume = to;
         }
 

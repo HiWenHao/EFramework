@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:13:47
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 13:24:25
+ * ModifyTime:    2026-12-16 16:00:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -51,6 +51,9 @@ namespace EasyFramework.RedDot
 
             var sprite = await node.LoadSpriteAsync(node.ImagePath);
             if (currentVersion != _renderVersion) return; // 旧的请求被丢弃
+            // U18-09：await 期间 image 可能被销毁（如所属 GameObject 被 Destroy），
+            // 只判版本号不够——裸访问 image.sprite 会抛 MissingReferenceException
+            if (!image) return;
             image.sprite = sprite;
         }
 

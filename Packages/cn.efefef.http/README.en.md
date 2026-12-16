@@ -14,6 +14,11 @@ HTTP facade: send / cache / retry / settings services are all replaceable; the f
 - **Settings** `IHttpSettings`: defaults to `DefaultHttpSettings`, 30-second timeout and UA `EasyFramework/1.0 (Unity)`.
 
 > Failed requests throw `HttpResponseException`: `StatusCode` is the HTTP status code (0 for network-layer errors), and `ResponseText` is the server error body.
+> JSON **deserialization** failures in `GetAsync<T>` / `PostJsonAsync<TReq,TResp>` are reduced to the same exception (original HTTP status code preserved, `ResponseText` is the raw body) instead of leaking `JsonException`.
+>
+> **Two exceptions**: `UploadFileAsync` returns `string.Empty` on failure — the status code **and the error body both reach the log** (the body arrives via `UnityWebRequestException.Message = error + newline + body`, which is spliced into the exception message), but **neither is returned to the caller**; `DownloadFileAsync` returns `false` and the facade **logs nothing** (the sender still has exceptions: temp-file deletion failure warns unconditionally, and retry warnings fire when `MaxRetries > 0` and `OpenDebug = true`).
+> To branch on the status code or read the error body, call `HttpManager.Instance.CurrentSender.SendAsync(new HttpRequest { ... }, token)` and read `HttpResponse` yourself — note that it **bypasses the facade's cache and authentication orchestration**.
+> Cancellation (`OperationCanceledException`) propagates unchanged, **but the cache-hit path does not check the token**: an already-cancelled token still returns data on a cache hit.
 
 ## Features
 
@@ -76,7 +81,10 @@ Dictionary<string, string> DefaultHeaders { get; }
 /// <summary>Certificate handler, routed to the settings service</summary>
 CertificateHandler CertificateHandler { get; set; }
 
-/// <summary>Retry policy (concrete type for legacy access); null restores the default</summary>
+/// <summary>
+/// Retry policy (concrete type for legacy access); null restores the default.
+/// Returns null once a custom IHttpRetryPolicy is injected — that is a type mismatch, not "unconfigured"; read CurrentRetryPolicy for the active policy.
+/// </summary>
 HttpRetryPolicy RetryPolicy { get; set; }
 
 /// <summary>Enable debug log</summary>
@@ -86,6 +94,8 @@ bool OpenDebug { get; set; }
 /// Default header names that participate in the cache key (case-insensitive). By default Authorization, Cookie, Accept, Accept-Language, X-Tenant-Id and other headers that affect the response are included;
 /// volatile headers such as Date, X-Request-Id and traceparent are excluded.
 /// Effective cache key = this whitelist union all headers classified as authentication; the latter cannot be removed.
+/// Custom default headers that change the response but carry no authentication fragment (X-App-Version, X-Platform, X-Channel, X-Region) are excluded by default;
+/// register them with AddCacheKeyHeader when caching, or different versions/platforms will hit each other's entries. Per-request HttpRequest.Headers always join the key.
 /// </summary>
 IReadOnlyCollection<string> CacheKeyHeaderNames { get; }
 
@@ -182,7 +192,10 @@ UniTask<T2> PostJsonAsync<T1, T2>(string url, T1 postData, Dictionary<string, st
 /// <returns>Response text</returns>
 UniTask<string> PostMultipartAsync(string url, List<IMultipartFormSection> formData, Dictionary<string, string> headers = null, int? timeout = null, CancellationToken cancellationToken = default);
 
-/// <summary>Async POST file upload request</summary>
+/// <summary>
+/// Async POST file upload request. The whole file is read into the managed heap, so peak memory is roughly twice the file size;
+/// chunk large uploads yourself (MultipartFormFileSection has no streaming support).
+/// </summary>
 /// <param name="url">Request URL</param>
 /// <param name="filePath">Local file path</param>
 /// <param name="fieldName">Form field name, defaults to fileName</param>
@@ -190,7 +203,7 @@ UniTask<string> PostMultipartAsync(string url, List<IMultipartFormSection> formD
 /// <param name="headers">Extra headers, nullable</param>
 /// <param name="timeout">Timeout override in seconds, null = default</param>
 /// <param name="cancellationToken">Cancellation token</param>
-/// <returns>Response text; empty on missing file or failure</returns>
+/// <returns>Response text; empty on missing file or failure (status code and error body both reach the log, neither is returned to the caller)</returns>
 UniTask<string> UploadFileAsync(string url, string filePath, string fieldName = "fileName", Dictionary<string, string> additionalFields = null, Dictionary<string, string> headers = null, int? timeout = null, CancellationToken cancellationToken = default);
 ```
 
@@ -214,7 +227,7 @@ UniTask<string> PutAsync(string url, string postData, Dictionary<string, string>
 /// <returns>Response text</returns>
 UniTask<string> DeleteAsync(string url, Dictionary<string, string> headers = null, int? timeout = null, CancellationToken cancellationToken = default);
 
-/// <summary>Async GET file download (returns success, no exception)</summary>
+/// <summary>Async GET file download (HTTP-layer failures return false without throwing; request-construction errors such as an invalid save path are not covered by that guarantee)</summary>
 /// <param name="url">Request URL</param>
 /// <param name="savePath">Local save path</param>
 /// <param name="progress">Download progress callback, nullable</param>
@@ -291,12 +304,25 @@ void ClearAuthenticatedCacheUrlPrefixes();
 - Authentication headers (including custom headers whose names look like `token` / `auth` / `session` / `credential` / `secret` / `key` / `bearer` / `jwt`) make requests **bypass the cache** by default.
 - To cache authenticated endpoints: set `AllowAuthenticatedCache = true` (all authentication header values are hashed into the key), or call `AddAuthenticatedCacheUrlPrefix(urlPrefix)` to allow a prefix; the residual risk is a 64-bit hash collision.
 - Adjust cache-key headers with `SetCacheKeyHeaders` / `AddCacheKeyHeader` / `RemoveCacheKeyHeader`; register authentication headers with `SetAuthenticationHeaders`.
+- Custom default headers that change the response but carry no authentication fragment (`X-App-Version`, `X-Platform`, `X-Channel`, `X-Region`, etc.) **do not participate in the cache key by default**; register them with `AddCacheKeyHeader` when caching.
 
 ## Caveats
 
 - `SetCache(null)` only disables caching; it never deletes any external persisted data.
 - `MemoryHttpCache` caches only successful responses with `Result == Text`; `MaxEntries` defaults to 128, values ≤ 0 mean unlimited, and it must be set before `Initialize`.
+- `MemoryHttpCache.Ttl` defaults to `TimeSpan.Zero` = **never expire**; with a positive value, expired entries are dropped and re-requested on the next hit. Timed with `DateTime.UtcNow`, so system clock changes shift expiry — implement `IHttpCache` yourself if you need a monotonic clock.
+- `MemoryHttpCache` returns a **shallow copy** on both hit and store: mutating fields of the returned response cannot pollute the cache, but the `Bytes` array is still shared, so **writing array elements in place still pollutes it**. Full isolation would clone the array and charge every hit a second full copy of the body; this package deliberately does not. The facade has no public API returning `HttpResponse`, so this protection matters to callers holding an `IHttpCache` directly.
+- `MemoryHttpCache.Clear(key)` invalidates one entry; it exists **only on the concrete class**, so `CurrentCache` (typed `IHttpCache`) must be cast first. Keys are built by the facade, so business code usually calls the parameterless `Clear()`.
+- `Configure(HttpServices)` is a **full replace**, not a field-by-field merge: unset fields fall back to the defaults (`Cache` falls back to no caching). Calling it before `Init` replaces earlier `Set*` injections and logs a warning.
+- With `Result` set to `Texture` / `AssetBundle` / `File`, the request is **always GET without a body**; `Method` and `Body` are ignored (warned, not enforced).
+- The `Method` string is sent verbatim and HTTP method names are **case-sensitive**: pass `"GET"` / `"POST"` in upper case. Retry idempotency classification is case-insensitive while cache idempotency classification is case-sensitive, so `"get"` is retried as idempotent yet **never cached**, and the server may reject it outright.
 - `HttpRetryPolicy` defaults to `MaxRetries = 0`; exponential backoff delay = `BaseDelayMs * 2^(attempt-1)`, capped at 30 seconds.
+- Only recoverable failures are retried: network errors (no HTTP status), 5xx, 408 and 429; 4xx client errors are not.
 - Non-idempotent requests are not retried by default; enable `AllowRetryOnNonIdempotent` only after confirming the endpoint is idempotent or carries an idempotency key.
+- **Deserialization** failures in `GetAsync<T>` / `PostJsonAsync<TReq,TResp>` throw `HttpResponseException`; `JsonException` and `ArgumentNullException` (the latter from a null `Text`) are reduced, so other exceptions thrown by a custom `JsonConverter` still escape. **An empty body (`""`, e.g. 204) returns `default(T)` only for reference types; value types throw `HttpResponseException`** (Newtonsoft cannot convert an empty string to a value type). **Serialization** failures in `PostJsonAsync` still throw `JsonException` (the request was never sent, so there is no HTTP status to attach).
+- `UploadFileAsync` reads the whole file into the managed heap, peaking at roughly twice the file size; chunk large uploads yourself.
 - The caller owns the lifetime of the AssetBundle returned by `GetAssetBundleAsync`.
+- File downloads write a `.efdownload` temp file first and rename it onto the target on success; failure / cancellation deletes the temp file, so the target path never holds a partial file. A failed rename is treated as a download failure. **The existing target stays intact on platforms supporting `File.Replace`; platforms falling back to overwrite-copy (`PlatformNotSupportedException`) are not covered** — that fallback truncates the target first.
 - The caller is responsible for the validity of upload / download paths and write permissions.
+- Request URLs in exception **messages** have query, fragment and `user:pass@` stripped **when the URL parses as an absolute URI**, so presigned links and `?access_token=` never reach the log; the manual fallback for URLs `Uri.TryCreate` rejects **only cuts at `?`/`#` and does not strip userinfo**. **`HttpResponseException.ResponseText` is not sanitized** — server error bodies may embed full presigned URLs, so printing it can still leak them.
+- Sender-side diagnostic warnings (retries, ignored Method/Body, request-construction failure) are gated by `OpenDebug`, which **defaults to `false` (silent)**; set `HttpManager.Instance.OpenDebug = true` when troubleshooting. Temp-file deletion failure and rename failure **bypass that switch**, but still follow the EF global logging switch (the `D` initialisation argument) — it is a separate switch from `HttpManager.OpenDebug`.

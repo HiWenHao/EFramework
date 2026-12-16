@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-14 13:45:42
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-21 16:45:00
+ * ModifyTime:      2026-12-16 12:35:00
  * ScriptVersion:   0.5
  * ================================================
  */
@@ -338,8 +338,20 @@ namespace EasyFramework.Localization.Edit
         {
             var cb = _onPicked;
             _onPicked = null;
-            cb?.Invoke(keyName);
-            Close();
+            try
+            {
+                cb?.Invoke(keyName);
+            }
+            catch (System.Exception e)
+            {
+                // U14-11：回调抛异常时 Close() 被跳过 → 窗口成僵尸且回调已置空、无法重试。
+                // 用 D.Error（不可抛）记日志，finally 保证关闭
+                D.Error($"[{nameof(KeySearchWindow)}] 选中回调抛异常：{e}");
+            }
+            finally
+            {
+                Close();
+            }
         }
 
         // 打开弹窗

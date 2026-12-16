@@ -3,8 +3,8 @@
  * Describe:        向 Luban 表定义工作簿追加数据的极简工具：指定列追加单值 / 末行追加整行，自动定位路径、检测数据、内部报错
  * Author:          Alvin8412
  * CreationTime:    2026-10-21 11:25:00
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-10-22 16:40:00
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-16 11:45:00
  * ScriptVersion:   0.8
  * ================================================
  */
@@ -140,23 +140,19 @@ namespace EasyFramework.Edit
             // 数据检测：字典与列号
             if (cells == null || cells.Count == 0)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 追加失败：没有可写入的数据",
-                    "[ XlsxRowAppender ] Append failed: no data to write"));
+                D.Error(LC.Format("Datable.AppendFailedNoDataTo"));
                 return false;
             }
 
             if (cells.Keys.Any(c => c < 1))
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 追加失败：列号必须从 1 开始（A 列 = 1）",
-                    "[ XlsxRowAppender ] Append failed: column index must start at 1 (A = 1)"));
+                D.Error(LC.Format("Datable.AppendFailedColumnIndexMust"));
                 return false;
             }
 
             if (uniqueColumn < 1 || !cells.ContainsKey(uniqueColumn))
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 追加失败：唯一性判定列 {0} 不在待写入数据中",
-                    "[ XlsxRowAppender ] Append failed: uniqueness column {0} is not among the cells to write",
-                    uniqueColumn));
+                D.Error(LC.Format("Datable.AppendFailedUniquenessColumn0", uniqueColumn));
                 return false;
             }
 
@@ -165,16 +161,12 @@ namespace EasyFramework.Edit
             {
                 if (pair.Value == null || pair.Value.ToString().Length == 0)
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] 追加失败：第 {0} 列的值为空",
-                    "[ XlsxRowAppender ] Append failed: value of column {0} is empty",
-                    pair.Key));
+                    D.Error(LC.Format("Datable.AppendFailedValueOfColumn", pair.Key));
                     return false;
                 }
 
                 if (pair.Value is int or string) continue;
-                D.Error(LC.Tr("[ XlsxRowAppender ] 追加失败：第 {0} 列的值类型 {1} 不支持（仅 int / string）",
-                    "[ XlsxRowAppender ] Append failed: value type {1} of column {0} is not supported (int / string only)",
-                    pair.Key, pair.Value.GetType().Name));
+                D.Error(LC.Format("Datable.AppendFailedValueType1", pair.Key, pair.Value.GetType().Name));
                 return false;
             }
 
@@ -184,9 +176,7 @@ namespace EasyFramework.Edit
             var keyText = cells[uniqueColumn].ToString();
             if (ColumnContains(context, uniqueColumn, keyText))
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 追加失败：第 {0} 列已存在相同数据「{1}」（重复追加）",
-                    "[ XlsxRowAppender ] Append failed: column {0} already contains the same value '{1}' (duplicate append)",
-                    uniqueColumn, keyText));
+                D.Error(LC.Format("Datable.AppendFailedColumn0Already", uniqueColumn, keyText));
                 return false;
             }
 
@@ -204,15 +194,13 @@ namespace EasyFramework.Edit
         {
             if (columnIndex < 1)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 检测失败：列号必须从 1 开始（A 列 = 1）",
-                    "[ XlsxRowAppender ] Check failed: column index must start at 1 (A = 1)"));
+                D.Error(LC.Format("Datable.CheckFailedColumnIndexMust"));
                 return false;
             }
 
             if (value == null || value.ToString().Length == 0)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 检测失败：检测内容为空",
-                    "[ XlsxRowAppender ] Check failed: value to check is empty"));
+                D.Error(LC.Format("Datable.CheckFailedValueToCheck"));
                 return false;
             }
 
@@ -249,15 +237,13 @@ namespace EasyFramework.Edit
         {
             if (columnIndex < 1)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 删除失败：列号必须从 1 开始（A 列 = 1）",
-                    "[ XlsxRowAppender ] Remove failed: column index must start at 1 (A = 1)"));
+                D.Error(LC.Format("Datable.RemoveFailedColumnIndexMust"));
                 return 0;
             }
 
             if (string.IsNullOrEmpty(value))
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 删除失败：匹配内容为空",
-                    "[ XlsxRowAppender ] Remove failed: value to match is empty"));
+                D.Error(LC.Format("Datable.RemoveFailedValueToMatch"));
                 return 0;
             }
 
@@ -272,9 +258,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 删除失败：{0}",
-                    "[ XlsxRowAppender ] Remove failed: {0}",
-                    e.Message));
+                D.Error(LC.Format("Datable.RemoveFailed0", e.Message));
                 var tmpPath = context.Path + ".tmp";
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
                 return 0;
@@ -294,8 +278,7 @@ namespace EasyFramework.Edit
             if (columnIndex < 1)
             {
 
-                D.Error(LC.Tr("[ XlsxRowAppender ] 读取失败：列号必须从 1 开始（A 列 = 1）",
-                    "[XlsxRowAppender] Read failed: Column numbers must start from 1 (column A = 1)"));
+                D.Error(LC.Format("Datable.ReadFailedColumnNumbersMust"));
                 return result;
             }
 
@@ -398,8 +381,7 @@ namespace EasyFramework.Edit
         {
             if (keepFullNames == null || keepFullNames.Count == 0)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 精简失败：没有指定要保留的表",
-                    "[ XlsxRowAppender ] Filter failed: no tables specified to keep"));
+                D.Error(LC.Format("Datable.FilterFailedNoTablesSpecified"));
                 return false;
             }
 
@@ -410,9 +392,7 @@ namespace EasyFramework.Edit
                 var sheetData = context.Sheet.Root.Element(context.SheetNs + "sheetData");
                 if (sheetData == null)
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] 精简表定义失败：工作簿缺少 sheetData 节点，目标：{0}",
-                        "[ XlsxRowAppender ] Filter failed: the workbook has no sheetData node, target: {0}",
-                        targetPath));
+                    D.Error(LC.Format("Datable.FilterFailedTheWorkbookHas", targetPath));
                     return false;
                 }
 
@@ -444,9 +424,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 精简表定义失败（目标：{1}）：{0}",
-                    "[ XlsxRowAppender ] Failed to filter table definitions (target: {1}): {0}",
-                    e.Message, targetPath));
+                D.Error(LC.Format("Datable.FailedToFilterTableDefinitions", e.Message, targetPath));
                 return false;
             }
         }
@@ -466,16 +444,13 @@ namespace EasyFramework.Edit
             // 数据检测：bean 名与字段
             if (string.IsNullOrWhiteSpace(beanFullName))
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] bean 登记失败：bean 全名为空",
-                    "[ XlsxRowAppender ] Bean registration failed: bean full name is empty"));
+                D.Error(LC.Format("Datable.BeanRegistrationFailedBeanFull"));
                 return false;
             }
 
             if (fields == null || fields.Length == 0)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] bean 登记失败：{0} 没有字段",
-                    "[ XlsxRowAppender ] Bean registration failed: {0} has no fields",
-                    beanFullName));
+                D.Error(LC.Format("Datable.BeanRegistrationFailed0Has", beanFullName));
                 return false;
             }
 
@@ -483,9 +458,7 @@ namespace EasyFramework.Edit
             {
                 if (string.IsNullOrWhiteSpace(field.name) || string.IsNullOrWhiteSpace(field.type))
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] bean 登记失败：{0} 存在空字段名或空类型",
-                    "[ XlsxRowAppender ] Bean registration failed: {0} has an empty field name or type",
-                    beanFullName));
+                    D.Error(LC.Format("Datable.BeanRegistrationFailed0Has2", beanFullName));
                     return false;
                 }
             }
@@ -519,9 +492,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] bean 登记失败：{0}",
-                    "[ XlsxRowAppender ] Bean registration failed: {0}",
-                    e.Message));
+                D.Error(LC.Format("Datable.BeanRegistrationFailed0", e.Message));
                 var tmpPath = context.Path + ".tmp";
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
                 return false;
@@ -601,9 +572,7 @@ namespace EasyFramework.Edit
             if (!LoadWorkbook(ResolveFileName(file), out var context)) return false;
             if (ColumnContains(context, uniqueColumn, cells[uniqueColumn].ToString()))
             {
-                D.Warning(LC.Tr("[ XlsxRowAppender ] 追加失败：第 {0} 列已存在「{1}」",
-                    "[ XlsxRowAppender ] Append failed: column {0} already contains '{1}'",
-                    uniqueColumn, cells[uniqueColumn]));
+                D.Warning(LC.Format("Datable.AppendFailedColumn0Already2", uniqueColumn, cells[uniqueColumn]));
                 return false;
             }
             return WriteAppend(context, cells, rowNumber);
@@ -628,7 +597,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 删除失败：{0}", "[ XlsxRowAppender ] Remove failed: {0}", e.Message));
+                D.Error(LC.Format("Datable.RemoveFailed0", e.Message));
                 var tmp = context.Path + ".tmp";
                 if (File.Exists(tmp)) File.Delete(tmp);
                 return 0;
@@ -678,9 +647,7 @@ namespace EasyFramework.Edit
             var path = Path.Combine(Path.GetDirectoryName(ResolveTablesPath()) ?? ".", fileName);
             if (!File.Exists(path))
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 找不到表定义文件：{0}",
-                    "[ XlsxRowAppender ] Table definition file not found: {0}",
-                    path));
+                D.Error(LC.Format("Datable.TableDefinitionFileNotFound2", path));
                 return false;
             }
 
@@ -701,8 +668,7 @@ namespace EasyFramework.Edit
                 // 经 workbook.xml → r:id → rels 定位第一个工作表条目
                 if (!entries.TryGetValue("xl/workbook.xml", out var workbookBytes))
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] 缺少 xl/workbook.xml，不是有效的 xlsx 文件",
-                    "[ XlsxRowAppender ] Missing xl/workbook.xml, not a valid xlsx file"));
+                    D.Error(LC.Format("Datable.MissingXlWorkbookXmlNot"));
                     return false;
                 }
 
@@ -712,16 +678,14 @@ namespace EasyFramework.Edit
                 var sheet = workbook.Root.Element(mainNs + "sheets")?.Elements(mainNs + "sheet").FirstOrDefault();
                 if (sheet == null)
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] workbook.xml 中没有工作表",
-                    "[ XlsxRowAppender ] No worksheet found in workbook.xml"));
+                    D.Error(LC.Format("Datable.NoWorksheetFoundInWorkbook"));
                     return false;
                 }
 
                 var rid = (string)sheet.Attribute(officeRns + "id");
                 if (!entries.TryGetValue("xl/_rels/workbook.xml.rels", out var relsBytes))
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] 缺少 xl/_rels/workbook.xml.rels",
-                    "[ XlsxRowAppender ] Missing xl/_rels/workbook.xml.rels"));
+                    D.Error(LC.Format("Datable.MissingXlRelsWorkbookXml"));
                     return false;
                 }
 
@@ -729,8 +693,7 @@ namespace EasyFramework.Edit
                 var xElement = XDocument.Parse(Encoding.UTF8.GetString(relsBytes)).Root;
                 if (xElement == null)
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] workbook.xml.rels 根节点为空，无法解析",
-                        "[ XlsxRowAppender ] workbook.xml.rels root is null, parse failed"));
+                    D.Error(LC.Format("Datable.WorkbookXmlRelsRootIs"));
                     return false;
                 }
 
@@ -738,9 +701,7 @@ namespace EasyFramework.Edit
                     .FirstOrDefault(r => (string)r.Attribute("Id") == rid);
                 if (relationship == null)
                 {
-                    D.Error(LC.Tr("[ XlsxRowAppender ] workbook.xml.rels 中找不到 rId：{0}",
-                    "[ XlsxRowAppender ] rId not found in workbook.xml.rels: {0}",
-                    rid));
+                    D.Error(LC.Format("Datable.RidNotFoundInWorkbook", rid));
                     return false;
                 }
 
@@ -776,9 +737,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 解析工作簿失败：{0}",
-                    "[ XlsxRowAppender ] Failed to parse the workbook: {0}",
-                    e.Message));
+                D.Error(LC.Format("Datable.FailedToParseTheWorkbook", e.Message));
                 return false;
             }
         }
@@ -807,9 +766,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 写入工作簿失败：{0}",
-                    "[ XlsxRowAppender ] Failed to write the workbook: {0}",
-                    e.Message));
+                D.Error(LC.Format("Datable.FailedToWriteTheWorkbook", e.Message));
                 var tmpPath = context.Path + ".tmp";
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
                 return false;
@@ -877,8 +834,7 @@ namespace EasyFramework.Edit
                 // 指定行号：该行已有内容 = 覆盖风险，直接失败
                 var existing = rows.FirstOrDefault(r => (int?)r.Attribute("r") == rowNumber);
                 if (existing != null && RowHasContent(existing, context.SheetNs))
-                    throw new InvalidOperationException(LC.Tr($"指定行 {rowNumber} 已有内容，拒绝覆盖",
-                        $"The specified row {rowNumber} already contains content and cannot be overwritten."));
+                    throw new InvalidOperationException(LC.Format("Datable.RowHasContentRefuseOverwrite", rowNumber));
 
                 insertBefore = rows.FirstOrDefault(r => ((int?)r.Attribute("r") ?? int.MaxValue) > rowNumber);
                 existing?.Remove();
@@ -988,9 +944,7 @@ namespace EasyFramework.Edit
             }
             catch (Exception e)
             {
-                D.Error(LC.Tr("[ XlsxRowAppender ] 写入工作簿失败：{0}\n目标路径：{1}",
-                    "[ XlsxRowAppender ] Failed to write the workbook: {0}\nTarget path: {1}",
-                    e.Message, dest));
+                D.Error(LC.Format("Datable.FailedToWriteTheWorkbook2", e.Message, dest));
                 if (File.Exists(tmpPath)) File.Delete(tmpPath);
                 return false;
             }

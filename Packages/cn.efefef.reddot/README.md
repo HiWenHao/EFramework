@@ -17,7 +17,7 @@
 
 ## 特性
 
-- **树形聚合**：父子关系由 key 点分路径表达，子节点变化向上传播；`RegisterTree` 按拓扑序注册，不要求父先于子。
+- **树形聚合**：父子关系由注册时的 `parentKey` 显式表达（非 key 点分路径自动解析），子节点变化向上传播；`RegisterTree` 按拓扑序注册，不要求父先于子。
 - **缺失父键补位**：定义中引用但未注册的父键自动创建 `Dot` 类型占位节点；存在环时剩余节点跳过并告警。
 - **批处理**：`SetNumbers` 内部自动 `Begin/End`，一次刷新；嵌套 `BeginBatch` 用深度计数。
 - **四种显示类型**：`RedDotDisplayType` 的 `Dot` / `Number` / `Image` / `ImageNumber`。

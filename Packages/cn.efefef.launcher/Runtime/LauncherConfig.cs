@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 15:58:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-08 13:49:16
- * ScriptVersion:   0.4
+ * ModifyTime:      2026-12-16 12:20:00
+ * ScriptVersion:   0.5
  * ================================================
  */
 
@@ -125,7 +125,11 @@ namespace EasyFramework.Launcher
         [HeaderPro("热更入口 · 类型全名（如 EFExample.HotfixTest）", "Entry · type full name (e.g. EFExample.HotfixTest)", HeaderProType.Title)]
         public string EntryType = string.Empty;
 
-        [HeaderPro("入口方法（public/private static 无参）", "Entry method (public/private static, no args)", HeaderProType.BoldNote)]
+        [HeaderPro("入口方法（public/private static 无参；返回 void 立即完成且不打告警，" +
+                   "返回 IEnumerator / Task / UniTask / UniTask<T> 会被等待，其它返回类型只打告警）。入口必须可重入：失败后重试会再次调用它",
+            "Entry method (public/private static, no args; void completes immediately with no warning, " +
+            "IEnumerator / Task / UniTask / UniTask<T> are awaited, any other return type only logs a warning). The entry must be re-entrant: a retry invokes it again",
+            HeaderProType.BoldNote)]
         public string EntryMethod = "Init";
 
         #endregion
@@ -181,6 +185,61 @@ namespace EasyFramework.Launcher
                     $"[ LauncherConfig ] {name}: 配置了启用的热更程序集，但没有绑定 SHA-256 清单" +
                     "（HotfixManifestLocation / HotfixManifestFallback），启动会在加载热更 DLL 时失败。" +
                     "请执行 EF.Launcher/🧾 Generate Hotfix Dll Manifest。");
+            }
+
+            // 数值范围：负超时会让 UnityWebRequest 走「不启用超时」；0 并发在 YooAsset 2.3.19 里被
+            // Mathf.Clamp(…, 1, MAX_LOADER_COUNT) 兜成 1，不会崩，但配置本身无意义。两项都按「写错就早失败」拦下。
+            // TimeoutSeconds == 0 保持既有语义（不启用超时），这里只点名风险，不判非法。
+            if (TimeoutSeconds < 0)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: TimeoutSeconds 为负数（{TimeoutSeconds}），启动会被判为配置非法。");
+            }
+            else if (TimeoutSeconds == 0)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: TimeoutSeconds 为 0，版本请求与清单更新不会超时，" +
+                    "连接挂起且不报错时会永久停在 CheckingVersion（连接被拒 / 断网仍会报 VersionRequestFailed）；" +
+                    "需要兜底请填一个正数秒。");
+            }
+
+            if (DownloadingMaxNumber < 1)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: DownloadingMaxNumber 为 {DownloadingMaxNumber}，" +
+                    "下载并发数至少为 1，启动会被判为配置非法。");
+            }
+
+            if (FailedTryAgain < 0)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: FailedTryAgain 为负数（{FailedTryAgain}），启动会被判为配置非法。");
+            }
+
+            // 空值由 ValidateConfig 在启动前判为配置非法；类型名 / 方法名填错要到第 7 步才暴露（EntryNotFound），
+            // 所以这里把两种情况分开点名
+            if (string.IsNullOrWhiteSpace(EntryType))
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: EntryType 为空，启动会被判为配置非法。");
+            }
+            else if (EntryType.IndexOfAny(new[] { '(', ')', '<', ' ', '\t' }) >= 0)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: EntryType「{EntryType}」看起来不是类型全名，" +
+                    "不要带泛型参数、括号或空格。");
+            }
+
+            if (string.IsNullOrWhiteSpace(EntryMethod))
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: EntryMethod 为空，启动会被判为配置非法。");
+            }
+            else if (EntryMethod.IndexOfAny(new[] { '(', ')', '.', ' ', '\t' }) >= 0)
+            {
+                D.Warning(
+                    $"[ LauncherConfig ] {name}: EntryMethod「{EntryMethod}」看起来不是方法名，" +
+                    "只要方法名本身，不要带 ()、参数或命名空间前缀。");
             }
 
             if (AotMetadataDlls == null) return;

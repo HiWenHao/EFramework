@@ -55,10 +55,10 @@ if (need) await PatchManager.Instance.DownloadEssentialPackages();
 ### 更新门面 `PatchManager`
 
 ```csharp
-/// <summary>是否开启调试日志</summary>
+/// <summary>是否开启调试日志（预留，当前未生效：PatchManager 的日志全部无条件输出，不读该开关）</summary>
 bool OpenDebug { get; set; }
 
-/// <summary>是否使用 Yoo</summary>
+/// <summary>是否使用 Yoo（预留，当前未生效：只由 Init/Quit 写入，无读取方，也不作为销毁守卫）</summary>
 bool IsUse { get; }
 
 /// <summary>当前被更新的包名</summary>
@@ -137,10 +137,10 @@ UniTask<bool> DownloadPackageOnDemand(string packageName, string[] tags = null, 
 /// <param name="tags">资源标签列表</param>
 /// <param name="downloadMaxCount">同时最大下载数，默认 10</param>
 /// <param name="failedTryAgain">失败后的再次下载尝试次数，默认 3</param>
-/// <returns>下载器</returns>
+/// <returns>下载器；包未就绪或创建抛异常时为 null</returns>
 UniTask<ResourceDownloaderOperation> CreateDownloader(string[] tags = null, int downloadMaxCount = 10, int failedTryAgain = 3);
 
-/// <summary>使用给定下载器开始下载补丁资源；无待下载文件视为成功</summary>
+/// <summary>使用给定下载器开始下载补丁资源；无待下载文件视为成功，downloader 为 null 视为失败</summary>
 /// <param name="downloader">下载器</param>
 /// <returns>下载完成结果通知</returns>
 UniTask<bool> StartDownloader(ResourceDownloaderOperation downloader);
@@ -198,14 +198,14 @@ UniTask Release(string packageName, string path, Type assetType);
 /// <summary>释放全部资源</summary>
 UniTask ReleaseAll();
 
-/// <summary>清理未使用资源</summary>
+/// <summary>清理未使用资源。绕过 AutoUnloadBundleWhenUnused 开关，调用前确保不再持有已释放资源的引用</summary>
 UniTask CleanupUnusedAssets();
 
-/// <summary>清理指定包的未使用资源</summary>
+/// <summary>清理指定包的未使用资源。绕过 AutoUnloadBundleWhenUnused 开关，调用前确保不再持有已释放资源的引用</summary>
 /// <param name="packageName">包名</param>
 UniTask CleanupUnusedAssetsFromPackage(string packageName);
 
-/// <summary>清理所有已注册包的未使用资源</summary>
+/// <summary>清理所有已注册包的未使用资源。绕过 AutoUnloadBundleWhenUnused 开关，调用前确保不再持有已释放资源的引用</summary>
 UniTask CleanupAllPackages();
 ```
 
@@ -218,8 +218,14 @@ string SubPackageConfig.PackageName;
 /// <summary>是否为核心包：核心包在启动时下载，非核心按需下载，默认 true</summary>
 bool SubPackageConfig.IsEssential;
 
-/// <summary>按 tag 部分下载已完成的 tag 组合键集合；版本变化时清空</summary>
+/// <summary>下载时过滤的资源标签。当前未生效，预留字段：DownloadEssentialPackages 不读取它，核心包恒为全量下载</summary>
+string[] SubPackageConfig.DownloadTags;
+
+/// <summary>按 tag 部分下载已完成的 tag 组合键集合；版本变化时清空。仅存内存、重启即丢（见「边界与注意」）</summary>
 HashSet<string> SubPackageInfo.CompletedTagSets;
+
+/// <summary>CompletedTagSets 当前对应的远端版本号；仅存内存、不持久化</summary>
+string SubPackageInfo.CompletedTagVersion;
 ```
 
 ---
@@ -238,3 +244,7 @@ HashSet<string> SubPackageInfo.CompletedTagSets;
 - 未注册分包就调用下载 API 会失败；`EPlayMode.EditorSimulateMode` 只用于编辑器，联机前设 `CurrentPlayMode` 为 `HostPlayMode`。
 - `EF.Launcher` 负责 AOT 启动，本包只负责资源包；`ClearLocalVersion` 后下次启动强制重新下载。
 - `YooAssetsSystem` 通过 `IAssetsSystem` 接入 `AssetsManager`，需先 `ConfirmAssetsManagerType(AssetsSystemType.YooAsset)`。
+- **卸载开关**：`Release` 后对象仍存活，依赖 YooAsset 默认 `AutoUnloadBundleWhenUnused = false`（本包不设置该字段，策略留给宿主）。但 `CleanupUnusedAssets` / `CleanupUnusedAssetsFromPackage` / `CleanupAllPackages` **完全绕过该开关**（`UnloadUnusedAssetsOperation.LoopUnloadUnused()` 无此判断），零引用 bundle 会被真的卸载；调用前必须确保不再持有已释放资源的引用，否则会拿到已销毁对象。
+- **多包回调不聚合**：`DownloadEssentialPackages` 把同一组回调原样传给每个核心包，多核心包时进度会 0→100% 反复重置、`onFinish` 触发 N 次。回调数据自带 `PackageName`，调用方需自行按包区分；框架不做聚合，也不改回调语义。
+- **tag 记录仅内存**：`CompletedTagSets` / `CompletedTagVersion` 不持久化，重启即丢。重启后首次按需下载会重跑一遍校验，已下载文件由 YooAsset 缓存命中（`TotalDownloadCount == 0`），**无额外资源文件下载**；但**版本请求仍会发一次**（`RequestPackageVersionAsync(appendTimeTicks: true)` 显式追加时间戳、绕过 CDN 缓存），版本未变时清单走本地装载。
+- **`.ToUniTask()` 的隐式契约**：本包 12 处 `.ToUniTask()` 走的是 UniTask 的**通用 `IEnumerator` 适配器**——项目内没有 YooAsset 专用扩展（官方扩展只在未编译的 `Samples~/`）。这依赖 `AsyncOperationBase` / `HandleBase` 实现 `IEnumerator`；一旦 YooAsset 去掉该实现，本包会全量编译失败。升级 YooAsset 时需先确认这一点。

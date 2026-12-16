@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-11-25 11:18:25
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-25 11:18:25
+ * ModifyTime:      2026-12-16 16:05:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -36,7 +36,11 @@ namespace ExampleGame
 
         protected override void OnShowContent(int dataIndex)
         {
+            // U07-09：SetToNull() 后晚到回调里 SectionList 已置 null，判空避免 NRE
+            if (GmData.SectionList == null || dataIndex < 0 || dataIndex >= GmData.SectionList.Count)
+                return;
             string data = GmData.SectionList[dataIndex];
+            if (_content == null) return;
             if (!string.IsNullOrEmpty(_section) && _section.Equals(data)) return;
             _section = data;
             _content.text = data;
@@ -44,7 +48,9 @@ namespace ExampleGame
 
         protected override void OnDestroyed()
         {
-            _selfButton.onClick.RemoveListener(OnClickSelf);
+            // U07-10：重复销毁时判空
+            if (_selfButton != null)
+                _selfButton.onClick.RemoveListener(OnClickSelf);
             _content = null;
             _selfButton = null;
         }

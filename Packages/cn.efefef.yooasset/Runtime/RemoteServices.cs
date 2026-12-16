@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:22
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-06 01:18:54
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-16 11:50:00
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -33,7 +33,11 @@ namespace EasyFramework.Managers.Assets
         public RemoteServices(string defaultHostServer, string fallbackHostServer)
         {
             _defaultHostServer = (defaultHostServer ?? string.Empty).TrimEnd('/');
-            _fallbackHostServer = (fallbackHostServer ?? string.Empty).TrimEnd('/');
+            // 备用为空/空白时回落主地址，否则拼出根相对 URL 让主备切换失效（与 LauncherRemoteServices 对齐）
+            // Empty/whitespace fallback must reuse the main host, otherwise the URL is root-relative and failover dies
+            _fallbackHostServer = string.IsNullOrWhiteSpace(fallbackHostServer)
+                ? _defaultHostServer
+                : fallbackHostServer.TrimEnd('/');
         }
 
         // 接口实现：拼接主服务器地址与文件名，与接口约定无行为差异

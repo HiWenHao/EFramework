@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:12:02
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 13:24:25
+ * ModifyTime:    2026-12-16 16:00:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -32,7 +32,9 @@ namespace EasyFramework.RedDot
         /// </summary>
         public void MarkDirty(RedDotNode node)
         {
-            if (node == null)
+            // U18-06：已释放节点不再入队——Dispose 流程中子节点 RemoveFromParent 会重新标脏，
+            // 让刚 UnmarkDirty 的节点再次入队，Flush 又会访问已释放对象
+            if (node == null || node.IsDisposed)
                 return;
             _dirtyNodes.Add(node);
         }
@@ -82,8 +84,19 @@ namespace EasyFramework.RedDot
 
                 foreach (var node in _processingBuffer)
                 {
-                    if (!node.IsDisposed)
+                    if (node.IsDisposed)
+                        continue;
+
+                    // U18-02：单个节点的 Refresh 回调抛异常不能丢弃缓冲区里剩余的脏节点——
+                    // 逐节点隔离，异常记日志后继续处理（与 EFC.Update 逐项隔离策略一致）
+                    try
+                    {
                         node.Refresh();
+                    }
+                    catch (System.Exception e)
+                    {
+                        UnityEngine.Debug.LogError($"[RedDot] Refresh 节点 '{node.Key}' 抛异常：{e}");
+                    }
                 }
             }
             finally

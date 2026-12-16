@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-10-10 15:22:00
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-10-16 18:45:00
+ * ModifyTime:      2026-12-16 12:30:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -62,19 +62,29 @@ namespace EasyFramework.Localization.Edit
         #region Methods
 
         /// <summary>
-        /// 名称是否符合命名规范（仅字母、数字、下划线、点号）
-        /// <para>Whether the name matches the naming convention.</para>
+        /// 名称是否符合命名规范（仅 ASCII 字母、数字、下划线、点号，且长度不超过 128）
+        /// <para>Whether the name matches the naming convention (ASCII letters, digits, underscore and dot only,
+        /// at most 128 characters).</para>
         /// </summary>
         /// <returns>符合返回 true，否则 false<para>True when the name is valid.</para></returns>
+        /// <remarks>
+        /// U13-15：原实现用 <see cref="char.IsLetter(char)"/> 接受 CJK 等 Unicode 字母，与本文档曾经的
+        /// 「仅字母」描述不符；用户口径「收紧，目前还没开新项目，不存在破坏」→ 按 ASCII 收紧并设上限。
+        /// </remarks>
         public bool IsValidName()
         {
-            if (string.IsNullOrEmpty(name)) return false;
+            // U13-15：长度上限（Excel 单元格上限 32767，但过长 key 无实际意义且拖慢运行时字典）
+            const int maxNameLength = 128;
+            if (string.IsNullOrEmpty(name) || name.Length > maxNameLength) return false;
 
-            if (!char.IsLetter(name[0]) && name[0] != '_') return false;
+            // 首字符：ASCII 字母或下划线（原 char.IsLetter 会放行中文，收紧后拒绝）
+            char first = name[0];
+            if (!(first < 128 && (char.IsLetter(first) || first == '_'))) return false;
 
             foreach (var c in name)
             {
-                var ok = char.IsLetterOrDigit(c) || c == '_' || c == '.';
+                // U13-15：全部按 ASCII 判定，非 ASCII（CJK/ emoji 等）一律拒绝
+                var ok = c < 128 && (char.IsLetterOrDigit(c) || c == '_' || c == '.');
                 if (!ok) return false;
             }
 

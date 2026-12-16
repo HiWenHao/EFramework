@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 15:03:04
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-10 14:46:44
- * ScriptVersion:   0.3
+ * ModifyTime:      2026-12-16 12:09:02
+ * ScriptVersion:   0.4
  * ================================================
  */
 
@@ -41,14 +41,16 @@ namespace EasyFramework.Managers.Assets
         private const string LogTag = "[ PatchSystem ]";
 
         /// <summary>
-        /// 是否开启调试日志
-        /// <para>Whether to enable debug logs</para>
+        /// 是否开启调试日志。预留，当前未生效：本类日志全部无条件输出，不读取该开关。
+        /// <para>Whether to enable debug logs. Reserved and currently NOT in effect: every log in this class
+        /// is emitted unconditionally and never reads this flag.</para>
         /// </summary>
         public bool OpenDebug { get; set; } = true;
 
         /// <summary>
-        /// 是否使用Yoo
-        /// <para>Yoo is in use.</para>
+        /// 是否使用Yoo。预留，当前未生效：只由 Init/Quit 写入，无读取方，也不作为销毁守卫。
+        /// <para>Yoo is in use. Reserved and currently NOT in effect: written only by Init/Quit, never read,
+        /// and it does not gate destruction.</para>
         /// </summary>
         public bool IsUse { get; private set; }
 
@@ -59,11 +61,12 @@ namespace EasyFramework.Managers.Assets
         public string PackageName { get; private set; }
 
         /// <summary>
-        /// 启用可寻址资源定位
-        /// <para>Enable addressable resource location</para>
+        /// 启用可寻址资源定位。包未初始化 / 无活动清单时返回 false，不抛异常。
+        /// <para>Enable addressable resource location. Returns false (never throws) when the package is
+        /// not initialized or has no active manifest.</para>
         /// </summary>
         public bool EnableAddressable => _package != null
-            ? _package.GetPackageDetails().EnableAddressable
+            ? TryGetEnableAddressable(_package, PackageName)
             : GetPackageEnableAddressable(DefaultPackageName);
 
         /// <summary>
@@ -145,18 +148,59 @@ namespace EasyFramework.Managers.Assets
         /// Called once at the beginning of the startup flow to define all packages to manage.</para>
         /// </summary>
         /// <param name="configs">子包配置列表，至少包含一个核心包<para>Sub-package config list, must contain at least one essential package</para></param>
+        /// <remarks>
+        /// null 元素与非法包名会被跳过并报错；重复包名后者覆盖前者并告警。
+        /// <para>Null entries and invalid package names are skipped with an error; a duplicate name overwrites
+        /// the earlier entry with a warning.</para>
+        /// </remarks>
         public void RegisterSubPackages(List<SubPackageConfig> configs)
         {
-            _registeredConfigs = configs;
             if (configs == null || configs.Count == 0)
             {
+                // 失败路径置 null（与 Quit 一致）：留下非法列表会让 GetRegisteredConfigs 的调用方拿到半成品
+                // Null on failure (same as Quit) so GetRegisteredConfigs never hands out a half-built list
+                _registeredConfigs = null;
                 Error("子包配置列表为空，RegisterSubPackages 需要至少一个配置");
                 return;
             }
+
+            // 这里的 ??= 只防「直接持有组件引用、没走 Instance 自动 Init」的调用方。
+            // 注意 Init() 是无条件 new 字典：先 RegisterSubPackages 再 Init 会把注册整体覆盖掉，
+            // 而 _registeredConfigs 仍留着旧值 → 消费侧全部走 TryGetValue 失败。必须在 Init 之后注册。
+            // The ??= here only covers callers holding the component directly without going through Instance.
+            // Init() creates the dictionary unconditionally, so registering before Init wipes the registry while
+            // _registeredConfigs keeps the old list, sending every consumer down the TryGetValue failure branch.
+            // Register after Init.
+            _subPackages ??= new Dictionary<string, SubPackageInfo>();
             _subPackages.Clear();
+
+            // 只收已接受项：存调用方原始列表会把被跳过的 null / 非法包名带到消费侧，
+            // 那里先解引用 cfg.IsEssential / cfg.PackageName 再查字典，NRE 会掩盖真正的注册错误
+            // Collect accepted entries only: keeping the caller's list carries skipped null / invalid entries
+            // into consumers, which dereference cfg before the dictionary lookup and mask the registration error
+            var accepted = new List<SubPackageConfig>();
 
             foreach (var cfg in configs)
             {
+                // 非法项跳过而非抛异常：一个坏配置不该打断整批注册（YooAsset 对 null/空包名会直接抛）
+                // Skip invalid entries instead of throwing: one bad config must not abort the whole batch
+                if (cfg == null)
+                {
+                    Error("子包配置含 null 元素，已跳过");
+                    continue;
+                }
+
+                if (!IsValidPackageName(cfg.PackageName))
+                {
+                    Error($"子包名非法（空/超长/含路径分隔符、..、空白或控制字符），已跳过: {cfg.PackageName ?? "null"}");
+                    continue;
+                }
+
+                // 保留既有覆盖行为只告警：改成拒绝重复项属行为收紧，需用户决策
+                // Keep the existing overwrite behaviour and only warn; rejecting duplicates is a behaviour change
+                if (_subPackages.ContainsKey(cfg.PackageName))
+                    D.Warning($"{LogTag} 子包名重复: {cfg.PackageName}，后者覆盖前者");
+
                 var pkg = YooAssets.TryGetPackage(cfg.PackageName) ?? YooAssets.CreatePackage(cfg.PackageName);
                 _subPackages[cfg.PackageName] = new SubPackageInfo
                 {
@@ -164,7 +208,15 @@ namespace EasyFramework.Managers.Assets
                     Package = pkg,
                     LocalVersion = LoadLocalVersion(cfg.PackageName)
                 };
+                accepted.Add(cfg);
             }
+
+            // 只对 _registeredConfigs 成立：_subPackages 在循环内已 Clear 并逐项写入，中途抛异常会留下
+            // 「半成品字典 + 上一次 _registeredConfigs」的错配（消费侧走 TryGetValue 失败 + Error，不会崩）
+            // Holds for _registeredConfigs only: _subPackages is cleared and filled in place, so a mid-way throw
+            // leaves a half-built dictionary paired with the previous _registeredConfigs. Consumers then hit
+            // the TryGetValue failure branch and log an error rather than crashing
+            _registeredConfigs = accepted;
 
             if (_subPackages.Count != 1) return;
             ResourcePackage defaultPkg = null;
@@ -195,11 +247,13 @@ namespace EasyFramework.Managers.Assets
         /// <para>[Sub-package] Check whether the specified package has addressable mode enabled</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
-        /// <returns>该包是否启用寻址模式<para>Whether addressable mode is enabled for the package</para></returns>
+        /// <returns>该包是否启用寻址模式；包未注册 / 未初始化 / 无活动清单时返回 false，不抛异常
+        /// <para>Whether addressable mode is enabled; false (never throws) when the package is unregistered,
+        /// not initialized, or has no active manifest</para></returns>
         public bool GetPackageEnableAddressable(string packageName)
         {
             var info = GetSubPackage(packageName);
-            return info?.Package != null && info.Package.GetPackageDetails().EnableAddressable;
+            return TryGetEnableAddressable(info?.Package, packageName);
         }
 
         /// <summary>
@@ -207,8 +261,9 @@ namespace EasyFramework.Managers.Assets
         /// <para>[Sub-package] Get the ResourcePackage instance by name</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
-        /// <returns>ResourcePackage 实例；未注册且无单包实例时返回 null 并告警，不再静默回退错误包<para>ResourcePackage instance; null with a warning when not registered (no silent fallback to the wrong package)</para></returns>
-        public ResourcePackage GetPackage(string packageName)
+        /// <param name="warn">查不到时是否告警；调用方自带兜底与报错时传 false<para>Whether to warn on a miss; pass false when the caller has its own fallback and error log</para></param>
+        /// <returns>ResourcePackage 实例；未注册且无单包实例时返回 null（warn 为 true 时告警），不再静默回退错误包<para>ResourcePackage instance; null when not registered and no single-package instance (warns when warn is true), never silently falls back to the wrong package</para></returns>
+        public ResourcePackage GetPackage(string packageName, bool warn = true)
         {
             var info = GetSubPackage(packageName);
             if (info?.Package != null)
@@ -219,7 +274,8 @@ namespace EasyFramework.Managers.Assets
             if (_package != null && (_subPackages == null || _subPackages.Count == 0))
                 return _package;
 
-            D.Warning($"{LogTag} 未注册的子包: {packageName}，GetPackage 返回 null");
+            if (warn)
+                D.Warning($"{LogTag} 未注册的子包: {packageName}，GetPackage 返回 null");
             return null;
         }
 
@@ -256,7 +312,13 @@ namespace EasyFramework.Managers.Assets
             foreach (var cfg in _registeredConfigs)
             {
                 await CheckSubPackageUpdate(cfg);
-                var info = _subPackages[cfg.PackageName];
+                // 注册阶段被跳过的非法项不在字典里：裸索引器会抛 KeyNotFound，掩盖真实根因
+                // Entries skipped during registration are absent; a raw indexer would throw and mask the root cause
+                if (!_subPackages.TryGetValue(cfg.PackageName, out var info))
+                {
+                    Error($"子包未注册（注册阶段被跳过？）: {cfg.PackageName}");
+                    return false;
+                }
                 // 用 Checked 判断检查是否成功完成（返回值只表示"是否需要更新"）：
                 // 版本/Manifest/初始化失败时 Checked 保持 false，必须整体失败。
                 if (!info.Checked)
@@ -272,7 +334,13 @@ namespace EasyFramework.Managers.Assets
         // [Sub-package] Check a single sub-package: init → request remote version → compare → update manifest (even when versions match)
         private async UniTask<bool> CheckSubPackageUpdate(SubPackageConfig cfg)
         {
-            var info = _subPackages[cfg.PackageName];
+            // 同 CheckAllPackagesForUpdate：注册阶段被跳过的项不在字典里，裸索引器会抛
+            // Same as CheckAllPackagesForUpdate: skipped entries are absent and a raw indexer would throw
+            if (!_subPackages.TryGetValue(cfg.PackageName, out var info))
+            {
+                Error($"子包未注册（注册阶段被跳过？）: {cfg.PackageName}");
+                return false;
+            }
             var pkg = info.Package;
 
             // "已初始化"只代表可以跳过初始化步骤，不代表"已是最新"：
@@ -305,6 +373,15 @@ namespace EasyFramework.Managers.Assets
             }
 
             info.RemoteVersion = versionOp.PackageVersion;
+            // 远端版本为空时会与本地空版本相等，被判"无需更新"而静默跳过整包下载
+            // An empty remote version equals the empty local one and would silently skip the whole download
+            if (string.IsNullOrEmpty(info.RemoteVersion))
+            {
+                Error($"[{cfg.PackageName}] 远端版本号为空，检查失败");
+                info.Checked = false;
+                info.NeedUpdate = true;
+                return false;
+            }
             info.Checked = true;
 
             bool versionChanged = info.LocalVersion != info.RemoteVersion;
@@ -470,7 +547,13 @@ namespace EasyFramework.Managers.Assets
             {
                 if (!cfg.IsEssential) continue;
 
-                var info = _subPackages[cfg.PackageName];
+                // 注册阶段被跳过的非法项不在字典里：裸索引器会抛 KeyNotFound，掩盖真实根因
+                // Entries skipped during registration are absent; a raw indexer would throw and mask the root cause
+                if (!_subPackages.TryGetValue(cfg.PackageName, out var info))
+                {
+                    Error($"子包未注册（注册阶段被跳过？）: {cfg.PackageName}");
+                    return false;
+                }
                 if (!info.Checked)
                 {
                     // 还没有检查过，先检查。检查失败必须中止启动，
@@ -520,7 +603,7 @@ namespace EasyFramework.Managers.Assets
         /// Used for dynamically triggered downloads such as non-essential packages, DLCs, and levels.</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
-        /// <param name="tags">资源标签过滤（null=该包全部资源）<para>Resource tag filter (null = all resources in this package)</para></param>
+        /// <param name="tags">资源标签过滤（null 或空数组=该包全部资源）<para>Resource tag filter (null or empty array = all resources in this package)</para></param>
         /// <param name="onStart">下载开始回调<para>Download start callback</para></param>
         /// <param name="onProgress">下载进度回调<para>Download progress callback</para></param>
         /// <param name="onFinish">下载完成回调<para>Download finish callback</para></param>
@@ -534,6 +617,12 @@ namespace EasyFramework.Managers.Assets
             DownloaderOperation.DownloaderFinish onFinish = null,
             DownloaderOperation.DownloadError onError = null)
         {
+            // 空数组必须归一为 null：YooAsset 的 HasTag 对空数组返回 false，只下载"无 tag"的 bundle，
+            // 却仍走全量分支提交整包版本，其余 tag 资源从此被判无需更新。
+            // An empty array must become null: HasTag(empty) is false, so only untagged bundles would download
+            // while the whole-package version still gets committed, starving every other tag.
+            if (tags != null && tags.Length == 0) tags = null;
+
             var info = GetSubPackage(packageName);
             if (info == null)
             {
@@ -602,11 +691,14 @@ namespace EasyFramework.Managers.Assets
                 return true;
             }
 
-            // 绑定下载回调
-            downloader.DownloadFileBeginCallback = onStart;
-            downloader.DownloadUpdateCallback = onProgress;
-            downloader.DownloadFinishCallback = onFinish;
-            downloader.DownloadErrorCallback = onError;
+            // 绑定下载回调（经异常隔离包装）：YooAsset 的 DownloaderOperation 与 OperationSystem.Update 无 try/catch，
+            // 业务回调抛异常会打断当帧所有操作推进与下载结算。
+            // Bind through isolation wrappers: YooAsset's update loop has no try/catch, so a throwing business
+            // callback would stall every operation of that frame.
+            downloader.DownloadFileBeginCallback = SafeFileBegin(onStart, pkg.PackageName);
+            downloader.DownloadUpdateCallback = SafeProgress(onProgress, pkg.PackageName);
+            downloader.DownloadFinishCallback = SafeFinish(onFinish, pkg.PackageName);
+            downloader.DownloadErrorCallback = SafeError(onError, pkg.PackageName);
 
             downloader.BeginDownload();
             await downloader.ToUniTask();
@@ -627,10 +719,15 @@ namespace EasyFramework.Managers.Assets
         public string LoadLocalVersion(string packageName)
         {
             var path = GetVersionPath(packageName);
+            if (path == null) return string.Empty;
             try
             {
                 if (File.Exists(path))
                     return File.ReadAllText(path).Trim();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception e)
             {
@@ -641,40 +738,90 @@ namespace EasyFramework.Managers.Assets
         }
 
         /// <summary>
-        /// 保存包版本到本地
-        /// <para>Save the package version to local storage</para>
+        /// 保存包版本到本地（原子写；版本号为空时拒绝写入）
+        /// <para>Save the package version to local storage (atomic write; an empty version is rejected)</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
         /// <param name="version">版本号<para>Version string</para></param>
         public void SaveLocalVersion(string packageName, string version)
         {
+            // 空版本会与"远端版本为空"相等，把整包判成无需更新，污染本地缓存
+            // An empty version would match an empty remote version and mark the whole package up-to-date
+            if (string.IsNullOrEmpty(version))
+            {
+                Error($"SaveLocalVersion: 版本号为空，拒绝写入 ({packageName})");
+                return;
+            }
+
+            var path = GetVersionPath(packageName);
+            if (path == null) return;
+
             try
             {
                 if (!Directory.Exists(VersionDir))
                     Directory.CreateDirectory(VersionDir);
-                File.WriteAllText(GetVersionPath(packageName), version);
+                // 版本文件属可重建缓存（丢了下次重新下载即可）：不需要备份，失败也不留临时文件
+                // The version file is a rebuildable cache: no backup needed, no temp leftover on failure
+                FileToolkit.WriteAllTextAtomic(path, version, null, false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception e)
             {
-                D.Warning($"{LogTag} 保存版本文件失败: {GetVersionPath(packageName)}, {e.Message}");
+                D.Warning($"{LogTag} 保存版本文件失败: {path}, {e.Message}");
             }
         }
 
         /// <summary>
-        /// 清除某个包的版本缓存（下次启动强制重新下载）
-        /// <para>Clear a package's version cache (forces re-download on next launch)</para>
+        /// 清除某个包的版本缓存（下次启动强制重新下载）。删除失败只告警，不抛异常。
+        /// <para>Clear a package's version cache (forces re-download on next launch). A failed delete only warns.</para>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
         public void ClearLocalVersion(string packageName)
         {
             var path = GetVersionPath(packageName);
-            if (File.Exists(path))
-                File.Delete(path);
+            if (path == null) return;
+            try
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                // 保持 void 签名（改返回 bool 属公共 API 变更，挂起待决策）：失败只告警，调用方仍不知成败
+                // Keep the void signature (returning bool is a public API change); a failure only warns
+                D.Warning($"{LogTag} 清除版本文件失败: {path}, {e.Message}");
+            }
         }
 
-        // 获取版本文件路径（persistentDataPath/yoo_versions/{packageName}_version.txt）
-        // Get the version file path (persistentDataPath/yoo_versions/{packageName}_version.txt)
-        private string GetVersionPath(string packageName) => Path.Combine(VersionDir, $"{packageName}_version.txt");
+        // 获取版本文件路径（persistentDataPath/yoo_versions/{packageName}_version.txt）；包名非法或越界时返回 null
+        // Get the version file path; returns null when the package name is invalid or escapes the directory
+        private string GetVersionPath(string packageName)
+        {
+            if (!IsValidPackageName(packageName))
+            {
+                Error($"包名非法，无法定位版本文件: {packageName ?? "null"}");
+                return null;
+            }
+
+            var dir = Path.GetFullPath(VersionDir);
+            var path = Path.GetFullPath(Path.Combine(dir, $"{packageName}_version.txt"));
+            // 纵深防御：包名校验之外再确认解析结果仍在版本目录内（ClearLocalVersion 会按此路径删文件）
+            // Defense in depth: the resolved path must stay inside the version dir (ClearLocalVersion deletes by it)
+            if (!path.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                Error($"版本文件路径越界，已拒绝: {path}");
+                return null;
+            }
+
+            return path;
+        }
 
         #endregion
 
@@ -701,7 +848,18 @@ namespace EasyFramework.Managers.Assets
             }
 
             if (_package.InitializeStatus != EOperationStatus.Succeed)
+            {
                 await CreateInitializeParameters(_package);
+                // 初始化失败必须中止：后续 YooAsset 调用在 DEBUG 抛 Exception、Release 直接 NRE
+                // （DebugCheckInitialize 带 [Conditional("DEBUG")]，发布构建被剥离）
+                // Abort on init failure: later YooAsset calls throw in DEBUG but NRE in Release (DEBUG-only guard)
+                if (_package.InitializeStatus != EOperationStatus.Succeed)
+                {
+                    Error($"资源包初始化失败，中止检查: {PackageName}");
+                    IsChecked = false;
+                    return false;
+                }
+            }
 
             // 版本请求失败必须让整体检查失败：原来丢弃返回值，失败时仍标记 _isChecked=true
             // 并继续，_packageVersion 未被赋值，后续 StartUpdatePatches 会落盘空/旧版本。
@@ -745,25 +903,37 @@ namespace EasyFramework.Managers.Assets
         {
             if (!IsChecked)
             {
-                if (!await CheckForUpdatePatches(CurrentPlayMode) && !IsChecked)
+                // 重查必须沿用当前包名，否则回落默认常量会换掉调用方指定的包，把版本写进错误包的版本文件
+                // The re-check must keep the current package name, otherwise the version lands in the wrong package
+                if (!await CheckForUpdatePatches(CurrentPlayMode, PackageName ?? DefaultPackageName) && !IsChecked)
                     return false;
             }
 
             var downloader = await CreateDownloader();
 
+            // CreateDownloader 只在未初始化 / 抛异常时返回 null，与"零文件"是不同语义：
+            // 合在一个分支里会把失败报成成功（与 StartDownloader 的契约相反）
+            // CreateDownloader returns null only when uninitialized or on exception, which is not "zero files";
+            // merging the two would report failure as success, contradicting StartDownloader's contract
+            if (downloader == null)
+                return false;
+
             // 无文件需要下载：Manifest 已是最新，可安全落盘版本（修复版本落盘时机）。
             // 守卫版本号有效性：版本请求从未成功过时不能落盘空值，否则会污染本地版本缓存。
-            if (downloader == null || downloader.TotalDownloadCount == 0)
+            if (downloader.TotalDownloadCount == 0)
             {
                 if (!string.IsNullOrEmpty(_packageVersion))
                     SaveLocalVersion(PackageName, _packageVersion);
                 return true;
             }
 
-            downloader.DownloadFileBeginCallback = onStartDownloadFile;
-            downloader.DownloadUpdateCallback = onDownloadProgressUpdate;
-            downloader.DownloadFinishCallback = onDownloadOver;
-            downloader.DownloadErrorCallback = onDownloadError;
+            // 同分包路径：经异常隔离包装，避免业务回调打断 YooAsset 当帧所有操作推进
+            // Same as the sub-package path: isolate business callbacks from YooAsset's update loop
+            var callbackPackage = PackageName ?? DefaultPackageName;
+            downloader.DownloadFileBeginCallback = SafeFileBegin(onStartDownloadFile, callbackPackage);
+            downloader.DownloadUpdateCallback = SafeProgress(onDownloadProgressUpdate, callbackPackage);
+            downloader.DownloadFinishCallback = SafeFinish(onDownloadOver, callbackPackage);
+            downloader.DownloadErrorCallback = SafeError(onDownloadError, callbackPackage);
 
             bool success = await StartDownloader(downloader);
             // 仅下载成功后提交版本：失败/中断时保留旧版本，下次启动仍会继续更新
@@ -842,6 +1012,11 @@ namespace EasyFramework.Managers.Assets
 #endif
                     };
                     break;
+                // 意外 PlayMode 会让 initParameters 保持 null 并传给 InitializeAsync
+                // An unexpected play mode would leave initParameters null and pass it to InitializeAsync
+                default:
+                    Error($"不支持的运行模式: {CurrentPlayMode}");
+                    return;
             }
 
             InitializationOperation initializationOperation = pkg.InitializeAsync(initParameters);
@@ -861,12 +1036,36 @@ namespace EasyFramework.Managers.Assets
         {
             // appendTimeTicks 与分包模式统一为 true：绕过 CDN 对版本文件的缓存，
             // 避免拿到陈旧版本号把"有更新"误判成"无需更新"。
-            var operation = _package.RequestPackageVersionAsync(appendTimeTicks: true);
+            // DebugCheckInitialize 带 [Conditional("DEBUG")]：Editor/Development 抛 Exception，
+            // Release 被剥离后是 NullReferenceException，两者都不得逃逸出公共 API。
+            // The DEBUG-only guard throws in Editor/Development but becomes an NRE in Release; neither may escape.
+            RequestPackageVersionOperation operation = null;
+            try
+            {
+                operation = _package.RequestPackageVersionAsync(appendTimeTicks: true);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Error($"请求远端版本失败: {e.Message}");
+                return false;
+            }
+
             await operation.ToUniTask();
             if (operation.Status == EOperationStatus.Succeed)
             {
                 // 获取远程版本号并与本地文件缓存的版本对比
                 string packageVersion = operation.PackageVersion;
+                // 远端版本为空会与本地空版本相等，被判"无需更新"而静默跳过整包下载
+                // An empty remote version equals the empty local one and would silently skip the download
+                if (string.IsNullOrEmpty(packageVersion))
+                {
+                    Error($"远端版本号为空，检查失败: {PackageName}");
+                    return false;
+                }
                 string localVersion = LoadLocalVersion(PackageName);
                 _isNeedUpdate = localVersion != packageVersion;
                 _packageVersion = packageVersion;
@@ -885,7 +1084,23 @@ namespace EasyFramework.Managers.Assets
         // Single-package mode: download and update the manifest, persist the version on success
         private async UniTask<bool> UpdatePackageManifestAsync()
         {
-            var operation = _package.UpdatePackageManifestAsync(_packageVersion);
+            // 同 GetRemotePackageVersionAsync：DEBUG 抛 Exception / Release NRE，都不得逃逸出公共 API
+            // Same as GetRemotePackageVersionAsync: neither the DEBUG Exception nor the Release NRE may escape
+            UpdatePackageManifestOperation operation = null;
+            try
+            {
+                operation = _package.UpdatePackageManifestAsync(_packageVersion);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Error($"更新 Manifest 失败: {e.Message}");
+                return false;
+            }
+
             await operation.ToUniTask();
             if (operation.Status == EOperationStatus.Succeed)
             {
@@ -911,17 +1126,35 @@ namespace EasyFramework.Managers.Assets
         /// <param name="tags">资源标签列表<para>Resource tag list</para></param>
         /// <param name="downloadMaxCount">同时最大下载数<para>Max concurrent download count</para></param>
         /// <param name="failedTryAgain">失败后的再次下载尝试次数<para>Retry count on failure</para></param>
-        /// <returns>下载器<para>Resource downloader operation</para></returns>
-        public async UniTask<ResourceDownloaderOperation> CreateDownloader(string[] tags = null,
+        /// <returns>下载器；包未就绪或创建失败时返回 null<para>Resource downloader operation; null when the package is not ready or creation failed</para></returns>
+        public UniTask<ResourceDownloaderOperation> CreateDownloader(string[] tags = null,
             int downloadMaxCount = DefaultDownloadMaxCount, int failedTryAgain = DefaultFailedTryAgain)
         {
-            await UniTask.CompletedTask;
+            if (_package == null)
+            {
+                Error("CreateDownloader: 请先调用 CheckForUpdatePatches(mode, packageName)");
+                return UniTask.FromResult<ResourceDownloaderOperation>(null);
+            }
 
-            var downloader = null == tags
-                ? _package.CreateResourceDownloader(downloadMaxCount, failedTryAgain)
-                : _package.CreateResourceDownloader(tags, downloadMaxCount, failedTryAgain);
+            // 无异步工作，去掉 async 省一个状态机；CreateResourceDownloader 同样经 DEBUG-only 守卫，需兜底
+            // No async work: drop the state machine. CreateResourceDownloader uses the same DEBUG-only guard.
+            try
+            {
+                var downloader = null == tags
+                    ? _package.CreateResourceDownloader(downloadMaxCount, failedTryAgain)
+                    : _package.CreateResourceDownloader(tags, downloadMaxCount, failedTryAgain);
 
-            return downloader;
+                return UniTask.FromResult(downloader);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Error($"CreateDownloader 失败: {e.Message}");
+                return UniTask.FromResult<ResourceDownloaderOperation>(null);
+            }
         }
 
         #endregion
@@ -933,10 +1166,18 @@ namespace EasyFramework.Managers.Assets
         /// <para>Start downloading patch resources using the given downloader</para>
         /// </summary>
         /// <param name="downloader">下载器<para>Resource downloader operation</para></param>
-        /// <returns>下载完成结果通知；无待下载文件视为成功（资源已齐备）<para>Whether the download succeeded; zero pending files counts as success (resources already complete)</para></returns>
+        /// <returns>下载完成结果通知；无待下载文件视为成功（资源已齐备），downloader 为 null 视为失败<para>Whether the download succeeded; zero pending files counts as success (resources already complete), a null downloader counts as failure</para></returns>
         public async UniTask<bool> StartDownloader(ResourceDownloaderOperation downloader)
         {
             await UniTask.CompletedTask;
+
+            // null ≠ 成功：包未初始化 / 创建下载器失败不能与"0 待下载文件"混为一谈
+            // null is not success: it must not be conflated with "zero pending files"
+            if (downloader == null)
+            {
+                Error("StartDownloader: downloader 为 null（包未初始化或创建下载器失败），按失败返回");
+                return false;
+            }
 
             //  无待下载文件 = Manifest 已是最新且资源齐备，按成功返回：
             //  原语义返回 false 会被调用方当失败处理（弹出重试），与"无需更新即成功"的流程语义冲突。
@@ -947,6 +1188,97 @@ namespace EasyFramework.Managers.Assets
             await downloader.ToUniTask();
 
             return downloader.Status == EOperationStatus.Succeed;
+        }
+
+        #endregion
+
+        #region 私有校验 / 隔离助手
+
+        // 包名宽松黑名单：只禁路径分隔符 / .. / 空白 / 控制字符 / 文件系统非法字符与超长。
+        // 不用严格 ASCII 白名单——那会拒绝含中文的既有包名，属本框架新增约束，兼容面太大。
+        // Loose blacklist, not an ASCII whitelist: the latter would reject existing CJK package names.
+        private static bool IsValidPackageName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 64) return false;
+            if (name.IndexOf("..", StringComparison.Ordinal) >= 0) return false;
+            // 一并拒绝文件系统非法字符：Mono 的 Path.GetFullPath 遇到它们会抛，校验助手自身必须不抛
+            // Also reject invalid filename chars: Mono's Path.GetFullPath throws on them
+            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+            foreach (var c in name)
+            {
+                if (c == '/' || c == '\\' || char.IsWhiteSpace(c) || char.IsControl(c)) return false;
+            }
+
+            return true;
+        }
+
+        // GetPackageDetails 走 DebugCheckInitialize() 默认 checkActiveManifest=true：未初始化 / 无活动清单时
+        // DEBUG 抛 Exception、Release NRE，公共成员不得逃逸异常，失败一律按"寻址不可用"返回 false。
+        // GetPackageDetails also requires an active manifest; never let it throw out of a public member.
+        private static bool TryGetEnableAddressable(ResourcePackage pkg, string name)
+        {
+            if (pkg == null || pkg.InitializeStatus != EOperationStatus.Succeed) return false;
+            try
+            {
+                return pkg.GetPackageDetails().EnableAddressable;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                D.Warning($"{LogTag} [{name}] 读取 EnableAddressable 失败: {e.Message}");
+                return false;
+            }
+        }
+
+        // 隔离业务下载回调：YooAsset 的 DownloaderOperation 与 OperationSystem.Update 全文件无 try/catch，
+        // 回调抛异常会打断当帧所有操作推进。四个委托各一个同构包装，不用 DynamicInvoke——
+        // onProgress 每帧调用，反射 + 装箱开销不可接受。用 D.Error 而非 D.Exception（后者可被配置成抛）。
+        // Isolate business callbacks; no DynamicInvoke (per-frame reflection/boxing cost). D.Error, never D.Exception.
+        private static DownloaderOperation.DownloadFileBegin SafeFileBegin(DownloaderOperation.DownloadFileBegin cb, string pkg)
+        {
+            if (cb == null) return null;
+            return data =>
+            {
+                try { cb(data); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) { D.Error($"{LogTag} [{pkg}] 下载开始回调异常: {e}"); }
+            };
+        }
+
+        private static DownloaderOperation.DownloadUpdate SafeProgress(DownloaderOperation.DownloadUpdate cb, string pkg)
+        {
+            if (cb == null) return null;
+            return data =>
+            {
+                try { cb(data); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) { D.Error($"{LogTag} [{pkg}] 下载进度回调异常: {e}"); }
+            };
+        }
+
+        private static DownloaderOperation.DownloaderFinish SafeFinish(DownloaderOperation.DownloaderFinish cb, string pkg)
+        {
+            if (cb == null) return null;
+            return data =>
+            {
+                try { cb(data); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) { D.Error($"{LogTag} [{pkg}] 下载完成回调异常: {e}"); }
+            };
+        }
+
+        private static DownloaderOperation.DownloadError SafeError(DownloaderOperation.DownloadError cb, string pkg)
+        {
+            if (cb == null) return null;
+            return data =>
+            {
+                try { cb(data); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e) { D.Error($"{LogTag} [{pkg}] 下载错误回调异常: {e}"); }
+            };
         }
 
         #endregion

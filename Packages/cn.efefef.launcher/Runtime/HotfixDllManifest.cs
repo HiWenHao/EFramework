@@ -3,7 +3,7 @@
  * Describe:        SHA-256 manifest of hot update assemblies.
  * Author:          Alvin8412
  * CreationTime:    2026-12-02 00:00:00
- * ScriptVersion:   0.1
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -33,9 +33,12 @@ namespace EasyFramework.Launcher
 
         /// <summary>
         /// 清单格式版本，运行时必须与 <see cref="CurrentVersion"/> 一致。
-        /// <para>Manifest format version; the runtime requires it to equal <see cref="CurrentVersion"/>.</para>
+        /// 默认值故意是 0：JsonUtility 会跑字段初始化器，默认给 CurrentVersion 会让缺 version 字段的清单也通过版本校验。
+        /// <para>Manifest format version; the runtime requires it to equal <see cref="CurrentVersion"/>.
+        /// The default is deliberately 0: JsonUtility runs field initializers, so defaulting to CurrentVersion
+        /// would let a manifest with no version field pass the version check.</para>
         /// </summary>
-        public int version = CurrentVersion;
+        public int version = 0;
 
         /// <summary>
         /// 每个热更程序集的程序集名与 SHA-256（小写十六进制）。

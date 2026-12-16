@@ -5,8 +5,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-13 14:40
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-06 01:30:54
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-16 11:38:28
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -60,6 +60,7 @@ namespace EasyFramework.Http
                     return response;
 
                 int delay = policy?.DelayMs(attempt) ?? 0;
+                _context?.Warn?.Invoke($"Retrying request (attempt {attempt}/{max}, status {response.StatusCode}, delay {delay}ms).");
                 if (delay > 0)
                     await UniTask.Delay(delay, cancellationToken: token);
             }
@@ -106,7 +107,12 @@ namespace EasyFramework.Http
         {
             using var uwr = BuildRequest(request);
             if (uwr == null)
+            {
+                //  不带 URL：预签名链接 / ?access_token= 不能进日志（与门面 ThrowIfFailed 的脱敏口径一致）
+                //  No URL here: presigned links / ?access_token= must not reach the log (same rule as the facade's ThrowIfFailed)
+                _context?.Warn?.Invoke($"Failed to build request (Result: {request.Result}, Method: {request.Method}).");
                 return new HttpResponse { IsSuccess = false, Error = "Failed to build request" };
+            }
 
             ApplyDefaults(uwr, request);
 
@@ -138,8 +144,23 @@ namespace EasyFramework.Http
         }
 
         // 按 ResultKind 与请求体构建 UnityWebRequest / Build the UnityWebRequest from the ResultKind and request body
-        private static UnityWebRequest BuildRequest(HttpRequest request)
+        private UnityWebRequest BuildRequest(HttpRequest request)
         {
+            //  Texture / AssetBundle / File 三个分支固定 GET 且不带请求体，Method / Body / FormSections 会被忽略。
+            //  只告警不改行为：改成失败响应会把当前能跑的自定义请求构造路径打断。
+            //  只判这三个枚举值：越界值会落到 default 的 Text 分支，那里反而会用调用方的 Method / Body
+            //  The Texture / AssetBundle / File branches are always GET without a body, so Method / Body /
+            //  FormSections are ignored. Warn only, never change behavior: failing here would break custom
+            //  request-construction paths that work today. Out-of-range values fall through to the Text branch,
+            //  which does honour Method / Body, so they must not be warned about
+            bool fixedGet = request.Result == HttpRequest.ResultKind.Texture
+                            || request.Result == HttpRequest.ResultKind.AssetBundle
+                            || request.Result == HttpRequest.ResultKind.File;
+            if (fixedGet &&
+                (!string.Equals(request.Method, UnityWebRequest.kHttpVerbGET, StringComparison.OrdinalIgnoreCase) ||
+                 request.Body != null || request.FormSections != null))
+                _context?.Warn?.Invoke($"Result={request.Result} is always GET without a body; Method / Body / FormSections are ignored.");
+
             switch (request.Result)
             {
                 case HttpRequest.ResultKind.File:
@@ -251,10 +272,12 @@ namespace EasyFramework.Http
         }
 
         //  下载成功收尾：临时文件替换到目标路径。收尾失败（磁盘满/目标被占用等 IO 异常）
-        //  按下载失败处理：保留临时文件并转成失败响应，绝不让旧目标文件丢失
+        //  按下载失败处理：保留临时文件并转成失败响应。目标文件是否完好取决于平台：
+        //  支持 File.Replace 时旧目标保持完好；回退到 File.Copy(..., true) 的平台会先截断目标
         //  Finalize a successful download: rename the temp file onto the target path. A finalize failure
-        //  (disk full / target locked) is treated as download failure: keep the temp file, return failure,
-        //  and never lose the existing target file
+        //  (disk full / target locked) is treated as download failure: keep the temp file, return failure.
+        //  Whether the target survives depends on the platform: File.Replace leaves it intact, while the
+        //  File.Copy(..., true) fallback truncates it first
         private static bool FinalizeSuccessFileDownload(HttpRequest request)
         {
             if (string.IsNullOrEmpty(request.SavePath))
@@ -271,7 +294,7 @@ namespace EasyFramework.Http
             }
             catch (Exception e)
             {
-                D.Error($"[ Http ] Failed to finalize download; target file left intact: {request.SavePath} ({e.Message})");
+                D.Error($"[ Http ] Failed to finalize download; temp file kept, target may be truncated on copy-fallback platforms: {request.SavePath} ({e.Message})");
                 return false;
             }
         }
@@ -289,9 +312,19 @@ namespace EasyFramework.Http
                 if (File.Exists(tempPath))
                     File.Delete(tempPath);
             }
-            catch (IOException)
+            catch (Exception e)
             {
-                //  删除失败（文件被占用等）不影响主流程：目标路径始终不会有半截文件
+                //  删除失败（文件被占用 / 目录只读等）不影响主流程：目标路径始终不会有半截文件。
+                //  必须捕 Exception 而非 IOException：UnauthorizedAccessException 会顶替原始下载失败原因，
+                //  在取消分支里还会把「取消」变成「权限异常」。
+                //  用无条件 D.Warning 而非 _context.Warn：残留 .efdownload 是运维问题，
+                //  不该被 OpenDebug 默认关掉（与同文件收尾失败的无条件 D.Error 口径一致）
+                //  Cleanup failure (file locked / read-only directory) never affects the main flow: the target path
+                //  never holds a partial file. Catch Exception, not IOException: UnauthorizedAccessException would
+                //  replace the original download failure, and turn a cancellation into a permission error.
+                //  Unconditional D.Warning, not _context.Warn: a leftover .efdownload is an ops issue and must not
+                //  be silenced by the default OpenDebug = false
+                D.Warning($"[ Http ] Failed to delete download temp file: {tempPath} ({e.Message})");
             }
         }
 

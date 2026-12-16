@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-14
  * ModifyAuthor:  Alvin5100, AI
- * ModifyTime:    2026-11-20
+ * ModifyTime:    2026-12-16 16:00:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -107,7 +107,8 @@ namespace EasyFramework.RedDot
                     _rootNodes.Add(node);
             }
 
-            _rootNodes.Sort((a, b) => a.Depth.CompareTo(b.Depth));
+            // U18-15：删除原来按 Depth 排序——_rootNodes 全是根节点（Parent == null），
+            // Depth 恒为 0，排序是无效操作（原注释也说明根深度相同）
 
             // 清理已不存在的 foldout 条目（手写收集，避免 Linq 分配）
             _staleKeys.Clear();

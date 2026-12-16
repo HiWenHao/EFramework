@@ -55,10 +55,10 @@ if (need) await PatchManager.Instance.DownloadEssentialPackages();
 ### Update Facade `PatchManager`
 
 ```csharp
-/// <summary>Whether to enable debug logs</summary>
+/// <summary>Whether to enable debug logs (reserved, currently inert: PatchManager logs unconditionally and never reads this switch)</summary>
 bool OpenDebug { get; set; }
 
-/// <summary>Yoo is in use.</summary>
+/// <summary>Whether Yoo is in use (reserved, currently inert: only written by Init/Quit, never read, and not used as a disposal guard)</summary>
 bool IsUse { get; }
 
 /// <summary>The name of the package currently being updated</summary>
@@ -137,10 +137,10 @@ UniTask<bool> DownloadPackageOnDemand(string packageName, string[] tags = null, 
 /// <param name="tags">Resource tag list</param>
 /// <param name="downloadMaxCount">Max concurrent download count, default 10</param>
 /// <param name="failedTryAgain">Retry count on failure, default 3</param>
-/// <returns>Resource downloader operation</returns>
+/// <returns>Resource downloader operation; null when the package is not ready or creation threw</returns>
 UniTask<ResourceDownloaderOperation> CreateDownloader(string[] tags = null, int downloadMaxCount = 10, int failedTryAgain = 3);
 
-/// <summary>Start downloading patch resources with the given downloader; zero pending files counts as success</summary>
+/// <summary>Start downloading patch resources with the given downloader; zero pending files counts as success, a null downloader counts as failure</summary>
 /// <param name="downloader">Resource downloader operation</param>
 /// <returns>Whether the download succeeded</returns>
 UniTask<bool> StartDownloader(ResourceDownloaderOperation downloader);

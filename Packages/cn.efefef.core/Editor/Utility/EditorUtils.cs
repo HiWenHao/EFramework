@@ -123,7 +123,7 @@ namespace EasyFramework.Edit
         }
 
         /// <summary>
-        /// 按字符串长度在有序列表中二分查找插入位置
+        /// 按字符串长度在有序列表中线性扫描插入位置
         /// <para>Find an insertion index in a list ordered by string length</para>
         /// </summary>
         /// <param name="nameLength">目标字符串长度<para>Target string length</para></param>

@@ -4,8 +4,8 @@
  * Author:          Alvin8412
  * CreationTime:    2026-11-14 16:00:00
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-11-14 16:00:00
- * ScriptVersion:   0.1
+ * ModifyTime:      2026-12-16 12:20:00
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -76,11 +76,15 @@ namespace EFLauncherSample
         {
             _retryAction = retry;
 
+            // 重试预算耗尽时 Launcher 下发 null：再画一个重试按钮只会得到点了没反应的死按钮，改提示重启
+            bool canRetry = retry != null && code != LauncherErrorCode.RetryExhausted;
+
             if (_stateText != null)
-                _stateText.text = $"启动失败 [{code}]\n{ResolveError(code)}";
+                _stateText.text = $"启动失败 [{code}]\n{ResolveError(code)}" +
+                                  (canRetry ? string.Empty : "\n请重启游戏 / Please restart the game");
 
             if (_retryRoot != null)
-                _retryRoot.SetActive(true);
+                _retryRoot.SetActive(canRetry);
 
             D.Error($"[LauncherSample] {code}: {ResolveError(code)}");
         }
@@ -157,6 +161,9 @@ namespace EFLauncherSample
         private void OnRetryClicked()
         {
             var retry = _retryAction;
+            if (retry == null)
+                return;
+
             _retryAction = null;
 
             if (_retryRoot != null)

@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-11-26 18:19:44
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-26 18:19:44
+ * ModifyTime:      2026-12-16 16:05:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -45,6 +45,15 @@ namespace ExampleGame
                 ctx =>
                 {
                     if (string.IsNullOrEmpty(ctx.Args)) return UniTask.CompletedTask;
+
+                    // U07-12：未校验的用户输入直接 LoadScene 会加载失败。Unity 对不存在的场景只 LogError
+                    // 不抛异常（try-catch 无效），所以用 CanStreamedLevelBeLoaded 预校验并给可读日志。
+                    // 该 API 运行时可用（示例会进玩家包，不能用 UnityEditor.EditorBuildSettings）
+                    if (!Application.CanStreamedLevelBeLoaded(ctx.Args))
+                    {
+                        D.Error($"[ Gm ] 场景名无效或不在构建设置中：{ctx.Args}");
+                        return UniTask.CompletedTask;
+                    }
 
                     SceneManager.LoadScene(ctx.Args);
                     D.Log("[ Gm ] 切换场景：" + ctx.Args);

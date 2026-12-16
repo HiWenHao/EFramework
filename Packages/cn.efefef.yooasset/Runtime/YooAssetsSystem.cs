@@ -4,8 +4,8 @@
  * Author:        Alvin8412
  * CreationTime:  2026-05-29 16:20:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-10 14:46:44
- * ScriptVersion: 0.2
+ * ModifyTime:    2026-12-16 11:50:00
+ * ScriptVersion: 0.3
  * ================================================
  */
 
@@ -41,6 +41,10 @@ namespace EasyFramework.Managers.Assets
 
         // 资源句柄缓存（键 = 规范化包名 + 资源路径 + 类型）/ Asset handle cache (key = normalized package name + path + type)
         private Dictionary<HandleKey, AssetHandle> _assetHandles;
+
+        // 默认包缺失只报一次 Error：加载失败会被调用方反复重试，每次刷屏会淹掉真正的首因
+        // Log the missing-default-package Error only once; repeated loads would otherwise flood the console
+        private bool _defaultPackageMissingLogged;
 
         // 当前存活的实例：供同包的 PatchManager 在 YooAssets.Destroy() 前确认句柄是否已全部释放
         // The currently live instance, so PatchManager (same package) can verify handles are released before YooAssets.Destroy()
@@ -208,6 +212,10 @@ namespace EasyFramework.Managers.Assets
         }
 
         // 接口实现：清理默认包的未使用资源，与接口约定无行为差异（默认包缺失时仅打日志跳过）
+        // 警告：本 API 绕过 YooAsset 的 AutoUnloadBundleWhenUnused（默认 false）开关，零引用 bundle 会被真的卸载；
+        // 调用前必须确保不再持有已释放资源的引用，否则会拿到已销毁对象。
+        // Warning: this API bypasses AutoUnloadBundleWhenUnused (default false) and really unloads zero-ref bundles.
+        // Make sure no released asset is still referenced before calling it.
         public async UniTask CleanupUnusedAssets()
         {
             var pkg = GetDefaultPackage();
@@ -219,6 +227,12 @@ namespace EasyFramework.Managers.Assets
         /// <summary>
         /// 清理指定包的未使用资源
         /// <para>Unload unused assets from a specific sub-package</para>
+        /// <remarks>
+        /// 绕过 YooAsset 的 AutoUnloadBundleWhenUnused（默认 false）开关，零引用 bundle 会被真的卸载；
+        /// 调用前必须确保不再持有已释放资源的引用。
+        /// <para>Bypasses AutoUnloadBundleWhenUnused (default false) and really unloads zero-ref bundles;
+        /// make sure no released asset is still referenced before calling.</para>
+        /// </remarks>
         /// </summary>
         /// <param name="packageName">包名<para>Package name</para></param>
         public async UniTask CleanupUnusedAssetsFromPackage(string packageName)
@@ -232,15 +246,24 @@ namespace EasyFramework.Managers.Assets
         /// <summary>
         /// 清理所有已注册包的未使用资源
         /// <para>Unload unused assets from all registered sub-packages</para>
+        /// <remarks>
+        /// 绕过 YooAsset 的 AutoUnloadBundleWhenUnused（默认 false）开关，零引用 bundle 会被真的卸载；
+        /// 调用前必须确保不再持有已释放资源的引用。
+        /// <para>Bypasses AutoUnloadBundleWhenUnused (default false) and really unloads zero-ref bundles;
+        /// make sure no released asset is still referenced before calling.</para>
+        /// </remarks>
         /// </summary>
         public async UniTask CleanupAllPackages()
         {
-            var registeredConfigs = PatchManager.Instance?.GetRegisteredConfigs();
+            // await 期间可能发生 QuitGames（Instance 随即恒为 null）：只取一次快照，循环内不再解引用 Instance
+            // QuitGames may run during the await and make Instance null; snapshot once instead of re-reading it
+            var pm = PatchManager.Instance;
+            var registeredConfigs = pm?.GetRegisteredConfigs();
             if (registeredConfigs == null) return;
 
             foreach (var cfg in registeredConfigs)
             {
-                var pkg = PatchManager.Instance.GetPackage(cfg.PackageName);
+                var pkg = pm?.GetPackage(cfg.PackageName);
                 if (pkg == null) continue;
                 await pkg.UnloadUnusedAssetsAsync().ToUniTask();
             }
@@ -254,39 +277,70 @@ namespace EasyFramework.Managers.Assets
         // Resolve the default package — priority: first essential → first registered → single package → the only created → null
         private ResourcePackage GetDefaultPackage()
         {
-            var registered = PatchManager.Instance.GetRegisteredConfigs();
+            // 框架未运行 / 退出期 Instance 返回 null（SingletonMono 的 !EFC.IsRunning 分支）：只取一次快照，
+            // 方法内全部解引用走它，让缺包按既有约定返回 null，而不是 NRE。
+            // Instance is null while the framework is not running / quitting; snapshot once so every
+            // dereference below is null-safe and a miss returns null instead of throwing NRE.
+            var pm = PatchManager.Instance;
+            var registered = pm?.GetRegisteredConfigs();
             if (registered is { Count: > 0 })
             {
                 foreach (var cfg in registered)
                 {
                     if (!cfg.IsEssential) continue;
-                    return PatchManager.Instance.GetPackage(cfg.PackageName);
+                    return ClearMissingLog(pm.GetPackage(cfg.PackageName));
                 }
 
-                return PatchManager.Instance.GetPackage(registered[0].PackageName);
+                return ClearMissingLog(pm.GetPackage(registered[0].PackageName));
             }
-
-            var pkg = PatchManager.Instance.GetPackage(DefaultPackageKey)
-                      ?? YooAssets.TryGetPackage(DefaultPackageKey);
+            var pkg = pm?.GetPackage(DefaultPackageKey, warn: false)
+                      ?? (YooAssets.Initialized ? YooAssets.TryGetPackage(DefaultPackageKey) : null);
             if (pkg != null)
-                return pkg;
+                return ClearMissingLog(pkg);
 
             var all = YooAssets.GetAllPackages();
             if (all.Count == 1)
-                return all[0];
+                return ClearMissingLog(all[0]);
 
             //  不再兜底新建：Launcher 配置的默认包名可能不叫 DefaultPackage，贸然
             //  CreatePackage + SetDefaultPackage 会新建一个未初始化的包把默认包顶掉。
             //  此处返回 null，由调用方按“包不存在”处理（Load 返回 null / Error 日志）
-            Error($"Default package not found. " +
-                  "Initialize YooAsset / PatchManager before loading resources.");
+            // 首次缺失报 Error，之后降级为 OpenDebug 门控的 Log：加载失败会被反复重试，每次 Error 会刷屏
+            // First miss raises Error; later ones drop to the OpenDebug-gated Log to avoid flooding on retries
+            if (_defaultPackageMissingLogged)
+            {
+                Log("Default package not found. Initialize YooAsset / PatchManager before loading resources.");
+            }
+            else
+            {
+                _defaultPackageMissingLogged = true;
+                Error($"Default package not found. " +
+                      "Initialize YooAsset / PatchManager before loading resources.");
+            }
 
             return null;
+        }
+
+        // 解析成功即复位一次性告警标志：否则包恢复后再次缺失就只剩 Debug 日志，丢掉 Error 信号
+        // Reset the one-shot flag on success so a later miss can raise Error again
+        private ResourcePackage ClearMissingLog(ResourcePackage pkg)
+        {
+            if (pkg != null) _defaultPackageMissingLogged = false;
+            return pkg;
         }
 
         // 从指定包同步加载资源（命中缓存则直接返回）/ Synchronously load from a package (returns cached handle if available)
         private T LoadInternal<T>(ResourcePackage pkg, string path) where T : Object
         {
+            // 与释放路径一致：未 Initialize / 已 Destroy 时按既有约定报错返回 null，不做懒初始化
+            // （懒初始化会让 Destroy 之后的加载静默成功并重新缓存句柄，与 Active/UnreleasedHandleCount 语义冲突）
+            // Match the release path: report and return null instead of lazily re-creating the cache after Destroy
+            if (_assetHandles == null)
+            {
+                Error("YooAssetsSystem not initialized (or already destroyed).");
+                return null;
+            }
+
             var canonical = CanonicalPackageName(pkg);
             var key = new HandleKey(canonical, path, typeof(T));
             if (_assetHandles.TryGetValue(key, out var handle) && handle.IsValid)
@@ -313,6 +367,13 @@ namespace EasyFramework.Managers.Assets
         private async UniTask<T> LoadAsyncInternal<T>(ResourcePackage pkg, string path,
             CancellationToken token) where T : Object
         {
+            // 同 LoadInternal：Destroy 之后不得懒初始化重建句柄缓存 / Same as LoadInternal: never re-create the cache after Destroy
+            if (_assetHandles == null)
+            {
+                Error("YooAssetsSystem not initialized (or already destroyed).");
+                return null;
+            }
+
             var canonical = CanonicalPackageName(pkg);
             var key = new HandleKey(canonical, path, typeof(T));
             if (_assetHandles.TryGetValue(key, out var handle) && handle.IsValid)

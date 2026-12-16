@@ -3,9 +3,9 @@
  * Describe:        This script is used to .
  * Author:          Alvin8412
  * CreationTime:    2026-05-29 14:49:49
- * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-05-29 14:49:49
- * ScriptVersion:   0.1
+ * ModifyAuthor:    Alvin5100
+ * ModifyTime:      2026-12-16 11:50:00
+ * ScriptVersion:   0.2
  * ================================================
  */
 
@@ -31,8 +31,11 @@ namespace EasyFramework.Managers.Assets
         public bool IsEssential = true;
 
         /// <summary>
-        /// 下载时过滤的资源标签（为空时下载该包全部资源）
-        /// <para>The filtered resource tags during download (if empty, all resources of this package will be downloaded)</para>
+        /// 下载时过滤的资源标签（为空时下载该包全部资源）。
+        /// 当前未生效，预留字段：DownloadEssentialPackages 不读取它，核心包恒为全量下载。
+        /// <para>The filtered resource tags during download (if empty, all resources of this package will be downloaded).
+        /// Currently NOT in effect - a reserved field: DownloadEssentialPackages never reads it, so essential
+        /// packages are always downloaded in full.</para>
         /// </summary>
         public string[] DownloadTags;
 

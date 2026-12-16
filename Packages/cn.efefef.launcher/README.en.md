@@ -95,7 +95,7 @@ public interface ILauncherView
 
     /// <summary>Boot failure. Invoke retry to run the pipeline again. The implementor resolves display text from the code.</summary>
     /// <param name="code">Failure reason.</param>
-    /// <param name="retry">Retry callback, may be null (a no-op delegate when attempts are exhausted).</param>
+    /// <param name="retry">Retry callback, may be null (null when attempts are exhausted).</param>
     void OnError(LauncherErrorCode code, Action retry);
 }
 
@@ -153,14 +153,14 @@ public sealed class LauncherConfig : ScriptableObject
 
     // Entry
     public string EntryType = string.Empty;              // Entry type full name (e.g. EFExample.HotfixTest)
-    public string EntryMethod = "Init";                  // Entry method (public/private static, no args)
+    public string EntryMethod = "Init";                  // Entry method (public/private static, no args); void / IEnumerator / Task / UniTask / UniTask<T> are awaited
 }
 
 /// <summary>SHA-256 manifest of hot update DLLs, distributed together with hot update resources.</summary>
 public sealed class HotfixDllManifest
 {
     public const int CurrentVersion = 2;                 // Current manifest format version
-    public int version = CurrentVersion;                 // Runtime requires it to equal CurrentVersion
+    public int version = 0;                              // Runtime requires it to equal CurrentVersion; a manifest without the field parses as 0 and is rejected
     public HotfixDllHashEntry[] assemblies;              // Assembly name and SHA-256 of every hot update assembly
 }
 
@@ -239,10 +239,10 @@ void LauncherBoundaryValidator.ValidateFromCommandLine();
 ## Pipeline and Manifest
 
 - Main chain: `Booting → Initializing → CheckingVersion → Downloading → LoadingMetadata → LoadingHotfix → Invoking → Completed`. `WaitingForConfirm` is an optional gate between `LoadingHotfix` and `Invoking`.
-- The hot update entry must be a parameterless `static` method (public or private): returning `IEnumerator` or `Task` defers the `Completed` state until it finishes; returning `UniTask` logs a warning and completes immediately (the AOT side cannot reference the UniTask type).
+- The hot update entry must be a parameterless `static` method (public or private): returning `void` completes immediately with **no warning**; returning `IEnumerator` / `Task` / `UniTask` / `UniTask<T>` defers the `Completed` state until it finishes (`UniTask<T>` goes through reflection on `AsUniTask()`); any other return type only logs a warning and completes immediately. The entry must be re-entrant: a retry invokes `ILauncherHook.OnBoot` and the hot update entry again, and the launcher keeps no "already invoked" flag.
 - The manifest is checked before loading: missing, malformed or unsupported version, entry missing `name` / `sha256`, address mismatch or hash mismatch all fail.
 - If `HotfixManifestLocation` is configured but fails to load, the runtime does **not** fall back to `HotfixManifestFallback`, so a missing remote manifest is never silently downgraded to success. Fallback is used only when no Location is configured (offline / editor simulate).
-- AOT metadata is outside the SHA-256 manifest: `AotMetadataDlls` is a directly referenced `TextAsset` loaded through `RuntimeApi.LoadMetadataForAOTAssembly`; it neither goes through the Location CDN path nor `Assembly.Load(byte[])`. A second load returning non-OK is skipped rather than reported as a failure.
+- AOT metadata is outside the SHA-256 manifest: `AotMetadataDlls` is a directly referenced `TextAsset` loaded through `RuntimeApi.LoadMetadataForAOTAssembly`; it neither goes through the Location CDN path nor `Assembly.Load(byte[])`. A second load returning non-OK is skipped rather than reported as a failure. **This is a security boundary, not an implementation detail: `AotMetadataDlls` currently takes part in no integrity check at all**, so if it is packed into the same bundle as the hot update DLLs and shipped with them, its verification strength is not on par with the hot update DLLs.
 
 ## Caveats
 
@@ -251,10 +251,13 @@ void LauncherBoundaryValidator.ValidateFromCommandLine();
 - The single source of truth for CDN addresses is `ProjectConfig.ResourcesArea` (`InnerUrl` / `StandbyUrl`); it may be null when assets are missing, so null-check before reading.
 - The boundary is determined by "hot update list + assembly name", not package path; `EF.Editor` lives on the editor side and is not packed.
 - The SHA-256 manifest is **integrity checking, not code signing**: it detects corrupted downloads, accidental replacement and wrong CDN responses, but cannot stop an attacker who can rewrite both manifest and DLL. Use public-key signatures for that threat model.
+- Resource addresses are not scheme/host validated: a non-https main/fallback host only logs a `D.Warning` when `LauncherRemoteServices` is constructed and is **never rejected** (intranet http debugging needs it); one warning per host is logged when main and fallback differ and both are non-https, and none when a host is empty. Enforcing https, adding a host allowlist and signing the manifest are all pending security decisions.
 - A configured `HotfixManifestLocation` that fails to load never silently falls back; `HotfixManifestFallback` is only used when no Location is configured.
 - Before build, `LauncherHotfixManifestBuildGate` regenerates the manifest. Any of the following aborts the build: an entry Location unresolvable in the collector, multiple entries sharing one Location, the manifest asset outside the collector, or the manifest asset mapped to multiple addresses. A stale `HotfixManifestLocation` is updated to the collector's unique actual address with a warning.
+- You must run `EFTools/🚀 Launcher/🔄 Sync Hotfix Dll Entries` once manually before building: it adds missing hotfix entries, **fills blank fields only** by default (an already filled Location / FallbackAsset is kept and only reported as "⚠ kept (rule mismatch)" unless the binding option "Overwrite existing Location / FallbackAsset" is enabled), binds AOT metadata (`AotMetadataDlls`; if any asset is missing nothing is written and only the missing names are listed), and regenerates the manifest. **No build-time gate validates that AOT metadata is in sync with the hot update assemblies in this version** — `LauncherBoundaryBuildGate` only validates the hot update boundary and `LauncherHotfixManifestBuildGate` only regenerates the manifest; neither inspects `AotMetadataDlls`, so a stale binding is not caught while building. The build-time gate is planned for 1.0.1.
 - The generator resolves Location the same way as the runtime and accepts three forms: asset path, extensionless path when `SupportExtensionless` is on, and a collector Address. One Location matching multiple distinct assets fails immediately.
 - After changing the YooAsset address rule, the generator re-resolves and updates `HotfixManifestLocation`; a stale manifest `location` that disagrees with the new address produces an explicit runtime error.
 - `ILauncherView` implementations must live in an AOT assembly and use only UGUI / TMP; `EF.UI` is in the hot update layer and unavailable at boot.
-- `ILauncherHook.OnBoot` / `ILauncherEnterConfirm.OnReadyToEnter` fail on `TimeoutSeconds` if the callback is never invoked (`HookFailed` / `ConfirmFailed`). With `TimeoutSeconds <= 0`, no timeout is applied and the pipeline waits forever.
+- `ILauncherHook.OnBoot` / `ILauncherEnterConfirm.OnReadyToEnter` fail on `TimeoutSeconds` if the callback is never invoked (`HookFailed` / `ConfirmFailed`). With `TimeoutSeconds == 0`, no timeout is applied and the pipeline waits forever (negative values are rejected before boot as `ConfigInvalid`).
+- Configurations with out-of-range values are rejected before boot (`ConfigInvalid`): `TimeoutSeconds < 0`, `DownloadingMaxNumber < 1`, `FailedTryAgain < 0`. `TimeoutSeconds == 0` is still accepted as "no timeout" and only produces an Inspector warning.
 - The `Samples~/BootScene` sample needs its own asmdef: otherwise the script lands in `Assembly-CSharp` and auto-references `autoReferenced` assemblies (including `EF.Core`), breaking the AOT boundary.

@@ -4,7 +4,7 @@
  * Author:        Alvin5100, AI
  * CreationTime:  2026-05-13 15:14:18
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-05 13:24:25
+ * ModifyTime:    2026-12-16 16:00:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -151,7 +151,8 @@ namespace EasyFramework.RedDot
                 }
                 catch (System.Exception e)
                 {
-                    D.Error($"[RedDotView] {render} Render failed: {e.Message}");
+                    // U18-09：只打 e.Message 会丢堆栈，排查渲染失败时无法定位；改打完整异常
+                    D.Error($"[RedDotView] {render} Render failed: {e}");
                 }
             }
         }
@@ -204,6 +205,12 @@ namespace EasyFramework.RedDot
                 if (BindNode(key))
                     RefreshAsync(_node).Forget();
             }
+            else if (_subscribed && _node != null && !_destroyed)
+            {
+                // U18-10：已订阅时新增的渲染器不会收到任何节点变更事件，
+                // 必须主动刷一次，否则新渲染器停留在默认态
+                RefreshAsync(_node).Forget();
+            }
         }
 
         /// <summary>
@@ -215,7 +222,11 @@ namespace EasyFramework.RedDot
         {
             if (render == null) return;
             if (_activeRenderers.Remove(render))
+            {
                 _rendererSnapshot = null;
+                // U18-10：移除渲染器时它正显示着红点，不 Hide 会残留一个永远不更新的红点标记
+                render.Hide();
+            }
         }
     }
 }

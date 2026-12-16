@@ -4,7 +4,7 @@
  * Author:          Alvin5100
  * CreationTime:    2026-11-24 18:36:41
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-11-25 13:49:52
+ * ModifyTime:      2026-12-16 16:05:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -30,8 +30,13 @@ namespace ExampleGame
         void IUiView.Awake()
         {
             GmData.Init();
-            EFC.GetOrCreate<EventManager>().Subscribe<SectionChanged>(OnSectionChanged);
+            // U07-08：按 group 订阅，Quit 时只退订本面板的订阅，
+            // 不用 UnsubscribeAll<SectionChanged>() 全局清空其它订阅者
+            EFC.GetOrCreate<EventManager>().Subscribe<SectionChanged>(OnSectionChanged, GmSectionGroup);
         }
+
+        // U07-08：本面板的订阅分组名
+        private const string GmSectionGroup = "GmPanelExample.Section";
 
         public void Enable()
         {
@@ -41,7 +46,8 @@ namespace ExampleGame
         void IUiView.Quit()
         {
             GmData.SetToNull();
-            EFC.GetOrCreate<EventManager>().UnsubscribeAll<SectionChanged>();
+            // U07-08：只退订本面板 group，不误伤其它订阅者
+            EFC.GetOrCreate<EventManager>().UnsubscribeGroup<SectionChanged>(GmSectionGroup);
         }
 
         #region Event
