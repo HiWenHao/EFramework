@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-11 10:40:50
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-15 11:32:00
+ * ModifyTime:    2026-12-16 17:10:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -67,6 +67,26 @@ namespace EasyFramework.Pool.Editor
         private GUIStyle _progressLabelStyle;
 
         private bool _refreshErrorLogged; // 刷新异常只在首次失败时提示，避免每 0.3s 刷屏
+
+        // 反射字段缓存：原先每池每次刷新都调 Type.GetField / GetProperty，改为只解析一次
+        // <para>Reflection cache: previously Type.GetField got called per pool per refresh; resolve once instead.</para>
+        private static readonly FieldInfo GameObjectPoolMaxSizeField =
+            typeof(GameObjectPool).GetField("_maxSize", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo GameObjectPoolIdleTimeoutField =
+            typeof(GameObjectPool).GetField("_idleTimeout", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly Dictionary<(Type, string), FieldInfo> ReflectedFieldCache =
+            new Dictionary<(Type, string), FieldInfo>();
+
+        private static FieldInfo GetReflectedField(Type type, string name)
+        {
+            var key = (type, name);
+            if (!ReflectedFieldCache.TryGetValue(key, out var field))
+            {
+                field = type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance);
+                ReflectedFieldCache[key] = field;
+            }
+            return field;
+        }
 
         // 静态缓存纹理：MakeTex 每次 new Texture2D 却不释放，反复开关面板会泄漏 GPU 资源
         // <para>Static cached texture: MakeTex allocated a new Texture2D on every call without releasing it.</para>
@@ -270,30 +290,27 @@ namespace EasyFramework.Pool.Editor
 
         private int GetGameObjectPoolMaxSize(GameObjectPool pool)
         {
-            var f = typeof(GameObjectPool).GetField("_maxSize", BindingFlags.NonPublic | BindingFlags.Instance);
-            int v = f != null ? (int)f.GetValue(pool) : int.MaxValue;
+            int v = GameObjectPoolMaxSizeField != null ? (int)GameObjectPoolMaxSizeField.GetValue(pool) : int.MaxValue;
             return v == int.MaxValue ? -1 : v;
         }
 
         private float GetGameObjectPoolIdleTimeout(GameObjectPool pool)
         {
-            var f = typeof(GameObjectPool).GetField("_idleTimeout", BindingFlags.NonPublic | BindingFlags.Instance);
-            return f != null ? (float)f.GetValue(pool) : -1f;
+            return GameObjectPoolIdleTimeoutField != null ? (float)GameObjectPoolIdleTimeoutField.GetValue(pool) : -1f;
         }
 
         private int GetObjectPoolCount(object pool)
         {
-            var stackField = pool.GetType().GetField("_stack", BindingFlags.NonPublic | BindingFlags.Instance);
+            var stackField = GetReflectedField(pool.GetType(), "_stack");
             if (stackField == null) return 0;
             var stack = stackField.GetValue(pool);
-            if (stack == null) return 0;
-            var countProp = stack.GetType().GetProperty("Count");
-            return countProp != null ? (int)countProp.GetValue(stack) : 0;
+            // ConcurrentStack<T> 实现 ICollection.Count，无需再反射取 Count 属性
+            return stack is ICollection collection ? collection.Count : 0;
         }
 
         private int GetObjectPoolMaxSize(object pool)
         {
-            var f = pool.GetType().GetField("_maxSize", BindingFlags.NonPublic | BindingFlags.Instance);
+            var f = GetReflectedField(pool.GetType(), "_maxSize");
             int v = f != null ? (int)f.GetValue(pool) : int.MaxValue;
             return v == int.MaxValue ? -1 : v;
         }

@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-11-15 10:45:00
  * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-11-15 10:45:00
+ * ModifyTime:    2026-12-16 17:10:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -140,7 +140,8 @@ namespace EasyFramework.Edit.Windows
                 }
 
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(LC.Tr($"共 {_snapshot.Count} 个", $"{_snapshot.Count} total"),
+                // C04-232：原把动态计数拼进 LC.Tr 的文案参数；改为模板占位符 + 格式化参数
+                GUILayout.Label(LC.Tr("共 {0} 个", "{0} total", _snapshot.Count),
                     EditorStyles.miniLabel, GUILayout.Width(80f));
             }
 

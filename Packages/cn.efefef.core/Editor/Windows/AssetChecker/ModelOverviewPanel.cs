@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2024-06-06 15:29:34
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-01 18:07:04
+ * ModifyTime:      2026-12-21 13:15:00
  * ScriptVersion:   0.1
  * ===============================================
 */
@@ -162,7 +162,16 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                     {
                         string rootFolder = setting.Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
-                        string[] fileArr = Directory.GetFiles(rootFolder, "*.FBX", SearchOption.AllDirectories);
+                        // C05-17：规则引用已删除/未创建的目录时原实现直接 DirectoryNotFoundException 逃逸；
+                        // 告警后跳过该目录，其余规则照常统计
+                        if (!Directory.Exists(rootFolder))
+                        {
+                            D.Warning(LC.Format("Core.AssetCheckerFolderMissing", setting.AssetDesc, rootFolder));
+                            continue;
+                        }
+                        // C05-16：原 "*.FBX" 大写——Windows 的 GetFiles 模式匹配不区分大小写会命中，
+                        // 但 macOS/Linux 大小写敏感文件系统上匹配不到任何模型，统计恒为空
+                        string[] fileArr = Directory.GetFiles(rootFolder, "*.fbx", SearchOption.AllDirectories);
                         // Directory.GetFiles 返回绝对路径，AssetDatabase 只接受 Assets/... 相对路径
                         // Directory.GetFiles returns absolute paths; AssetDatabase only accepts Assets/... paths
                         for (int k = 0; k < fileArr.Length; k++)
@@ -186,25 +195,34 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             int curFileIndex = 0;
             _allModelInfo = new List<ModelInformation>();
-            foreach (ModelSetting msb in _fileMaps.Keys)
+            // C05-17：扫描段包 try/finally —— 扫描中途抛异常时原实现会让进度条一直留在屏幕上；
+            // 异常在 EnsureAllModelInfo 内中断 FiltrateChanged，_showModelInfo 与 ListCount 一起保持旧值、互相一致，不会越界
+            try
             {
-                string[] childFiles = _fileMaps[msb];
-                for (int i = 0; i < childFiles.Length; i++)
+                foreach (ModelSetting msb in _fileMaps.Keys)
                 {
-                    curFileIndex++;
-                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), _count > 0 ? curFileIndex / (float)_count : 0f);
-                    ModelInformation mb = ParseModel(childFiles[i]);
-                    mb.AssetDesc = msb.AssetDesc;
+                    string[] childFiles = _fileMaps[msb];
+                    for (int i = 0; i < childFiles.Length; i++)
+                    {
+                        curFileIndex++;
+                        EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), _count > 0 ? curFileIndex / (float)_count : 0f);
+                        ModelInformation mb = ParseModel(childFiles[i]);
+                        mb.AssetDesc = msb.AssetDesc;
 
-                    mb.TriangleScore = mb.TriangleCount / (float)msb.MaxTriangs;
-                    mb.BondScore = mb.BondCount / (float)msb.MaxBones;
-                    mb.Score = (mb.TriangleScore + mb.BondScore) * 0.5f;
+                        mb.TriangleScore = mb.TriangleCount / (float)msb.MaxTriangs;
+                        mb.BondScore = mb.BondCount / (float)msb.MaxBones;
+                        mb.Score = (mb.TriangleScore + mb.BondScore) * 0.5f;
 
-                    _allModelInfo.Add(mb);
+                        _allModelInfo.Add(mb);
+                    }
                 }
+                _cacheSignature = newSignature;
             }
-            _cacheSignature = newSignature;
-            EditorUtility.ClearProgressBar();
+            finally
+            {
+                // 无论成败都清进度条；_cacheSignature 只在完整扫描后写入（部分结果不缓存，下轮重扫）
+                EditorUtility.ClearProgressBar();
+            }
             #endregion
         }
 

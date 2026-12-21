@@ -4,7 +4,7 @@
  * Author:        Alvin5100
  * CreationTime:  2026-05-11 16:18:56
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-15 11:32:00
+ * ModifyTime:    2026-12-16 17:10:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -76,7 +76,7 @@ namespace EasyFramework.Procedure
                     : null;
                 if (_procedureInstanceType == null)
                 {
-                    D.Error("[ProcedureSystemInspector] 无法获取 ProcedureInstance 类型");
+                    D.Error(LC.Combine("Core.ProcedureInstanceTypeMissing"));
                     return;
                 }
 
@@ -95,7 +95,7 @@ namespace EasyFramework.Procedure
                     _uidField == null || _parentUidField == null || _depthField == null ||
                     _exitStateField == null || _stateField == null || _procedureTypeField == null)
                 {
-                    D.Error("[ProcedureSystemInspector] 关键反射字段缺失，请检查 ProcedureManager 和 ProcedureInstance 的字段定义");
+                    D.Error(LC.Combine("Core.ProcedureReflectFieldsMissing"));
                     return;
                 }
 
@@ -105,7 +105,7 @@ namespace EasyFramework.Procedure
             catch (Exception e)
             {
                 _reflectionReady = false;
-                D.Error($"[ProcedureSystemInspector] 反射初始化失败: {e}");
+                D.Error(LC.Format("Core.ProcedureReflectInitFailed", e));
             }
 
             MemberInfo GetInstanceMember(string memberName)

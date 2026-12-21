@@ -7,7 +7,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-07-07 14:42:57
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-12-10 15:34:53
+ * ModifyTime:      2026-12-16 18:25:00
  * ScriptVersion:   0.1
  * ================================================
  */
@@ -269,8 +269,12 @@ namespace EasyFramework.Edit
                 ? (Environment.GetEnvironmentVariable("PATHEXT") ?? ".EXE;.CMD;.BAT;.COM").Split(';')
                 : Array.Empty<string>();
 
-            foreach (string dir in dirs)
+            foreach (string rawDir in dirs)
             {
+                if (string.IsNullOrEmpty(rawDir)) continue;
+                // C06-032：Windows 的 PATH 条目可带引号（"C:\Program Files\x"），Path.Combine 前先剥离
+                string dir = rawDir.Trim();
+                if (isWindows) dir = dir.Trim('"');
                 if (string.IsNullOrEmpty(dir)) continue;
 
                 string full = Path.Combine(dir, name);
@@ -305,6 +309,18 @@ namespace EasyFramework.Edit
             {
                 return AccessNative(path, 1) == 0;
             }
+            catch (DllNotFoundException)
+            {
+                // C06-032：macOS 上 libc 通常映射失败 → 退到 libSystem.B.dylib 再试一次
+                try
+                {
+                    return AccessNativeLibSystem(path, 1) == 0;
+                }
+                catch (Exception)
+                {
+                    return true;
+                }
+            }
             catch (Exception)
             {
                 // P/Invoke 不可用（极少数 *nix 环境）时退化为仅检查文件存在。
@@ -314,6 +330,9 @@ namespace EasyFramework.Edit
 
         [DllImport("libc", EntryPoint = "access")]
         private static extern int AccessNative(string path, int mode);
+
+        [DllImport("libSystem.B.dylib", EntryPoint = "access")]
+        private static extern int AccessNativeLibSystem(string path, int mode);
 
         /// <summary>
         /// 在独立线程读取 stdout/stderr，避免 <c>WaitForExit</c> 重定向死锁，并支持超时整树终止。

@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-07-14 18:26:44
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-07-14 18:56:36
+ * ModifyTime:      2026-12-16 18:25:00
  * ScriptVersion:   0.2
  * ================================================
  */
@@ -27,6 +27,25 @@ namespace EasyFramework.Edit
         private const float PathSelectWidth = 140f;
         private const string AssetsRoot = "Assets";
 
+        // C06-041：GUIUtils.ColorText 每次 new GUIStyle；此文件在每次重绘里调用它 → 固定白色标签样式缓存一次
+        // 复核补记（2026-12-21）：缓存必须跟随皮肤 —— Editor 主题切换或上下文 skin 变化后沿用旧样式会显示陈旧字体/背景
+        private static GUIStyle _whiteLabelStyle;
+        private static GUISkin _whiteLabelSkin;
+
+        private static GUIStyle WhiteLabelStyle
+        {
+            get
+            {
+                GUISkin skin = GUI.skin;
+                if (_whiteLabelStyle == null || !ReferenceEquals(_whiteLabelSkin, skin))
+                {
+                    _whiteLabelStyle = GUIUtils.ColorText(textColor: Color.white);
+                    _whiteLabelSkin = skin;
+                }
+                return _whiteLabelStyle;
+            }
+        }
+
         /// <summary>
         /// 选择 Assets 目录下的文件夹
         /// </summary>
@@ -37,7 +56,7 @@ namespace EasyFramework.Edit
         /// <returns>本次是否成功重新选择了 Assets 内的文件夹</returns>
         public static bool SelectionFolderPathInAssets(string label, ref string selectPath, bool showCopy = true, bool showOpen = true)
         {
-            EditorGUILayout.LabelField(label, GUIUtils.ColorText(textColor: Color.white));
+            EditorGUILayout.LabelField(label, WhiteLabelStyle);
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(selectPath);
 
@@ -94,7 +113,15 @@ namespace EasyFramework.Edit
         /// <returns>用户确认了新路径返回 true<para>True when a new path was picked.</para></returns>
         public static bool SelectionFolderPath(string label, SerializedProperty property)
         {
-            EditorGUILayout.LabelField(label, GUIUtils.ColorText(textColor: Color.white));
+            // 配置字段改名后 FindConfigProperty 返回 null，cn.efefef.ui 的 EFUiBindingConfigPanel
+            // 会直接把它传进来 —— 在工具方法内部兜住，避免 NRE 打断整个配置面板绘制
+            if (property == null)
+            {
+                EditorGUILayout.HelpBox(LC.Combine("Core.ConfigFieldMissing"), MessageType.Warning);
+                return false;
+            }
+
+            EditorGUILayout.LabelField(label, WhiteLabelStyle);
             EditorGUILayout.BeginHorizontal();
             // DelayedTextField 原返回值被丢弃，手动键入的内容无法写回字段
             string edited = EditorGUILayout.DelayedTextField(property.stringValue);
@@ -165,7 +192,9 @@ namespace EasyFramework.Edit
         /// <returns>本次是否成功重新选择了文件夹</returns>
         public static bool SelectionFolderPath(string label, ref string selectPath, bool showCopy = true, bool showOpen = true)
         {
-            EditorGUILayout.LabelField(label, GUIUtils.ColorText(textColor: Color.white));
+            // selectPath 为 null 时 Path.IsPathRooted 抛 ArgumentNullException；统一归一成空串
+            selectPath ??= string.Empty;
+            EditorGUILayout.LabelField(label, WhiteLabelStyle);
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(selectPath);
 

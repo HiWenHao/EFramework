@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-10-17 14:02:47
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-15 11:49:00
+ * ModifyTime:    2026-12-16 18:35:00
  * ScriptVersion: 0.2
  * ===============================================
  */
@@ -159,13 +159,11 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 _editorUser = null; // 反射失败走下面的降级
             }
 
-            if (string.IsNullOrEmpty(_editorUser))
-                _editorUser = Environment.UserName;
-
-            // AppConst 是可选配置（ProjectConfig._appConst 无初始值，全仓无赋值点），
-            // 直接解引用会在首次打开设置面板时 NRE。回退到默认前缀（与 LocalUserSettings 一致）。
-            string appPrefix = ConfigManager.Project?.AppConst?.AppPrefix ?? AppConstConfig.DefaultAppPrefix;
-            EditorPrefs.SetString($"{appPrefix}EditorUser", _editorUser);
+            // C06-044：改用 LocalUserSettings 的键构造（面板写 EditorUser、Author 读 EditorUser 必须同一套键名；
+            // 原先面板手拼 prefix+EditorUser，与 LocalUserSettings 加分隔符后的键不一致）
+            // C06-045 复核：拿不到 Unity 登录名时不再退而写 Environment.UserName —— EditorUser 键是 Author 回落链的第二级，
+            // 会经 ScriptToolkit 生成的脚本头进版本库；传空值即删除该键（含旧版无分隔符键）
+            LocalUserSettings.SaveUnityUser(_editorUser);
 
             _systemInfoSwitch = true;
         }

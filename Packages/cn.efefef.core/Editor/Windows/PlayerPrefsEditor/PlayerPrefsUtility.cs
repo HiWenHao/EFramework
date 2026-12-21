@@ -84,7 +84,7 @@ namespace Sabresaurus.PlayerPrefsUtilities
         }
 
         /// <summary>
-        /// Encrypted version of EditorPrefs.SetBool(), stored key and value is encrypted in player prefs
+        /// Encrypted version of PlayerPrefs.SetBool(), stored key and value is encrypted in player prefs
         /// </summary>
         public static void SetEncryptedBool(string key, bool value)
         {
@@ -96,7 +96,7 @@ namespace Sabresaurus.PlayerPrefsUtilities
         }
 
         /// <summary>
-        /// Helper method that can handle any of the encrypted player pref types, returning a float, int or string based
+        /// Helper method that can handle any of the encrypted player pref types, returning a float, int, string or bool based
         /// on what type of value has been stored.
         /// </summary>
         public static object GetEncryptedValue(string encryptedKey, string encryptedValue)
@@ -207,7 +207,7 @@ namespace Sabresaurus.PlayerPrefsUtilities
         }
 
         /// <summary>
-        /// Encrypted version of EditorPrefs.GetBool(), an unencrypted key is passed and the value is returned decrypted
+        /// Encrypted version of PlayerPrefs.GetBool(), an unencrypted key is passed and the value is returned decrypted
         /// </summary>
         public static bool GetEncryptedBool(string key, bool defaultValue = false)
         {
@@ -296,7 +296,8 @@ namespace Sabresaurus.PlayerPrefsUtilities
             if (!string.IsNullOrEmpty(stringValue))
             {
                 // Existing value, so parse it using the supplied generic type and cast before returning it
-                return (T)Enum.Parse(typeof(T), stringValue);
+                // 存档里的枚举名被重命名/删除后 Enum.Parse 会抛 ArgumentException，降级返回 defaultValue
+                return Enum.TryParse<T>(stringValue, out var parsed) ? parsed : defaultValue;
             }
             else
             {
@@ -318,7 +319,15 @@ namespace Sabresaurus.PlayerPrefsUtilities
             if (!string.IsNullOrEmpty(value))
             {
                 // Existing value, parse it using the supplied type, then return the result as an object
-                return Enum.Parse(enumType, value);
+                // 枚举名被重命名/删除后 Parse 会抛 ArgumentException，降级返回 defaultValue
+                try
+                {
+                    return Enum.Parse(enumType, value);
+                }
+                catch (ArgumentException)
+                {
+                    return defaultValue;
+                }
             }
             else
             {
@@ -365,7 +374,8 @@ namespace Sabresaurus.PlayerPrefsUtilities
         public static void SetTimeSpan(string key, TimeSpan value)
         {
             // Use the TimeSpan's ToString() method to encode it as a string which is then stored in PlayerPrefs
-            PlayerPrefs.SetString(key, value.ToString());
+            // 统一 InvariantCulture，避免不同区域设置下写出的字符串格式不同
+            PlayerPrefs.SetString(key, value.ToString("c", CultureInfo.InvariantCulture));
         }
 
         /// <summary>
@@ -379,7 +389,7 @@ namespace Sabresaurus.PlayerPrefsUtilities
             if (!string.IsNullOrEmpty(stringValue))
             {
                 // Parse the string and return the TimeSpan
-                return TimeSpan.Parse(stringValue);
+                return TimeSpan.Parse(stringValue, CultureInfo.InvariantCulture);
             }
             else
             {

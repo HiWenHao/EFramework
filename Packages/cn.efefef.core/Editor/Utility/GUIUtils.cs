@@ -4,7 +4,7 @@
  * Author:        Alvin8412
  * CreationTime:  2026-04-14 17:24:53
  * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-04-14 17:24:53
+ * ModifyTime:    2026-12-16 18:25:00
  * ScriptVersion: 0.1
  * ===============================================
  */
@@ -118,9 +118,12 @@ namespace EasyFramework.Edit.Windows
         /// <param name="iconName">图标名 以 d_ 开头</param>
         public static GUIContent IconText(string text, string iconName)
         {
-            GUIContent iconText = EditorGUIUtility.IconContent(iconName);
-            iconText.text = text;
-            return iconText;
+            // C06-019：EditorGUIUtility.IconContent 可能返回共享实例，原地改 .text 会污染其它调用方；
+            // 改为新建 GUIContent 复用其 image（图标图片本身可共享）
+            GUIContent icon = EditorGUIUtility.IconContent(iconName);
+            return icon == null
+                ? new GUIContent(text)
+                : new GUIContent(text, icon.image, icon.tooltip);
         }
         
         

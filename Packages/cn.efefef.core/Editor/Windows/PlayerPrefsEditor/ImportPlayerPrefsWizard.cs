@@ -12,8 +12,11 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private void OnEnable()
         {
-            importCompanyName = PlayerSettings.companyName;
-            importProductName = PlayerSettings.productName;
+            // C04-213：原每次都无条件用当前工程名覆盖用户已输入的值；只在字段为空时初始化默认值
+            if (string.IsNullOrEmpty(importCompanyName))
+                importCompanyName = PlayerSettings.companyName;
+            if (string.IsNullOrEmpty(importProductName))
+                importProductName = PlayerSettings.productName;
         }
 
         private void OnInspectorUpdate()

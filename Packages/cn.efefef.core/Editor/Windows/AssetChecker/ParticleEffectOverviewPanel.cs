@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2024-06-06 15:29:40
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-01 18:07:04
+ * ModifyTime:      2026-12-21 13:25:00
  * ScriptVersion:   0.1
  * ===============================================
 */
@@ -161,6 +161,12 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                     {
                         string rootFolder = setting.Folder[j];
                         if (string.IsNullOrEmpty(rootFolder)) continue;
+                        // C05-17 同构：规则目录被删/未建时告警跳过，不再 DirectoryNotFoundException 逃逸
+                        if (!Directory.Exists(rootFolder))
+                        {
+                            D.Warning(LC.Format("Core.AssetCheckerFolderMissing", setting.AssetDesc, rootFolder));
+                            continue;
+                        }
                         string[] fileArr = Directory.GetFiles(rootFolder, "*.prefab", SearchOption.AllDirectories);
                         // Directory.GetFiles 返回绝对路径，AssetDatabase 只接受 Assets/... 相对路径
                         // Directory.GetFiles returns absolute paths; AssetDatabase only accepts Assets/... paths
@@ -185,26 +191,32 @@ namespace EasyFramework.Edit.Windows.AssetChecker
 
             int curFileIndex = 0;
             _allEffectInfo = new List<EffectInformation>();
-            foreach (ParticleEffectSetting msb in fileMaps.Keys)
+            // C05-17 同构：扫描段 try/finally，异常也清进度条；部分结果不写签名（下轮重扫）
+            try
             {
-                string[] childFiles = fileMaps[msb];
-                for (int i = 0; i < childFiles.Length; i++)
+                foreach (ParticleEffectSetting msb in fileMaps.Keys)
                 {
-                    curFileIndex++;
-                    EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), _count > 0 ? curFileIndex / _count : 0f);
-                    EffectInformation _effect = ParseEffectAsset(childFiles[i]);
-                    _effect.AssetDesc = msb.AssetDesc;
+                    string[] childFiles = fileMaps[msb];
+                    for (int i = 0; i < childFiles.Length; i++)
+                    {
+                        curFileIndex++;
+                        EditorUtility.DisplayProgressBar(LC.Combine("Holdon"), LC.Combine("BeingProcessed"), _count > 0 ? curFileIndex / _count : 0f);
+                        EffectInformation _effect = ParseEffectAsset(childFiles[i]);
+                        _effect.AssetDesc = msb.AssetDesc;
 
-                    _effect.DrawCallScore = _effect.DrawCallCount / (float)msb.MaxMatrials;
-                    _effect.ParticeScore = _effect.ParticelCount / (float)msb.MaxParticels;
-                    _effect.Score = (_effect.DrawCallScore + _effect.ParticeScore) * 0.5f;
+                        _effect.DrawCallScore = _effect.DrawCallCount / (float)msb.MaxMatrials;
+                        _effect.ParticeScore = _effect.ParticelCount / (float)msb.MaxParticels;
+                        _effect.Score = (_effect.DrawCallScore + _effect.ParticeScore) * 0.5f;
 
-                    _allEffectInfo.Add(_effect);
+                        _allEffectInfo.Add(_effect);
+                    }
                 }
+                _cacheSignature = newSignature;
             }
-
-            _cacheSignature = newSignature;
-            EditorUtility.ClearProgressBar();
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
             #endregion
         }
 

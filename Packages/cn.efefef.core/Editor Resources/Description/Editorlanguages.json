@@ -2935,6 +2935,38 @@
         "missing index {0}~{1}",
         "缺少序号 {0}~{1}"
       ]
+    },
+    {
+      "name": "Core.ProcedureInstanceTypeMissing",
+      "desc": "[ProcedureSystemInspector] 无法获取 ProcedureInstance 类型",
+      "array": [
+        "[ProcedureSystemInspector] Failed to get the ProcedureInstance type",
+        "[ProcedureSystemInspector] 无法获取 ProcedureInstance 类型"
+      ]
+    },
+    {
+      "name": "Core.ProcedureReflectFieldsMissing",
+      "desc": "[ProcedureSystemInspector] 关键反射字段缺失，请检查 ProcedureManager 和 ProcedureInstance 的字段定义",
+      "array": [
+        "[ProcedureSystemInspector] Required reflection fields are missing; check the field definitions of ProcedureManager and ProcedureInstance",
+        "[ProcedureSystemInspector] 关键反射字段缺失，请检查 ProcedureManager 和 ProcedureInstance 的字段定义"
+      ]
+    },
+    {
+      "name": "Core.ProcedureReflectInitFailed",
+      "desc": "[ProcedureSystemInspector] 反射初始化失败: {0}",
+      "array": [
+        "[ProcedureSystemInspector] Reflection init failed: {0}",
+        "[ProcedureSystemInspector] 反射初始化失败: {0}"
+      ]
+    },
+    {
+      "name": "Core.AssetCheckerFolderMissing",
+      "desc": "[AssetChecker] 规则引用的目录不存在，已跳过",
+      "array": [
+        "[AssetChecker] The folder referenced by rule '{0}' does not exist; skipped: {1}",
+        "[AssetChecker] 规则 '{0}' 引用的目录不存在，已跳过：{1}"
+      ]
     }
   ]
 }

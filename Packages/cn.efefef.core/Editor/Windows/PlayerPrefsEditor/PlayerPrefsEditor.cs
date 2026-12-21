@@ -17,7 +17,7 @@ using EasyFramework.Edit.Windows;
  * Author:        Alvin8412
  * CreationTime:  2026-11-13 11:20:00
  * ModifyAuthor:  Alvin5100
- * ModifyTime:    2026-12-15 10:20:00
+ * ModifyTime:    2026-12-16 17:10:00
  * ScriptVersion: 0.2
  * ================================================
  */
@@ -50,7 +50,8 @@ namespace Sabresaurus.PlayerPrefsEditor
         readonly DateTime MISSING_DATETIME = new DateTime(1601, 1, 1);
 
         // If True display EditorPrefs instead of PlayerPrefs
-        bool _showEditorPrefs = false;
+        // C04-208：以下 UI 状态字段补 [SerializeField]，域重载后不再被重置
+        [SerializeField] bool _showEditorPrefs = false;
 
         // Natively PlayerPrefs can be one of these three types
         enum PlayerPrefType
@@ -80,10 +81,10 @@ namespace Sabresaurus.PlayerPrefsEditor
         int _inspectorUpdateFrame = 0;
 
         // Automatically attempt to decrypt keys and values that are detected as encrypted
-        bool _automaticDecryption = true;
+        [SerializeField] bool _automaticDecryption = true;
 
         // Filter the keys by search
-        string _searchFilter = string.Empty;
+        [SerializeField] string _searchFilter = string.Empty;
 
         // Because of some issues with deleting from OnGUI, we defer it to OnInspectorUpdate() instead
         string _keyQueuedForDeletion = null;
@@ -97,18 +98,18 @@ namespace Sabresaurus.PlayerPrefsEditor
         #region Adding New PlayerPref
 
         // This is the current type of PlayerPref that the user is about to create
-        PlayerPrefType _newEntryType = PlayerPrefType.String;
+        [SerializeField] PlayerPrefType _newEntryType = PlayerPrefType.String;
 
         // Whether the PlayerPref should be encrypted
-        bool _newEntryIsEncrypted = false;
+        [SerializeField] bool _newEntryIsEncrypted = false;
 
         // The identifier of the new PlayerPref
-        string _newEntryKey = "";
+        [SerializeField] string _newEntryKey = "";
 
         // Value of the PlayerPref about to be created (must be tracked differently for each type)
-        float _newEntryValueFloat = 0;
-        int _newEntryValueInt = 0;
-        string _newEntryValueString = "";
+        [SerializeField] float _newEntryValueFloat = 0;
+        [SerializeField] int _newEntryValueInt = 0;
+        [SerializeField] string _newEntryValueString = "";
 
         #endregion
 
@@ -573,7 +574,9 @@ namespace Sabresaurus.PlayerPrefsEditor
                 // Reset
                 _lastDeserialization = null;
                 _showEditorPrefs = (newIndex == 1);
-                _searchFilter = searchField.OnGUI("");
+                // C04-209：原为 searchField.OnGUI("") —— 同一次 GUI 事件里第二次绘制 SearchField 并取其返回值。
+                // 这里只是想清空搜索框，直接赋空串即可
+                _searchFilter = string.Empty;
                 UpdateSearch();
             }
         }
@@ -654,8 +657,9 @@ namespace Sabresaurus.PlayerPrefsEditor
             float paddingEachSide = 2;
             float rowHeight = 18 + paddingEachSide * 2;
 
-            // Determine how many rows are visible on screen. For simplicity, use Screen.height (the overhead is negligible)
-            int visibleCount = Mathf.CeilToInt(Screen.height / rowHeight);
+            // Determine how many rows are visible on screen. C04-210：原用 Screen.height（整个屏幕高度），
+            // 停靠的小窗口也会算出上百行不可见的 TextField；改用窗口自身高度 position.height
+            int visibleCount = Mathf.CeilToInt(position.height / rowHeight);
 
             // Determine the index of the first PlayerPref that should be drawn as visible in the scrollable area
             int firstShownIndex = Mathf.FloorToInt(_scrollPosition.y / rowHeight);
@@ -824,7 +828,8 @@ namespace Sabresaurus.PlayerPrefsEditor
                 }
 
                 // Display the PlayerPref key
-                EditorGUI.TextField(keyRect, displayKey, textFieldStyle);
+                // C04-211：原来用 EditorGUI.TextField 绘制却丢弃返回值 —— 看起来可编辑实则只读，误导用户；改为标签
+                GUI.Label(keyRect, displayKey, textFieldStyle);
 
                 // Value display and user editing
                 // If we're dealing with a float
@@ -947,8 +952,18 @@ namespace Sabresaurus.PlayerPrefsEditor
                     {
                         // Because encrypted values when not in auto-decrypt mode are stored as string, determine their
                         // encrypted type and display that instead for these encrypted PlayerPrefs
-                        PlayerPrefType playerPrefType = (PlayerPrefType)(int)char.GetNumericValue(initialValue[0]);
-                        GUI.Label(typeRect, playerPrefType.ToString().ToLower());
+                        // C04-207：原 `(PlayerPrefType)(int)char.GetNumericValue(initialValue[0])` 首字符非数字得 -1、
+                        // '3'（bool 前缀）得未定义枚举值 → 类型列显示 -1/3。改 TryParse + Enum.IsDefined，未定义显示 unknown
+                        if (int.TryParse(initialValue[0].ToString(), out int typeCode)
+                            && Enum.IsDefined(typeof(PlayerPrefType), typeCode))
+                        {
+                            PlayerPrefType playerPrefType = (PlayerPrefType)typeCode;
+                            GUI.Label(typeRect, playerPrefType.ToString().ToLower());
+                        }
+                        else
+                        {
+                            GUI.Label(typeRect, LC.Combine("Ppe_TypeUnknown"));
+                        }
                     }
                     else
                     {
@@ -1251,6 +1266,8 @@ namespace Sabresaurus.PlayerPrefsEditor
 
                         // Clear the cache too, for an instant visibility update for OSX
                         _deserializedPlayerPrefs.Clear();
+                        // C04-212：有搜索过滤时 _filteredPlayerPrefs 里还会残留已删除项，同步刷新搜索结果
+                        UpdateSearch();
                     }
                 }
 

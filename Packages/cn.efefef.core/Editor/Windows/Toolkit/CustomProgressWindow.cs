@@ -4,7 +4,7 @@
  * Author:          Alvin8412
  * CreationTime:    2026-04-15 18:02:04
  * ModifyAuthor:    Alvin5100
- * ModifyTime:      2026-06-01 17:00:00
+ * ModifyTime:      2026-12-16 17:10:00
  * ScriptVersion:   0.7
  * ===============================================
  */
@@ -146,7 +146,10 @@ namespace EasyFramework.Edit
         private void DrawStatusLine()
         {
             double elapsed = EditorApplication.timeSinceStartup - _animStartTime;
+            // C04-233：elapsed 为负（时钟回拨）时余数也是负 → AnimDots[dotIdx] 越界；归一到 [0, Length)
             int dotIdx = (int)(elapsed * 6.0) % AnimDots.Length;
+            if (dotIdx < 0)
+                dotIdx += AnimDots.Length;
 
             string status;
             if (_hasRealProgress && _totalCount > 0)
@@ -315,7 +318,7 @@ namespace EasyFramework.Edit
                 WindowMaxWidth, WindowMaxHeight);
             _window.maxSize = new Vector2(WindowMaxWidth, WindowMaxHeight);
             _window.minSize = new Vector2(WindowMinWidth, WindowMinHeight);
-            _window.ShowUtility();
+            // C04-233：GetWindow<T>(true, title) 已显示窗口，原 ShowUtility() 是重复调用，去掉
             return true;
         }
 

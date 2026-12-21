@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-06-06 15:28:48
  * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2024-06-06 15:28:48
+ * ModifyTime:    2026-12-21 13:15:00
  * ScriptVersion: 0.1
  * ===============================================
 */
@@ -133,9 +133,11 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         {
             GUILayout.BeginHorizontal();
             GUILayout.Space(30);
-            MaxTriangs = EditorGUILayout.IntSlider(LC.Combine("Core.ModelMaxTriangularCount"), MaxTriangs, 1, AssetsCheckerConfig.ModelMaxTriangs);
+            // C05-20：slider 上限取「全局上限与规则当前值」的较大者 —— 原实现用全局上限当上限，
+            // 已加载规则里超过上限的值会被 IntSlider 静默钳到上限（改写用户存档的规则值）
+            MaxTriangs = EditorGUILayout.IntSlider(LC.Combine("Core.ModelMaxTriangularCount"), MaxTriangs, 1, Mathf.Max(MaxTriangs, AssetsCheckerConfig.ModelMaxTriangs));
             GUILayout.FlexibleSpace();
-            MaxBones = EditorGUILayout.IntSlider(LC.Combine("Core.ModelMaxBoneCount"), MaxBones, 1, AssetsCheckerConfig.ModelMaxBones);
+            MaxBones = EditorGUILayout.IntSlider(LC.Combine("Core.ModelMaxBoneCount"), MaxBones, 1, Mathf.Max(MaxBones, AssetsCheckerConfig.ModelMaxBones));
             GUILayout.EndHorizontal();
         }
 
@@ -181,9 +183,10 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         {
             GUILayout.BeginHorizontal();
             GUILayout.Space(30);
-            MaxMatrials = EditorGUILayout.IntSlider(LC.Combine("Core.EffectsMaxMaterialsCount"), MaxMatrials, 1, AssetsCheckerConfig.EffectMaxMatrials);
+            // C05-20：与 ModelSetting 同口径 —— 上限不静默改写已加载规则的值
+            MaxMatrials = EditorGUILayout.IntSlider(LC.Combine("Core.EffectsMaxMaterialsCount"), MaxMatrials, 1, Mathf.Max(MaxMatrials, AssetsCheckerConfig.EffectMaxMatrials));
             GUILayout.FlexibleSpace();
-            MaxParticels = EditorGUILayout.IntSlider(LC.Combine("Core.EffectsMaxParticleCount"), MaxParticels, 1, AssetsCheckerConfig.EffectMaxParticles);
+            MaxParticels = EditorGUILayout.IntSlider(LC.Combine("Core.EffectsMaxParticleCount"), MaxParticels, 1, Mathf.Max(MaxParticels, AssetsCheckerConfig.EffectMaxParticles));
             GUILayout.EndHorizontal();
         }
 

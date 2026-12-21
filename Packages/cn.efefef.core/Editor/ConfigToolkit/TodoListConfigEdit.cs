@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-02-15 16:22:01
  * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2024-06-07 11:29:07
+ * ModifyTime:    2026-12-16 18:25:00
  * ScriptVersion: 0.2
  * ===============================================
 */
@@ -103,17 +103,23 @@ namespace EasyFramework.Edit.TodoList
             EditorGUILayout.Space(EditorGUIUtility.singleLineHeight);
             if (GUILayout.Button(LC.Combine("Core.AddTask")))
             {
-                _mark.InsertArrayElementAtIndex(_taskCount.intValue);
-                _title.InsertArrayElementAtIndex(_taskCount.intValue);
-                _enabled.InsertArrayElementAtIndex(_taskCount.intValue);
-                _progress.InsertArrayElementAtIndex(_taskCount.intValue);
-                _description.InsertArrayElementAtIndex(_taskCount.intValue);
+                // C06-020：原直接用 _taskCount.intValue 作下标，脏数据（计数 > 任一数组长度）会越界。
+                // 用实际可绘制数（TaskCount 与各并行数组长度的最小值）作插入下标并把计数对齐
+                int addIndex = Mathf.Max(0, GetTaskDisplayCount());
+                if (_taskCount.intValue != addIndex)
+                    _taskCount.intValue = addIndex;
 
-                _progress.GetArrayElementAtIndex(_taskCount.intValue).intValue = 0;
-                _mark.GetArrayElementAtIndex(_taskCount.intValue).boolValue = false;
-                _enabled.GetArrayElementAtIndex(_taskCount.intValue).boolValue = true;
-                _title.GetArrayElementAtIndex(_taskCount.intValue).stringValue = LC.Combine("Title");
-                _description.GetArrayElementAtIndex(_taskCount.intValue).stringValue = LC.Combine("Core.TaskDescription");
+                _mark.InsertArrayElementAtIndex(addIndex);
+                _title.InsertArrayElementAtIndex(addIndex);
+                _enabled.InsertArrayElementAtIndex(addIndex);
+                _progress.InsertArrayElementAtIndex(addIndex);
+                _description.InsertArrayElementAtIndex(addIndex);
+
+                _progress.GetArrayElementAtIndex(addIndex).intValue = 0;
+                _mark.GetArrayElementAtIndex(addIndex).boolValue = false;
+                _enabled.GetArrayElementAtIndex(addIndex).boolValue = true;
+                _title.GetArrayElementAtIndex(addIndex).stringValue = LC.Combine("Title");
+                _description.GetArrayElementAtIndex(addIndex).stringValue = LC.Combine("Core.TaskDescription");
 
                 _taskCount.intValue++;
             }

@@ -4,7 +4,7 @@
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2023-05-28 16:14:49
  * ModifyAuthor:  Alvin8412
- * ModifyTime:    2026-10-29
+ * ModifyTime:    2026-12-16 18:25:00
  * ScriptVersion: 1.0
  * ================================================
  */
@@ -47,7 +47,7 @@ namespace EasyFramework.Edit
         private const string CombineSeparator = " ";
 
         private static readonly Regex ScopedKeyPattern = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$", RegexOptions.Compiled); // 语言键词法校验（允许 "包名.键"；枚举生成前键尚不存在，不能依赖 TryParse）
-        private static readonly object _lock = new object();   // 加载线程锁
+        private static readonly object _lock = new object();   // 加载防重入锁（非跨线程锁，锁内会调主线程 API）
 
         // 语言文件的未知字段走 [JsonExtensionData] Dictionary<string, JToken>，并会被同步器原样回写：
         // Json.NET 默认把 ISO 8601 串读成 JValue(Date)，回写时按本地时区重写文本。关闭日期解析后已知字段（全是 string）不受影响。
@@ -198,8 +198,40 @@ namespace EasyFramework.Edit
                     project.AutoLanguage = true;
                 }
                 EditorUtility.SetDirty(project);
+                // C06-047：只 SetDirty 不会落盘；文档承诺「持久化于 ProjectConfig 资产（随工程 git 同步，全队生效）」，
+                // 用户切语言后没再手动保存就可能在关闭/崩溃时丢失 → 立即 SaveAssetIfDirty（只存这一个资产；
+                // 不用 SaveAssets：后者会顺带保存工程里其它未保存的资产）
+                AssetDatabase.SaveAssetIfDirty(project);
                 _languageVersion++; // 当前语言变更，状态版本自增
             }
+        }
+
+        // C06-048：Tr 热路径每帧多次调 IsEnglish；原每次经 ResolveCode → EditorLanguageCode 执行
+        // project.DisplayLanguage.ToString()（字符串分配）+ Auto 时读原生 Application.systemLanguage。
+        // 按 _languageVersion + AutoLanguage + DisplayLanguage 枚举缓存解析结果（枚举比较，零分配）
+        private static bool _resolveCacheValid;
+        private static bool _resolveCacheIsEnglish;
+        private static bool _resolveCacheIsChinese;
+        private static int _resolveCacheVersion;
+        private static bool _resolveCacheAuto;
+        private static SystemLanguage _resolveCacheLanguage;
+
+        private static void EnsureResolveCache()
+        {
+            var project = ConfigManager.Project;
+            bool auto = project == null || project.AutoLanguage;
+            SystemLanguage language = project == null ? default : project.DisplayLanguage;
+            if (_resolveCacheValid && _resolveCacheVersion == _languageVersion
+                && _resolveCacheAuto == auto && _resolveCacheLanguage == language)
+                return;
+
+            string code = ResolveCode();
+            _resolveCacheIsEnglish = code == nameof(SystemLanguage.English);
+            _resolveCacheIsChinese = code == nameof(SystemLanguage.Chinese);
+            _resolveCacheValid = true;
+            _resolveCacheVersion = _languageVersion;
+            _resolveCacheAuto = auto;
+            _resolveCacheLanguage = language;
         }
 
         /// <summary>
@@ -207,21 +239,36 @@ namespace EasyFramework.Edit
         /// <para>Whether the resolved editor language is the English fallback; non-English
         /// (including external languages) renders built-in bilingual text as Chinese.</para>
         /// </summary>
-        public static bool IsEnglish => ResolveCode() == nameof(SystemLanguage.English);
+        public static bool IsEnglish
+        {
+            get
+            {
+                EnsureResolveCache();
+                return _resolveCacheIsEnglish;
+            }
+        }
 
         /// <summary>
         /// 当前编辑器语言是否为中文
         /// <para>Whether the resolved editor language is Chinese.</para>
         /// </summary>
-        public static bool IsChinese => ResolveCode() == nameof(SystemLanguage.Chinese);
+        public static bool IsChinese
+        {
+            get
+            {
+                EnsureResolveCache();
+                return _resolveCacheIsChinese;
+            }
+        }
 
         #endregion
 
         #region Methods
 
         /// <summary>
-        /// 加载与扫描语言数据（线程安全，坏文件跳过不炸面板）
-        /// <para>Load and scan language data (thread-safe; broken files are skipped).</para>
+        /// 加载与扫描语言数据（仅主线程；内部锁只防重入，不是跨线程安全承诺，因为锁内会调 Unity 主线程 API；坏文件跳过并告警）
+        /// <para>Load and scan language data (main thread only; the lock only guards re-entry, not cross-thread safety —
+        /// Unity main-thread APIs are called inside it).</para>
         /// </summary>
         private static void EnsureLoaded()
         {

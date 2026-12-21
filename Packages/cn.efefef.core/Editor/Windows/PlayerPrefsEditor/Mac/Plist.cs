@@ -140,7 +140,8 @@ namespace Sabresaurus.PlayerPrefsEditor
                 {
                     xmlWriter.WriteStartDocument();
                     //xmlWriter.WriteComment("DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" " + "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"");
-                    xmlWriter.WriteDocType("plist", "-//Apple Computer//DTD PLIST 1.0//EN", "http://www.apple.com/DTDs/PropertyList-1.0.dtd", null);
+                    // C04-218：Apple 实际 public ID 是 -//Apple//DTD PLIST 1.0//EN（原 -//Apple Computer// 写法不标准）
+                    xmlWriter.WriteDocType("plist", "-//Apple//DTD PLIST 1.0//EN", "http://www.apple.com/DTDs/PropertyList-1.0.dtd", null);
                     xmlWriter.WriteStartElement("plist");
                     xmlWriter.WriteAttributeString("version", "1.0");
                     compose(value, xmlWriter);
@@ -1053,7 +1054,8 @@ namespace Sabresaurus.PlayerPrefsEditor
 
     public static class PlistDateConverter
     {
-        public static long _timeDifference = 978307200;
+        // C04-221：原 public 可变静态字段，任何代码可全局改掉纪元偏移；改 private const
+        private const long _timeDifference = 978307200;
 
         public static long GetAppleTime(long unixTime)
         {

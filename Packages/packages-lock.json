@@ -11,7 +11,9 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "0.1.0"
+        "cn.efefef.core": "0.1.0",
+        "com.cysharp.unitask": "2.5.10",
+        "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
     },
     "cn.efefef.audio": {
@@ -20,7 +22,8 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.core": "0.1.0",
-        "cn.efefef.preference": "0.0.1"
+        "cn.efefef.preference": "0.1.0",
+        "com.cysharp.unitask": "2.5.10"
       }
     },
     "cn.efefef.core": {
@@ -31,7 +34,8 @@
         "cn.efefef.analyzers": "0.1.0",
         "com.code-philosophy.hybridclr": "8.6.0",
         "com.cysharp.unitask": "2.5.10",
-        "com.unity.nuget.newtonsoft-json": "3.2.1"
+        "com.unity.nuget.newtonsoft-json": "3.2.1",
+        "com.unity.textmeshpro": "3.0.9"
       }
     },
     "cn.efefef.datable": {
@@ -68,7 +72,8 @@
         "cn.efefef.core": "0.1.0",
         "com.tuyoogame.yooasset": "2.3.19",
         "com.code-philosophy.hybridclr": "8.11.0",
-        "com.cysharp.unitask": "2.5.10"
+        "com.cysharp.unitask": "2.5.10",
+        "com.unity.ugui": "1.0.0"
       }
     },
     "cn.efefef.localization": {
@@ -77,8 +82,9 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.core": "0.1.0",
-        "cn.efefef.datable": "0.0.1",
-        "cn.efefef.preference": "0.0.1"
+        "cn.efefef.datable": "0.1.0",
+        "cn.efefef.preference": "0.1.0",
+        "com.unity.textmeshpro": "3.0.9"
       }
     },
     "cn.efefef.net": {
@@ -102,7 +108,8 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "0.1.0"
+        "cn.efefef.core": "0.1.0",
+        "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
     },
     "cn.efefef.reddot": {
@@ -122,6 +129,7 @@
         "cn.efefef.analyzers": "0.1.0",
         "cn.efefef.core": "0.1.0",
         "com.unity.ugui": "1.0.0",
+        "com.unity.textmeshpro": "3.0.9",
         "com.unity.render-pipelines.universal": "14.0.9"
       }
     },
@@ -131,7 +139,8 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.core": "0.1.0",
-        "com.tuyoogame.yooasset": "2.3.19"
+        "com.tuyoogame.yooasset": "2.3.19",
+        "com.cysharp.unitask": "2.5.10"
       }
     },
     "com.code-philosophy.hybridclr": {

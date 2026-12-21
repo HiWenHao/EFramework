@@ -3,8 +3,8 @@
  * Describe:      This script is used to show the resource detection overview. Let's thank LiangZG!!!!!
  * Author:        Xiaohei.Wang(Wenhao)
  * CreationTime:  2024-06-06 15:28:55
- * ModifyAuthor:  Xiaohei.Wang(Wenhao)
- * ModifyTime:    2024-06-06 15:28:55
+ * ModifyAuthor:  Alvin5100
+ * ModifyTime:    2026-12-21 13:15:00
  * ScriptVersion: 0.1
  * ===============================================
 */
@@ -66,35 +66,40 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         /// </summary>
         internal virtual void OnGUI()
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Space(Screen.width * (0.5f / _tabsCount));
-            for (int i = 0; i < _tabsCount; i++)
+            // C05-12：Tabs 为空（Settings 页签把 Tabs 设为 new string[0]）时 0.5f/_tabsCount 得 +Infinity，
+            // 传给 GUILayout.Space 会导致布局异常；空页签直接不绘制页签条
+            if (_tabsCount > 0)
             {
-                string style;
-                if (i == 0) style = "ButtonLeft";
-                else if (i == _tabsCount - 1) style = "ButtonRight";
-                else style = "ButtonMid";
-
-                if (GUILayout.Toggle(_curTabIndex == i, Tabs[i], style))
+                GUILayout.BeginHorizontal();
+                GUILayout.Space(Screen.width * (0.5f / _tabsCount));
+                for (int i = 0; i < _tabsCount; i++)
                 {
-                    _curTabIndex = i;
-                }
-            }
-            GUILayout.Space(Screen.width * (0.5f / _tabsCount));
-            GUILayout.EndHorizontal();
+                    string style;
+                    if (i == 0) style = "ButtonLeft";
+                    else if (i == _tabsCount - 1) style = "ButtonRight";
+                    else style = "ButtonMid";
 
-            if (_curTabIndex != _oldTabIndex)
-            {
-                _oldTabIndex = _curTabIndex;
-                if (_curTabIndex == 0)
-                {
-                    FiltrateChanged(FiltrateIndex, true);
+                    if (GUILayout.Toggle(_curTabIndex == i, Tabs[i], style))
+                    {
+                        _curTabIndex = i;
+                    }
                 }
-            }
-            if (_curTabIndex != 0)
-            {
-                RuleViewOnGUI();
-                return;
+                GUILayout.Space(Screen.width * (0.5f / _tabsCount));
+                GUILayout.EndHorizontal();
+
+                if (_curTabIndex != _oldTabIndex)
+                {
+                    _oldTabIndex = _curTabIndex;
+                    if (_curTabIndex == 0)
+                    {
+                        FiltrateChanged(FiltrateIndex, true);
+                    }
+                }
+                if (_curTabIndex != 0)
+                {
+                    RuleViewOnGUI();
+                    return;
+                }
             }
 
             EditorGUILayout.Separator();

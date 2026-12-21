@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2024-06-06 15:29:21
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-01 18:07:04
+ * ModifyTime:      2026-12-21 13:15:00
  * ScriptVersion:   0.1
  * ===============================================
 */
@@ -37,8 +37,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             _openModel = EditorGUILayout.BeginFoldoutHeaderGroup(_openModel, LC.Combine("Core.ModelInfoSettings"));
             if (_openModel)
             {
-                AssetsCheckerConfig.ModelMaxBones = DrawIntInfo("      " + LC.Combine("Core.ModelMaxBone"), AssetsCheckerConfig.ModelMaxBones, 60);
-                AssetsCheckerConfig.ModelMaxTriangs = DrawIntInfo("      " + LC.Combine("Core.ModelMaxTriangular"), AssetsCheckerConfig.ModelMaxTriangs, 50000);
+                // C05-14：Reset 默认值统一走 AssetsCheckerConfig 的单一数据源（原硬编码 60/50000 与代码默认不一致）
+                AssetsCheckerConfig.ModelMaxBones = DrawIntInfo("      " + LC.Combine("Core.ModelMaxBone"), AssetsCheckerConfig.ModelMaxBones, AssetsCheckerConfig.DefaultModelMaxBones);
+                AssetsCheckerConfig.ModelMaxTriangs = DrawIntInfo("      " + LC.Combine("Core.ModelMaxTriangular"), AssetsCheckerConfig.ModelMaxTriangs, AssetsCheckerConfig.DefaultModelMaxTriangs);
             }
             EditorGUILayout.EndFoldoutHeaderGroup();
             EditorGUILayout.Separator();
@@ -46,8 +47,9 @@ namespace EasyFramework.Edit.Windows.AssetChecker
             _openEffect = EditorGUILayout.BeginFoldoutHeaderGroup(_openEffect, LC.Combine("Core.EffectsInfoSettings"));
             if (_openEffect)
             {
-                AssetsCheckerConfig.EffectMaxMatrials = DrawIntInfo("      " + LC.Combine("Core.EffectsMaxMaterials"), AssetsCheckerConfig.EffectMaxMatrials, 15);
-                AssetsCheckerConfig.EffectMaxParticles = DrawIntInfo("      " + LC.Combine("Core.EffectsMaxParticle"), AssetsCheckerConfig.EffectMaxParticles, 1000);
+                // C05-14：同上（原硬编码 15/1000 与代码默认 15/500 不一致；复核后代码默认已对齐随包 XML 的 1000）
+                AssetsCheckerConfig.EffectMaxMatrials = DrawIntInfo("      " + LC.Combine("Core.EffectsMaxMaterials"), AssetsCheckerConfig.EffectMaxMatrials, AssetsCheckerConfig.DefaultEffectMaxMatrials);
+                AssetsCheckerConfig.EffectMaxParticles = DrawIntInfo("      " + LC.Combine("Core.EffectsMaxParticle"), AssetsCheckerConfig.EffectMaxParticles, AssetsCheckerConfig.DefaultEffectMaxParticles);
             }
             EditorGUILayout.EndFoldoutHeaderGroup();
             EditorGUILayout.Separator();

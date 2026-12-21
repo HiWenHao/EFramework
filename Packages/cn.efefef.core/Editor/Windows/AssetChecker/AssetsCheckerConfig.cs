@@ -4,7 +4,7 @@
  * Author:          Xiaohei.Wang(Wenhao)
  * CreationTime:    2024-06-06 15:29:13
  * ModifyAuthor:    Alvin8412
- * ModifyTime:      2026-06-01 18:07:04
+ * ModifyTime:      2026-12-21 13:15:00
  * ScriptVersion:   0.1
  * ===============================================
 */
@@ -48,7 +48,16 @@ namespace EasyFramework.Edit.Windows.AssetChecker
         internal static int ModelMaxTriangs { get; set; } = 5000;
 
         internal static int EffectMaxMatrials { get; set; } = 15;
-        internal static int EffectMaxParticles { get; set; } = 500;
+        internal static int EffectMaxParticles { get; set; } = 1000;
+
+        // C05-14：Reset 默认值的单一数据源。原 ConfigSettingPanel 各处硬编码（50000/1000），
+        // 与这里的代码默认值（5000/1000）不一致，用户无法判断哪个才是"默认"
+        // 复核补记（2026-12-21）：随包 AssetCheckerConfigs.xml 的 MaxParticles 是 1000，Initialize 会用它覆盖静态默认值；
+        // 代码默认与 Default* 一并对齐到 1000，三处（代码 / Reset 目标 / XML）统一，运行时与改动前一致
+        internal static int DefaultModelMaxBones => 60;
+        internal static int DefaultModelMaxTriangs => 5000;
+        internal static int DefaultEffectMaxMatrials => 15;
+        internal static int DefaultEffectMaxParticles => 1000;
 
         internal static string[] ScoreNames { get; private set; } = (string[])DefaultScoreNames.Clone();
 
@@ -204,7 +213,12 @@ namespace EasyFramework.Edit.Windows.AssetChecker
                 for (int i = 0; i < ScoreColors.Length; i++)
                 {
                     XmlElement scoreColors = xml.CreateElement("ScoreColors");
-                    string col = $"{ScoreColors[i].r},{ScoreColors[i].g},{ScoreColors[i].b}";
+                    // C05-15：写入侧与读取侧统一 InvariantCulture —— 读侧用 InvariantCulture.TryParse，
+                    // 写侧原先用当前区域默认（逗号小数点区域会写成 "0,85"），往返后解析失败回落默认色
+                    string col = string.Join(",",
+                        ScoreColors[i].r.ToString("R", CultureInfo.InvariantCulture),
+                        ScoreColors[i].g.ToString("R", CultureInfo.InvariantCulture),
+                        ScoreColors[i].b.ToString("R", CultureInfo.InvariantCulture));
                     scoreColors.SetAttribute($"ScoreColor_{i}", col);
                     common.AppendChild(scoreColors);
                 }
