@@ -34,6 +34,7 @@ namespace EasyFramework.Edit.Windows
 
         private const float AutoRefreshInterval = 0.5f;
         private const int MaxStringLength = 120;
+        private const int MaxEnumerableItems = 3;
 
         private const BindingFlags FieldFlags =
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -43,6 +44,7 @@ namespace EasyFramework.Edit.Windows
         #region 字段
 
         private readonly Dictionary<Type, FieldInfo[]> _fieldCache = new Dictionary<Type, FieldInfo[]>();
+        private readonly Dictionary<Type, string> _interfaceCache = new Dictionary<Type, string>();
         private readonly Dictionary<Type, bool> _expanded = new Dictionary<Type, bool>();
 
         private List<ISingleton> _snapshot = new List<ISingleton>();
@@ -291,8 +293,12 @@ namespace EasyFramework.Edit.Windows
                    type.Name.IndexOf(_filter, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private static string CollectInterfaces(Type type)
+        private string CollectInterfaces(Type type)
         {
+            // C04-231：接口名只取决于类型，每帧重算会重复分配 List 与拼接字符串；按类型缓存
+            if (_interfaceCache.TryGetValue(type, out string cached))
+                return cached;
+
             var names = new List<string>();
 
             if (typeof(IUpdate).IsAssignableFrom(type)) names.Add("IUpdate");
@@ -300,7 +306,9 @@ namespace EasyFramework.Edit.Windows
             if (typeof(IFixedUpdate).IsAssignableFrom(type)) names.Add("IFixed");
             if (typeof(IOnAppQuit).IsAssignableFrom(type)) names.Add("IQuit");
 
-            return string.Join(" ", names);
+            string result = string.Join(" ", names);
+            _interfaceCache[type] = result;
+            return result;
         }
 
         private static string FormatValue(object value)
@@ -320,7 +328,19 @@ namespace EasyFramework.Edit.Windows
                 return $"{value.GetType().Name} (Count = {collection.Count})";
 
             if (value is IEnumerable enumerable)
-                return $"{value.GetType().Name} {Truncate(enumerable.ToString())}";
+            {
+                // C04-231：IEnumerable.ToString() 只给出类型名，对惰性序列没有信息量；改为列出前几项
+                var items = new List<string>();
+                foreach (object item in enumerable)
+                {
+                    if (items.Count >= MaxEnumerableItems)
+                        break;
+
+                    items.Add(item == null ? "null" : Truncate(item.ToString()));
+                }
+
+                return $"{value.GetType().Name} [{string.Join(", ", items)}]";
+            }
 
             return Truncate(value.ToString());
         }

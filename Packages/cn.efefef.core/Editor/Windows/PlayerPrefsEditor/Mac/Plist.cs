@@ -71,16 +71,13 @@ namespace Sabresaurus.PlayerPrefsEditor
         public static plistType getPlistType(Stream stream)
         {
             byte[] magicHeader = new byte[8];
-            stream.Read(magicHeader, 0, 8);
+            int bytesRead = stream.Read(magicHeader, 0, 8);
 
-            if (BitConverter.ToInt64(magicHeader, 0) == 3472403351741427810)
-            {
-                return plistType.Binary;
-            }
-            else
-            {
-                return plistType.Xml;
-            }
+            // C04-217：按 ASCII 文本比较 "bplist00"。原实现用 BitConverter.ToInt64 与常量 3472403351741427810 比较，
+            // 结果依赖平台字节序，大端机器上会把二进制 plist 误判成 XML；Read 的返回值也必须检查，短文件不足 8 字节
+            return bytesRead == 8 && Encoding.ASCII.GetString(magicHeader) == "bplist00"
+                ? plistType.Binary
+                : plistType.Xml;
         }
 
         public static object readPlist(Stream stream, plistType type)
@@ -390,7 +387,14 @@ namespace Sabresaurus.PlayerPrefsEditor
         private static void compose(object value, XmlWriter writer)
         {
 
-            if (value == null || value is string)
+            // C04-219：原先把 null 写成 <string/>，读回（parse 的 "string" 分支取 InnerText）变成 ""，
+            // null 语义在往返中丢失；与 composeBinary 一致直接拒绝 null
+            if (value == null)
+            {
+                throw new ArgumentNullException(nameof(value), "XML plist cannot encode a null value.");
+            }
+
+            if (value is string)
             {
                 writer.WriteElementString("string", value as string);
             }
@@ -729,8 +733,10 @@ namespace Sabresaurus.PlayerPrefsEditor
 
         private static byte[] RegulateNullBytes(byte[] value, int minBytes)
         {
-            Array.Reverse(value);
-            List<byte> bytes = new List<byte>(value);
+            // C04-222：不就地反转入参数组，调用方可能复用同一个数组
+            byte[] reversed = (byte[])value.Clone();
+            Array.Reverse(reversed);
+            List<byte> bytes = new List<byte>(reversed);
             for (int i = 0; i < bytes.Count; i++)
             {
                 if (bytes[i] == 0 && bytes.Count > minBytes)

@@ -66,6 +66,9 @@ namespace EasyFramework.Edit
         // 表头行不参与增删查，避免误伤列名与说明文字
         private const int HeaderRowCount = 3;
 
+        // 列号上界：OOXML 最大列 XFD = 16384，超出会拼出非法单元格引用（Excel 打开提示修复）
+        private const int MaxColumnIndex = 16384;
+
         // __tables__.xlsx 表定义行列位（1-based；A 列为 ## 标记列，数据行留空不写）。
         // 列位是 Luban 的隐性契约，以既有 L10n.TbText_en/zh 行实测为准，勿凭猜测调整
 
@@ -147,6 +150,12 @@ namespace EasyFramework.Edit
             if (cells.Keys.Any(c => c < 1))
             {
                 D.Error(LC.Format("Datable.AppendFailedColumnIndexMust"));
+                return false;
+            }
+
+            if (cells.Keys.Any(c => c > MaxColumnIndex))
+            {
+                D.Error(LC.Format("Datable.AppendFailedColumnIndexOutOfRange", MaxColumnIndex));
                 return false;
             }
 
@@ -259,8 +268,7 @@ namespace EasyFramework.Edit
             catch (Exception e)
             {
                 D.Error(LC.Format("Datable.RemoveFailed0", e.Message));
-                var tmpPath = context.Path + ".tmp";
-                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                TryDeleteTempFile(context.Path + ".tmp");
                 return 0;
             }
         }
@@ -493,8 +501,7 @@ namespace EasyFramework.Edit
             catch (Exception e)
             {
                 D.Error(LC.Format("Datable.BeanRegistrationFailed0", e.Message));
-                var tmpPath = context.Path + ".tmp";
-                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                TryDeleteTempFile(context.Path + ".tmp");
                 return false;
             }
         }
@@ -564,10 +571,43 @@ namespace EasyFramework.Edit
         public static bool AppendRow(LubanConfigFile file, IReadOnlyDictionary<int, object> cells,
             int uniqueColumn, int rowNumber = 0)
         {
-            if (cells == null || cells.Count == 0) return false;
-            if (uniqueColumn < 1 || !cells.ContainsKey(uniqueColumn)) return false;
+            // 非法入参一律 LogError（与 AppendLastRow 一致）：静默返回 false 让调用方无从排查
+            if (cells == null || cells.Count == 0)
+            {
+                D.Error(LC.Format("Datable.AppendFailedNoDataTo"));
+                return false;
+            }
+
+            if (cells.Keys.Any(c => c < 1))
+            {
+                D.Error(LC.Format("Datable.AppendFailedColumnIndexMust"));
+                return false;
+            }
+
+            if (cells.Keys.Any(c => c > MaxColumnIndex))
+            {
+                D.Error(LC.Format("Datable.AppendFailedColumnIndexOutOfRange", MaxColumnIndex));
+                return false;
+            }
+
+            if (uniqueColumn < 1 || !cells.ContainsKey(uniqueColumn))
+            {
+                D.Error(LC.Format("Datable.AppendFailedUniquenessColumn0", uniqueColumn));
+                return false;
+            }
+
             foreach (var pair in cells)
-                if (pair.Value == null || !(pair.Value is int or string)) return false;
+            {
+                if (pair.Value == null)
+                {
+                    D.Error(LC.Format("Datable.AppendFailedValueOfColumn", pair.Key));
+                    return false;
+                }
+
+                if (pair.Value is int or string) continue;
+                D.Error(LC.Format("Datable.AppendFailedValueType1", pair.Key, pair.Value.GetType().Name));
+                return false;
+            }
 
             if (!LoadWorkbook(ResolveFileName(file), out var context)) return false;
             if (ColumnContains(context, uniqueColumn, cells[uniqueColumn].ToString()))
@@ -598,8 +638,7 @@ namespace EasyFramework.Edit
             catch (Exception e)
             {
                 D.Error(LC.Format("Datable.RemoveFailed0", e.Message));
-                var tmp = context.Path + ".tmp";
-                if (File.Exists(tmp)) File.Delete(tmp);
+                TryDeleteTempFile(context.Path + ".tmp");
                 return 0;
             }
         }
@@ -767,8 +806,7 @@ namespace EasyFramework.Edit
             catch (Exception e)
             {
                 D.Error(LC.Format("Datable.FailedToWriteTheWorkbook", e.Message));
-                var tmpPath = context.Path + ".tmp";
-                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                TryDeleteTempFile(context.Path + ".tmp");
                 return false;
             }
         }
@@ -876,7 +914,7 @@ namespace EasyFramework.Edit
                     rowElement.Add(new XElement(context.SheetNs + "c",
                         new XAttribute("r", cellRef),
                         new XAttribute("t", "inlineStr"),
-                        new XElement(context.SheetNs + "is", new XElement(context.SheetNs + "t", text))));
+                        new XElement(context.SheetNs + "is", CreateTextElement(context.SheetNs, text))));
                     continue;
                 }
 
@@ -886,7 +924,7 @@ namespace EasyFramework.Edit
                     index = context.SharedTexts.Count;
                     context.SharedTexts.Add(text);
                     context.SharedStrings.Root.Add(
-                        new XElement(context.SharedNs + "si", new XElement(context.SharedNs + "t", text)));
+                        new XElement(context.SharedNs + "si", CreateTextElement(context.SharedNs, text)));
                 }
 
                 rowElement.Add(new XElement(context.SheetNs + "c",
@@ -900,11 +938,34 @@ namespace EasyFramework.Edit
             else sheetData.Add(rowElement);
         }
 
+        // 生成 <t> 文本元素：仅当首尾含空白时补 xml:space="preserve"，
+        // 否则 Excel 会静默吞掉这些空白（无首尾空白时输出与原实现逐字节一致）
+        private static XElement CreateTextElement(XNamespace ns, string text)
+        {
+            var element = new XElement(ns + "t", text);
+            if (text != text.Trim())
+                element.Add(new XAttribute(XNamespace.Xml + "space", "preserve"));
+            return element;
+        }
+
         // 行是否含有内容的单元格（v 非空或内联文本；纯样式空壳行不算）
         private static bool RowHasContent(XElement row, XNamespace ns)
             => row.Elements(ns + "c").Any(c =>
                    (c.Element(ns + "v") != null && !string.IsNullOrEmpty(c.Element(ns + "v").Value))
                    || c.Element(ns + "is") != null);
+
+        // 清理临时文件：失败只告警，避免在 catch 块里二次抛异常逃出调用方
+        private static void TryDeleteTempFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception e)
+            {
+                D.Warning(LC.Format("Datable.FailedToDeleteTempFile", path, e.Message));
+            }
+        }
 
         // 更新共享字符串计数并写回工作簿（临时文件 → 原子替换，不做备份）
         // targetPath 为空时写回 context.Path；否则写到指定路径（用于生成精简副本，不动原文件）
@@ -945,7 +1006,7 @@ namespace EasyFramework.Edit
             catch (Exception e)
             {
                 D.Error(LC.Format("Datable.FailedToWriteTheWorkbook2", e.Message, dest));
-                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+                TryDeleteTempFile(tmpPath);
                 return false;
             }
         }

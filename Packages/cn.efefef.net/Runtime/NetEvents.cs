@@ -243,8 +243,8 @@ namespace EasyFramework.Systems.Net
     }
 
     /// <summary>
-    /// 网络错误事件（编解码失败、RPC 超时等可恢复错误时发布）。
-    /// <para>Published on recoverable errors such as codec failure or RPC timeout.</para>
+    /// 网络错误事件（当前只在 RPC 超时时发布；编解码失败不会发布）。
+    /// <para>Published on recoverable errors; currently only on RPC timeout (codec failures are not published).</para>
     /// </summary>
     public readonly struct NetErrorEvent
     {

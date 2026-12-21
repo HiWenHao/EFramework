@@ -70,8 +70,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
         protected abstract void OnPanelGUI();
 
         /// <summary>
-        /// 保存并刷新资源数据库（统一入口，替代各面板私有的 SaveAssetsInfo）
-        /// <para>Save and refresh the asset database (shared entry, replaces per-panel SaveAssetsInfo).</para>
+        /// 保存并刷新资源数据库（各面板统一入口）
+        /// <para>Save and refresh the asset database (shared entry for all panels).</para>
         /// </summary>
         protected static void SaveAndRefresh()
         {

@@ -291,9 +291,10 @@ namespace EasyFramework.Managers.Assets
 
         /// <summary>
         /// [分包] 批量检查所有已注册包的更新<br/>
-        /// 只请求版本号、更新 Manifest，不下发下载
+        /// 只请求版本号、更新 Manifest、按活动清单统计本地缺失文件，不下发下载
         /// <para>[Sub-package] Check all registered packages for updates.<br/>
-        /// Only requests version numbers and updates manifests, does not trigger downloads.</para>
+        /// Only requests version numbers, updates manifests and counts locally missing files from the active
+        /// manifest; does not trigger downloads.</para>
         /// </summary>
         /// <param name="mode">运行模式<para>Play mode</para></param>
         /// <returns>是否有任何一个包需要更新<para>Whether any package needs an update</para></returns>
@@ -330,8 +331,8 @@ namespace EasyFramework.Managers.Assets
             return anyNeedUpdate;
         }
 
-        // [分包] 检查单个子包的更新，依次执行：初始化 → 请求远端版本 → 版本对比 → 更新 Manifest（版本相同也会执行清单更新）
-        // [Sub-package] Check a single sub-package: init → request remote version → compare → update manifest (even when versions match)
+        // [分包] 检查单个子包的更新，依次执行：初始化 → 请求远端版本 → 版本对比 → 更新 Manifest（版本相同也会执行清单更新）→ 同版本缺失检测（只统计、不下载）
+        // [Sub-package] Check a single sub-package: init → request remote version → compare → update manifest (even when versions match) → missing-file detection when versions match (count only, no download)
         private async UniTask<bool> CheckSubPackageUpdate(SubPackageConfig cfg)
         {
             // 同 CheckAllPackagesForUpdate：注册阶段被跳过的项不在字典里，裸索引器会抛
@@ -412,12 +413,67 @@ namespace EasyFramework.Managers.Assets
                 return false;
             }
 
-            // 注：yoo_versions 与 YooAsset 沙盒清理不同步的问题暂未处理。
-            // Manifest 更新成功后 GetPackageVersion 恒等于 RemoteVersion，无法据此发现沙盒被清空；
-            // 真正修复需检查清单/资源文件是否实际存在。
-            if (info.NeedUpdate)
+            // 版本相同不代表资源完整：yoo_versions 与 YooAsset 沙盒缓存可能不同步
+            // （沙盒被清空 / 损坏时 Manifest 仍能装载成功，版本号也仍然相等）。
+            // 因此同版本必须按活动清单再统计一次缺失文件：只创建下载器、不启动下载，
+            // 待下载文件数 > 0 说明缓存缺文件，转入正常下载路径自愈；为 0 才沿用"无需更新"。
+            // An identical version does not mean the cache is intact: the version file and the YooAsset sandbox can
+            // drift (a wiped / corrupted sandbox still loads the manifest and keeps the same version). So an identical
+            // version must recount missing files from the active manifest: the downloader is only created, never
+            // started; a non-zero pending count means files are missing and the normal download path must run, while
+            // zero keeps the existing "no update needed" behaviour.
+            if (!info.NeedUpdate)
+            {
+                if (!TryCountMissingFiles(pkg, null, cfg.PackageName, out int missingCount))
+                {
+                    // 检测失败不能当成"无需更新"：与上面版本 / Manifest 失败的处理保持一致。
+                    // A failed detection must not be treated as "up to date": same as the version / manifest failures above.
+                    info.Checked = false;
+                    info.NeedUpdate = true;
+                    return false;
+                }
+
+                if (missingCount > 0)
+                {
+                    info.NeedUpdate = true;
+                    D.Log($"{LogTag} {cfg.PackageName} 版本未变（{info.LocalVersion}）但本地缺失 {missingCount} 个文件，转入下载");
+                }
+            }
+
+            // 原有留痕只在"远端版本确实推进"时输出：版本未变但缺文件的场景已由上面的专用日志说明，
+            // 打印 "X → X" 会被误读成版本推进（改动前 NeedUpdate 恒等于 versionChanged，行为不变）。
+            // The original trace is emitted only when the remote version really advanced: the same-version
+            // missing-file case is already covered by the dedicated log above, and "X → X" would read as an
+            // advance (before this change NeedUpdate was always equal to versionChanged, so behaviour is unchanged).
+            if (versionChanged)
                 D.Log($"{LogTag} {cfg.PackageName} 检测到更新: {info.LocalVersion} → {info.RemoteVersion}");
             return info.NeedUpdate;
+        }
+
+        // 按活动清单统计本地缺失（需要下载）的文件数：只创建下载器、不启动下载。
+        // 返回 false 表示检测本身失败，调用方必须按"检查失败"处理，绝不能当成"无需更新"。
+        // Count locally missing files (pending downloads) from the active manifest: the downloader is only created,
+        // never started. A false return means the detection itself failed and must never be treated as "up to date".
+        private bool TryCountMissingFiles(ResourcePackage pkg, string[] tags, string packageName, out int missingCount)
+        {
+            missingCount = 0;
+            try
+            {
+                var downloader = tags != null
+                    ? pkg.CreateResourceDownloader(tags, DefaultDownloadMaxCount, DefaultFailedTryAgain)
+                    : pkg.CreateResourceDownloader(DefaultDownloadMaxCount, DefaultFailedTryAgain);
+                missingCount = downloader.TotalDownloadCount;
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                Error($"[{packageName}] 检测本地缺失文件失败: {e.Message}");
+                return false;
+            }
         }
 
         // [分包] 根据运行模式 + 子包配置，创建初始化参数并初始化包
@@ -648,7 +704,24 @@ namespace EasyFramework.Managers.Assets
             string tagKey = BuildTagKey(tags);
             bool isPartial = tags != null && tags.Length > 0;
             if (isPartial && info.CompletedTagSets.Contains(tagKey))
-                return true;
+            {
+                // 完成记录只说明"曾经下过"：沙盒缓存被清空 / 损坏后这些文件可能已不存在。
+                // 按 tag 再统计一次缺失文件，仍为 0 才沿用"已完成"直接返回；
+                // 检测失败同样不能当成"无需下载"，放行给下面的下载流程处理。
+                // The completion record only proves a past download: the files may be gone after a wiped / corrupted
+                // sandbox. Recount the missing files for these tags and return early only when nothing is missing;
+                // a failed detection must not be treated as "nothing to download" either, so it falls through.
+                bool detected = TryCountMissingFiles(info.Package, tags, packageName, out int missingCount);
+                if (detected && missingCount == 0)
+                    return true;
+
+                // detected == false 时上面已由 Error 输出检测失败原因；这里只说明"没走已完成捷径"，不重复断言缺失。
+                // When detected is false the Error above already explains the failure; this only states that the
+                // "already completed" shortcut was not taken and never asserts missing files on its own.
+                D.Log(detected
+                    ? $"{LogTag} {packageName} 的 tag 组合已完成过，但本地缺失 {missingCount} 个文件，重新补齐"
+                    : $"{LogTag} {packageName} 的 tag 组合已完成过，但缺失检测失败，转入下载流程");
+            }
 
             bool success = await DownloadSubPackage(info, onStart, onProgress, onFinish, onError, tags);
             if (success)

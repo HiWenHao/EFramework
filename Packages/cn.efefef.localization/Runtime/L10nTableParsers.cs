@@ -83,7 +83,21 @@ namespace EasyFramework.Localization
 
             foreach (var parser in Parsers)
             {
-                if (!parser.TryParse(data, sourceName, out var table)) continue;
+                Dictionary<string, string> table = null;
+                bool accepted;
+                try
+                {
+                    accepted = parser.TryParse(data, sourceName, out table);
+                }
+                catch (Exception e)
+                {
+                    // U12-06：自定义解析器不受「内部吞异常」约束，异常不能让整条装载管线冒泡到调用方；
+                    // 与内置解析器语义一致，记日志后交给下一个解析器
+                    D.Error($"[ Localization ] 解析器 {parser.GetType().Name} 处理 {sourceName} 时抛异常：{e.Message}");
+                    continue;
+                }
+
+                if (!accepted) continue;
                 return table ?? empty;
             }
 
@@ -153,13 +167,20 @@ namespace EasyFramework.Localization
 
         // JSON 单行结构（与导出产物字段名一一对应，不可改）
         // JSON row structure (field names match the export output one-to-one, must not change)
+        // U12-12：只经泛型实参 + 反射被访问。EF.Localization 当前是 HybridCLR 热更程序集
+        // （HybridCLRSettings.asset 的 hotUpdateAssemblyDefinitions）；按现有产物证据（HotUpdateDlls 里有该 DLL 且含本类型符号、
+        // AssembliesPostIl2CppStrip 里没有），热更 DLL 不经 UnityLinker 裁剪，这两个 [Preserve] 目前是 no-op。
+        // 保留是为将来该包改回 AOT 程序集时兜底，避免真机出现「装载成功但全部缺词」
         [Serializable]
+        [UnityEngine.Scripting.Preserve]
         private sealed class L10nJsonRow
         {
             // 本地化 key / Localization key
+            [UnityEngine.Scripting.Preserve]
             public string key = string.Empty;
 
             // 译文 / Translation text
+            [UnityEngine.Scripting.Preserve]
             public string value = string.Empty;
         }
     }
@@ -190,6 +211,10 @@ namespace EasyFramework.Localization
                 var buf = new ByteBuf(data);
                 int size = buf.ReadInt();
                 if (size < 0 || size > MaxRecords) return false;
+
+                // U12-01：每条记录至少占 2 字节（key / value 各一个长度前缀），记录数不可能超过剩余字节的一半。
+                // 不交叉校验就把 size 直接当容量预分配，被截断的表能用几字节的文件申请几十 MB
+                if (size > buf.Remaining / 2) return false;
 
                 var result = new Dictionary<string, string>(size, StringComparer.Ordinal);
                 int duplicateCount = 0;

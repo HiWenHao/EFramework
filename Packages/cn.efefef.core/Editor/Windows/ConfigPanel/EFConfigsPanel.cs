@@ -70,7 +70,7 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
                 return;
 
             // 初始化配置根路径，避免传给子面板的 _assetsPath 恒为 null
-            // （子面板如 AssetsSwitch 会 Path.Combine(_assetsPath, "Description/AssetsInfo.json")）
+            // （子面板经 OnEnable(_assetsPath) 拿到该根路径，再拼自己的配置文件）
             var projectRoot = Directory.GetParent(Application.dataPath);
             _assetsPath = projectRoot != null
                 ? Path.Combine(projectRoot.FullName, "Packages", "cn.efefef.core", "Editor Resources")

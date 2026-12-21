@@ -49,9 +49,14 @@ namespace EasyFramework.Localization
         private EventManager _subscribedManager;
         private CancellationToken _subscribedLifetime;
 
-        // 「语言表未就绪」告警是否已打出（按需加载下装载完成前启用的一批组件都会走到该分支，同类告警只打一次防刷屏）
-        // Whether the "table not ready" warning has been emitted once (one-shot guard against log spam)
-        private static bool _unreadyWarned;
+        // 「语言表未就绪」已告警过的 key（按 key 去重：同一批组件同时走到该分支时不刷屏，
+        // 但每个真正出问题的 key 都能留一条线索；达到上限后清空重来，避免此后永久静默）
+        // Keys already warned about as "table not ready" (deduped per key so a batch of components
+        // enabling before the load finishes does not spam, yet every real key leaves a trace)
+        private static readonly HashSet<string> UnreadyWarnedKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        // 「语言表未就绪」告警的 key 上限
+        private const int MaxUnreadyWarnedKeys = 20;
 
         // 「订阅延后」告警是否已打出（框架未运行 / EventManager 未就绪时看护会每秒重试，同类告警只打一次防刷屏）
         // Whether the "subscription deferred" warning has been emitted once (one-shot guard against log spam)
@@ -230,8 +235,11 @@ namespace EasyFramework.Localization
             var manager = I18NManager.Instance;
             if (manager == null || !manager.IsLoaded)
             {
-                if (_unreadyWarned) return;
-                _unreadyWarned = true;
+                // U12-14：原先是进程级一次性开关，只记下「恰好第一个走到这里」的 key，与真正出问题的组件无关；
+                // 改为按 key 去重 + 上限（会话级复位属 U12-04，需先决策）
+                // 集合满了就清空重来：否则第 21 个 key 起整个进程内再无任何告警，而 20 个 key 远不算「极端场景」
+                if (UnreadyWarnedKeys.Count >= MaxUnreadyWarnedKeys) UnreadyWarnedKeys.Clear();
+                if (!UnreadyWarnedKeys.Add(key)) return;
                 D.Warning($"[ Localization ] 语言表未装载（经 AssetsManager 加载失败或尚未导表），暂以原文显示；装载完成后自动刷新。key：{key}");
                 return;
             }

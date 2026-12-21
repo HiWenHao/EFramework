@@ -27,7 +27,7 @@ namespace Sabresaurus.PlayerPrefsUtilities
         private static bool _customKeyApplied = false;
         
         // Cache the encryption provider
-        private static RijndaelManaged _provider = null;
+        private static Aes _provider = null;
 
         public static bool IsCustomKeyApplied
         {
@@ -35,16 +35,28 @@ namespace Sabresaurus.PlayerPrefsUtilities
         }
 
         /// <summary>
-        /// 以字符串形式设置自定义密钥（必须正好 32 个 ASCII 字符）。
-        /// <para>Sets a custom key from a string (must be exactly 32 ASCII characters).</para>
+        /// 以字符串形式设置自定义密钥（必须正好 32 个可打印 ASCII 字符）。
+        /// <para>Sets a custom key from a string (must be exactly 32 printable ASCII characters).</para>
         /// </summary>
         /// <remarks>
-        /// 按 ASCII 取字节：非 ASCII 字符会被静默替换为 '?'，导致不同密钥得到相同字节序列，
-        /// 自定义密钥请只用 ASCII 字符。这只提高明文窥视门槛，不构成安全边界。
+        /// 非 ASCII 或不可打印字符原先会被静默替换为 '?'，使不同密钥得到相同字节序列、熵静默降级；
+        /// 现在一律抛 <see cref="ArgumentException"/>。这只提高明文窥视门槛，不构成安全边界。
         /// </remarks>
         public static void SetCustomKey(string keyString)
         {
-            SetCustomKey(Encoding.ASCII.GetBytes(keyString));
+            // C04-202：ASCII 取字节会把非 ASCII 字符静默变成 '?'，且长度校验落在字节数上，
+            // 32 个中文字符会得到 32 个 0x3F；改为先校验字符长度与字符集，再取字节
+            if (keyString == null || keyString.Length != 32)
+                throw new ArgumentException("Key must be exactly 32 characters long (256 bit)", nameof(keyString));
+
+            for (int i = 0; i < keyString.Length; i++)
+            {
+                char c = keyString[i];
+                if (c < ' ' || c > '~')
+                    throw new ArgumentException("Key characters must all be printable ASCII (0x20-0x7E)", nameof(keyString));
+            }
+
+            SetCustomKey(Encoding.UTF8.GetBytes(keyString));
         }
         
         public static void SetCustomKey(byte[] key)
@@ -65,7 +77,9 @@ namespace Sabresaurus.PlayerPrefsUtilities
         private static void SetupProvider()
         {
             // Create a new encryption provider
-            _provider = new RijndaelManaged();
+            // C04-201：Unity 2022.3（.NET Standard 2.0）下 RijndaelManaged 仍可用、未报过时，但 .NET 6+ 已将其标记过时（SYSLIB0022），
+            // 故前瞻性替换为 Aes.Create()；128 位分组 + 32 字节密钥即 AES-256，ECB + PKCS7 下密文与原实现一致
+            _provider = Aes.Create();
 
             _provider.Key = _key;
 
@@ -160,7 +174,7 @@ namespace Sabresaurus.PlayerPrefsUtilities
         /// </summary>
         public static string EncryptBool(bool value)
         {
-            // Convert the bool value into its 4 bytes
+            // Convert the bool value into its single byte
             byte[] bytes = BitConverter.GetBytes(value);
 
             // Represent those bytes as a base 64 string
@@ -181,6 +195,10 @@ namespace Sabresaurus.PlayerPrefsUtilities
             // Convert the decrypted Base 64 representation back into bytes
             byte[] bytes = Convert.FromBase64String(decryptedString);
 
+            // C04-204：字节数多于 4 时 ToSingle 只取前 4 字节，静默返回垃圾值而不报错
+            if (bytes.Length != 4)
+                throw new InvalidOperationException($"Expected 4 bytes for a float, but got {bytes.Length}.");
+
             // Turn the bytes back into a float and return it
             return BitConverter.ToSingle(bytes, 0);
         }
@@ -196,6 +214,10 @@ namespace Sabresaurus.PlayerPrefsUtilities
             // Convert the decrypted Base 64 representation back into bytes
             byte[] bytes = Convert.FromBase64String(decryptedString);
 
+            // C04-204：字节数多于 4 时 ToInt32 只取前 4 字节，静默返回垃圾值而不报错
+            if (bytes.Length != 4)
+                throw new InvalidOperationException($"Expected 4 bytes for an int, but got {bytes.Length}.");
+
             // Turn the bytes back into a int and return it
             return BitConverter.ToInt32(bytes, 0);
         }
@@ -210,6 +232,11 @@ namespace Sabresaurus.PlayerPrefsUtilities
 
             // Convert the decrypted Base 64 representation back into bytes
             byte[] bytes = Convert.FromBase64String(decryptedString);
+
+            // C04-204：EncryptBool 用 BitConverter.GetBytes(bool) 只写 1 字节，因此这里要求正好 1 字节；
+            // 多于 1 字节时 ToBoolean 只取首字节，静默返回垃圾值而不报错
+            if (bytes.Length != 1)
+                throw new InvalidOperationException($"Expected 1 byte for a bool, but got {bytes.Length}.");
 
             // Turn the bytes back into a bool and return it
             return BitConverter.ToBoolean(bytes, 0);

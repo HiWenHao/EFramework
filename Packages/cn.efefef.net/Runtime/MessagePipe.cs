@@ -248,7 +248,8 @@ namespace EasyFramework.Systems.Net
             payloadLength = 0;
 
             if (frame == null || frameOffset < 0 || frameLength < HeaderSize) return false;
-            if (frameOffset + frameLength > frame.Length) return false;
+            // 同样用减法：frameOffset + frameLength 在两者都很大时会溢出成负数，绕过边界检查
+            if (frameLength > frame.Length - frameOffset) return false;
 
             opcode = ReadInt32(frame, frameOffset);
             rpcId = ReadInt32(frame, frameOffset + 4);

@@ -43,6 +43,8 @@ namespace EasyFramework.Systems.Net
     /// <para>Supports session-scoped routing: a handler is registered for any session (sessionId = 0)
     /// or for one specific session; dispatch prefers the session-specific handler and falls back
     /// to the any-session one.</para>
+    /// <para>非线程安全：处理器表与挂起调用表都是普通 Dictionary，全部 API 仅主线程可用。
+    /// <para>Not thread-safe: the handler and pending-call tables are plain dictionaries; all APIs are main-thread only.</para>
     /// </remarks>
     public sealed class MessageDispatcher
     {
@@ -224,13 +226,20 @@ namespace EasyFramework.Systems.Net
         }
 
         /// <summary>
-        /// 分配一个新的 RpcId（单调递增，全局唯一）。
-        /// <para>Allocate a new rpcId (monotonic, globally unique).</para>
+        /// 分配一个新的 RpcId（正数、当前未被挂起调用占用；到 int.MaxValue 后回绕为 1）。
+        /// <para>Allocate a new rpcId (positive and not used by a pending call; wraps to 1 at int.MaxValue).</para>
         /// </summary>
         /// <returns>新的 RpcId<para>New rpcId</para></returns>
         public int NextRpcId()
         {
-            return _rpcIdSeed++;
+            while (true)
+            {
+                int rpcId = _rpcIdSeed;
+                _rpcIdSeed = rpcId == int.MaxValue ? 1 : rpcId + 1;
+                // rpcId = 0 会被对端当作单向消息（响应永不配对）；已占用的号会让新调用静默覆盖旧等待方
+                if (rpcId <= 0 || _pendingCalls.ContainsKey(rpcId)) continue;
+                return rpcId;
+            }
         }
 
         /// <summary>
@@ -248,8 +257,9 @@ namespace EasyFramework.Systems.Net
             if (onResponse == null) throw new ArgumentNullException(nameof(onResponse));
 
             // int 相加自然回绕（unchecked），与 Environment.TickCount 同域，跨 24.8 天边界也安全
+            // 先钳到 int 范围：long 超时直接 (int) 截断会变成负数，deadline 落在过去 → 调用立即被判超时
             int deadline = timeoutMilliseconds > 0
-                ? unchecked(Environment.TickCount + (int)timeoutMilliseconds)
+                ? unchecked(Environment.TickCount + (int)Math.Min(timeoutMilliseconds, int.MaxValue))
                 : 0;
             _pendingCalls[rpcId] = new PendingCall
             {

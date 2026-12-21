@@ -101,6 +101,13 @@ namespace Sabresaurus.PlayerPrefsUtilities
         /// </summary>
         public static object GetEncryptedValue(string encryptedKey, string encryptedValue)
         {
+            // C04-203：encryptedValue 为 null 时 StartsWith 直接 NRE；encryptedKey 没有 ENC- 前缀时
+            // Substring(KEY_PREFIX.Length) 要么抛 ArgumentOutOfRangeException，要么静默截错位置
+            if (!IsEncryptedKey(encryptedKey))
+                throw new ArgumentException("Key must carry the encrypted key prefix.", nameof(encryptedKey));
+            if (string.IsNullOrEmpty(encryptedValue))
+                throw new ArgumentException("Encrypted value must not be null or empty.", nameof(encryptedValue));
+
             // See what type identifier the encrypted value starts
             if (encryptedValue.StartsWith(VALUE_FLOAT_PREFIX))
             {

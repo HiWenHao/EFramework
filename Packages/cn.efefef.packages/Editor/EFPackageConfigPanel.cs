@@ -103,6 +103,9 @@ namespace EasyFramework.Packages
         // the success callback, so a failed request leaves the original values intact.</para>
         private EFPackageInfo _operatingPackageInfo;
 
+        // 待确认卸载的包：首次点击「卸载」只进入确认态，真正执行必须再点一次「确认卸载」
+        private EFPackageInfo _pendingRemovePackage;
+
         public override void OnEnable(string assetsPath)
         {
             LoadWindowData();
@@ -661,9 +664,7 @@ namespace EasyFramework.Packages
             EditorGUI.EndDisabledGroup();
 
             // 按钮3：卸载
-            Color unloadColor = GUIUtils.LightRed;
-            if (GUILayout.Button(LC.Combine("Unload"), GUIUtils.Button(unloadColor), GUILayout.Width(100)))
-                TryRemovePackage(packageInfo);
+            DrawRemoveButtons(packageInfo);
         }
 
         /// <summary>
@@ -685,8 +686,7 @@ namespace EasyFramework.Packages
             EditorGUI.EndDisabledGroup();
 
             // 按钮2：卸载
-            if (GUILayout.Button(LC.Combine("Unload"), GUIUtils.Button(GUIUtils.LightRed), GUILayout.Width(100)))
-                TryRemovePackage(packageInfo);
+            DrawRemoveButtons(packageInfo);
         }
 
         /// <summary>
@@ -704,8 +704,7 @@ namespace EasyFramework.Packages
         /// </summary>
         private void DrawUnknownButtons(EFPackageInfo packageInfo)
         {
-            if (GUILayout.Button(LC.Combine("Unload"), GUIUtils.Button(GUIUtils.LightRed), GUILayout.Width(100)))
-                TryRemovePackage(packageInfo);
+            DrawRemoveButtons(packageInfo);
         }
 
         /// <summary>
@@ -728,6 +727,34 @@ namespace EasyFramework.Packages
 
             _operatingPackageInfo = packageInfo;
             _hasProcess = true;
+        }
+
+        /// <summary>
+        /// 绘制卸载按钮：首次点击只进入确认态，只有再点「确认卸载」才真正发起 Client.Remove。
+        /// 破坏性操作不绑模态框的 Enter/ESC，故用面板内只能显式点击的按钮。
+        /// <para>Draws the uninstall button: the first click only arms the confirmation; only the
+        /// explicit confirm button issues Client.Remove. Never bound to a modal's Enter/ESC.</para>
+        /// </summary>
+        /// <param name="packageInfo">目标包信息<para>Target package info.</para></param>
+        private void DrawRemoveButtons(EFPackageInfo packageInfo)
+        {
+            if (_pendingRemovePackage == packageInfo)
+            {
+                EditorGUILayout.LabelField(LC.Format("Packages.UnloadConfirmTip", packageInfo.Name));
+                if (GUILayout.Button(LC.Combine("Packages.ConfirmUnload"),
+                        GUIUtils.Button(GUIUtils.LightRed), GUILayout.Width(110)))
+                {
+                    _pendingRemovePackage = null;
+                    TryRemovePackage(packageInfo);
+                }
+
+                if (GUILayout.Button(LC.Combine("Cancel"), GUILayout.Width(80)))
+                    _pendingRemovePackage = null;
+                return;
+            }
+
+            if (GUILayout.Button(LC.Combine("Unload"), GUIUtils.Button(GUIUtils.LightRed), GUILayout.Width(100)))
+                _pendingRemovePackage = packageInfo;
         }
 
         /// <summary>

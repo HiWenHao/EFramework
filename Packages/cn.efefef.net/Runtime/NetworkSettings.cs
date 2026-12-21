@@ -55,8 +55,8 @@ namespace EasyFramework.Systems.Net
         public int FastResend = 2;
 
         /// <summary>
-        /// 关闭拥塞控制（1=关闭，追最低延迟）
-        /// <para>Disable congestion control (1 = off, chase lowest latency)</para>
+        /// 关闭拥塞控制（true=关闭，追最低延迟；false 时 KCP 只有线性增长的拥塞窗口，无慢启动与丢包退避）
+        /// <para>Disable congestion control (true = off, chase lowest latency; when false KCP only grows its congestion window linearly, with no slow start and no loss backoff)</para>
         /// </summary>
         public bool NoCwnd = true;
 
@@ -196,8 +196,10 @@ namespace EasyFramework.Systems.Net
                     jitterValue = JitterRandom.NextDouble();
                 float offset = ((float)jitterValue * 2f - 1f) * ReconnectJitter;
                 delay *= 1f + offset;
-                if (delay < 0.1f) delay = 0.1f;
             }
+
+            // 下限不能只靠 jitter 分支：ReconnectJitter <= 0 时原实现会返回 0 或负数，导致无间隔紧密重连
+            if (delay < 0.1f) delay = 0.1f;
 
             return delay;
         }

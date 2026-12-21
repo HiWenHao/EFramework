@@ -58,7 +58,15 @@ namespace EasyFramework.Procedure
             Token = token;
             try
             {
-                await OnLeaveAsync();
+                // 外部取消只让等待方提前抛 OperationCanceledException，被 await 的离开逻辑仍会在后台跑完，
+                // 与 ProcedureManager 的 "Force exiting" 语义一致；抽象签名不变，子类零改动。
+                // 注意 finally 会立刻清空 Context / Token 并让实例回池，子类不要在 OnLeaveAsync 的 await 之后继续依赖它们。
+                // External cancellation only makes the awaiter throw early; the awaited leave logic keeps running
+                // in the background, matching ProcedureManager's "Force exiting" semantics. The abstract signature
+                // is unchanged, so subclasses need no modification. Note that the finally block immediately clears
+                // Context / Token and returns the instance to the pool: subclasses must not keep relying on them
+                // after an await inside OnLeaveAsync.
+                await OnLeaveAsync().AttachExternalCancellation(token);
             }
             finally
             {

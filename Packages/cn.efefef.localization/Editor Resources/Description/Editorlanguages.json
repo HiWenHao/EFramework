@@ -1045,6 +1045,14 @@
         "[ Localization ] Runtime language switch to {0} threw an exception (the language may already have been applied): {1}",
         "[ Localization ] 运行时语言切换到 {0} 抛出异常（语言可能已生效）：{1}"
       ]
+    },
+    {
+      "name": "Localization.KeyCreateBlockedDiskChanged",
+      "desc": "读盘之后清单被改写时禁止新建 key 的提示",
+      "array": [
+        "Unable to create the key: the Key manifest was modified after it was read. Nothing was written, to avoid overwriting those changes. Retry.\n{0}",
+        "无法创建 key：Key 清单在读取之后被修改，为避免覆盖这些改动，本次没有写盘，请重试。\n{0}"
+      ]
     }
   ]
 }

@@ -770,8 +770,8 @@ namespace EasyFramework.Systems.Net
         {
             if (snd > 0) _sndWnd = snd;
             if (rcv <= 0) return;
-            _rcvWnd = rcv;
-            if (_rcvWnd < 1) _rcvWnd = 1;
+            // 窗口通告以 16 位写入线上（WriteUInt16）：超过 65535 会被截断成任意值（含 0 → 对端停发并进入窗口探测）
+            _rcvWnd = rcv > 65535 ? 65535 : rcv;
 
             // 窗口放大后，之前因窗口满而滞留在乱序缓冲里的段可以移入队列了
             MoveRcvBufToQueue();
@@ -820,9 +820,9 @@ namespace EasyFramework.Systems.Net
         /// <returns>0 成功；负数为错误<para>0 on success; negative on error</para></returns>
         public int Send(byte[] data, int offset, int count)
         {
-            if (data == null || offset < 0 || count < 0 || offset + count > data.Length) return -1;
+            if (data == null || offset < 0 || count < 0 || offset > data.Length || count > data.Length - offset) return -1;
 
-            int fragmentCount = count <= _mss ? 1 : (count + _mss - 1) / _mss;
+            int fragmentCount = count <= _mss ? 1 : (int)(((long)count + _mss - 1) / _mss);
             if (fragmentCount > 255) return -2;
 
             // 发送分片上限应取发送窗口与对端窗口的较小值（对齐 kcp.c 的 min(snd_wnd, rmt_wnd)）。
@@ -869,7 +869,7 @@ namespace EasyFramework.Systems.Net
         /// </summary>
         /// <param name="buffer">接收缓冲<para>Receive buffer</para></param>
         /// <param name="offset">写入起始偏移<para>Write start offset</para></param>
-        /// <returns>数据长度；无数据返回 -1<para>Data size; -1 when nothing available</para></returns>
+        /// <returns>数据长度；无数据返回 -1；分片未收齐返回 -2；缓冲容量不足返回 -3；0 表示收到一条零长度消息<para>Data size; -1 when nothing available; -2 when fragments are incomplete; -3 when the buffer is too small; 0 means a zero-length message was received</para></returns>
         public int Recv(byte[] buffer, int offset = 0)
         {
             if (buffer == null || offset < 0 || offset > buffer.Length) return -1;
@@ -931,7 +931,7 @@ namespace EasyFramework.Systems.Net
         /// <returns>0 成功；负数为协议错误<para>0 on success; negative on protocol error</para></returns>
         public int Input(byte[] data, int offset, int size)
         {
-            if (data == null || offset < 0 || size < 0 || offset + size > data.Length) return -1;
+            if (data == null || offset < 0 || size < 0 || offset > data.Length || size > data.Length - offset) return -1;
 
             int pos = offset;
             int remaining = size;
@@ -1028,7 +1028,7 @@ namespace EasyFramework.Systems.Net
                     _probeWait = ProbeInit;
                     _tsProbe = current + _probeWait;
                 }
-                else if (current - _tsProbe >= 0)
+                else if (TimeReached(current, _tsProbe))
                 {
                     _probeWait = Math.Min(_probeWait * 2, ProbeLimit);
                     _tsProbe = current + _probeWait;

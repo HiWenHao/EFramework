@@ -39,8 +39,8 @@ namespace EasyFramework.Audio
         public bool IsMuted => CurrentSettings is { IsMuted: true };
 
         /// <summary>
-        /// 音频系统暂停
-        /// <para>Audio system paused</para>
+        /// 音频系统暂停（业务语义，由 PauseAll / UnPauseAll 写入）
+        /// <para>Audio system paused (business semantics, written by PauseAll / UnPauseAll)</para>
         /// </summary>
         public bool IsPaused { get; private set; }
 
@@ -164,6 +164,15 @@ namespace EasyFramework.Audio
                 ResetToDefaults();
             }
         }
+
+        // 显式实现：IUpdate.IsPaused 是框架语义（"EFC 不要驱动我的 Tick"），恒为 false。
+        // 公开的 IsPaused 只表达音频业务暂停；若让它继续隐式实现框架属性，PauseAll() 之后
+        // EFC 会跳过 IUpdate.Update，播放完毕的音效不再回收、等待 Tick 回调的调用永久挂起。
+        // Explicit implementation: IUpdate.IsPaused is the framework semantic ("EFC must not drive my Tick")
+        // and stays false. The public IsPaused only means audio-level pause; if it kept implementing the
+        // framework property implicitly, EFC would skip IUpdate.Update after PauseAll(), finished effects
+        // would never be recycled and callers awaiting Tick completion would hang forever.
+        bool IUpdate.IsPaused => false;
 
         // 逐帧驱动当前播放器：仅实现了 IAudioTickable 契约的播放器需要（默认实现用于回收播放完毕的音效）
         void IUpdate.Update(float elapse, float realElapse)

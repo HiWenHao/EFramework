@@ -19,8 +19,15 @@ namespace Sabresaurus.PlayerPrefsEditor
                 importProductName = PlayerSettings.productName;
         }
 
+        // C04-214：FindObjectsOfTypeAll 会遍历整个已加载对象表，原先每次 OnInspectorUpdate（10Hz）都调；
+        // 降到 1Hz 仍然能在主窗口关闭后 1 秒内自动关闭向导
+        private int _updateCount;
+
         private void OnInspectorUpdate()
         {
+            if (++_updateCount % 10 != 0)
+                return;
+
             if (Resources.FindObjectsOfTypeAll(typeof(PlayerPrefsEditor)).Length == 0)
             {
                 Close();

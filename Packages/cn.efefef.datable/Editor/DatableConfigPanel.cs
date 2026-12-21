@@ -472,11 +472,11 @@ namespace EasyFramework.Dataable
             sb.AppendLine("\t\"targets\":");
             sb.AppendLine("\t[");
             sb.AppendLine(
-                $"\t\t{{\"name\":\"server\", \"manager\":\"{_config.LubanManagerName}\", \"groups\":[\"s\"], \"topModule\":\"{_config.LubanNamespace}\"}},");
+                $"\t\t{{\"name\":\"server\", \"manager\":\"{EscapeJson(_config.LubanManagerName)}\", \"groups\":[\"s\"], \"topModule\":\"{EscapeJson(_config.LubanNamespace)}\"}},");
             sb.AppendLine(
-                $"\t\t{{\"name\":\"client\", \"manager\":\"{_config.LubanManagerName}\", \"groups\":[\"c\"], \"topModule\":\"{_config.LubanNamespace}\"}},");
+                $"\t\t{{\"name\":\"client\", \"manager\":\"{EscapeJson(_config.LubanManagerName)}\", \"groups\":[\"c\"], \"topModule\":\"{EscapeJson(_config.LubanNamespace)}\"}},");
             sb.AppendLine(
-                $"\t\t{{\"name\":\"all\", \"manager\":\"{_config.LubanManagerName}\", \"groups\":[\"c\",\"s\",\"e\"], \"topModule\":\"{_config.LubanNamespace}\"}}");
+                $"\t\t{{\"name\":\"all\", \"manager\":\"{EscapeJson(_config.LubanManagerName)}\", \"groups\":[\"c\",\"s\",\"e\"], \"topModule\":\"{EscapeJson(_config.LubanNamespace)}\"}}");
             sb.AppendLine("\t],");
             sb.AppendLine("\t\"xargs\":");
             sb.AppendLine("\t[");
@@ -485,6 +485,19 @@ namespace EasyFramework.Dataable
 
             File.WriteAllText(Path.Combine(dstDir, "luban.conf"), sb.ToString());
             EditorCommands.Refresh();
+        }
+
+        // 转义要拼进 JSON 字符串字面量的用户输入：反斜杠、双引号与回车/换行/制表符。
+        // 不转义时，含 " 或反斜杠的值会生成非法 luban.conf，甚至注入额外的 JSON 键值。
+        private static string EscapeJson(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return string.Empty;
+            return value
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"")
+                .Replace("\r", "\\r")
+                .Replace("\n", "\\n")
+                .Replace("\t", "\\t");
         }
 
         // 重置为默认配置：重建 luban.conf，并把包内默认表覆盖回本地。

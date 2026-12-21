@@ -30,6 +30,16 @@ namespace EasyFramework.Systems.Net
         {
         }
 
+        /// <summary>
+        /// 构造协议异常并保留原始异常链。
+        /// <para>Create a protocol exception preserving the original exception chain.</para>
+        /// </summary>
+        /// <param name="message">异常描述<para>Exception message</para></param>
+        /// <param name="innerException">导致本异常的底层异常<para>Underlying exception that caused this one</para></param>
+        public NetProtocolException(string message, Exception innerException) : base(message, innerException)
+        {
+        }
+
         #endregion
     }
 }

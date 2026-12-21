@@ -11,7 +11,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Text;
 using Cysharp.Threading.Tasks;
 
@@ -55,10 +54,6 @@ namespace EasyFramework.Systems.Net
         // All logical connections.
         private readonly List<NetConnection> _connections = new List<NetConnection>();
 
-        // Connections 的只读包装（缓存，避免每次访问分配）
-        // Cached read-only wrapper over Connections (avoids per-access allocation).
-        private ReadOnlyCollection<NetConnection> _connectionReadOnly;
-
         // 每帧 Update 遍历用的连接快照（增删时失效，稳态零分配）
         // Per-frame connection snapshot (invalidated on add/remove; zero allocation in steady state).
         private NetConnection[] _connectionSnapshot;
@@ -74,8 +69,8 @@ namespace EasyFramework.Systems.Net
         #region Properties
 
         /// <summary>
-        /// 是否开启调试日志（网络层预留开关；当前诊断走事件发布，暂无日志调用）
-        /// <para>Whether to enable debug logs (reserved: network diagnostics currently use events, no log calls yet)</para>
+        /// 是否开启调试日志（预留开关：当前无任何读取点；网络层诊断一律直接走 D.Error，不受该开关控制）
+        /// <para>Whether to enable debug logs (reserved: nothing reads it today; network diagnostics go straight to D.Error and ignore this switch)</para>
         /// </summary>
         public bool OpenDebug { get; set; } = true;
 
@@ -108,10 +103,11 @@ namespace EasyFramework.Systems.Net
         public int ConnectionCount => _connections.Count;
 
         /// <summary>
-        /// 逻辑连接列表（只读）
-        /// <para>Logical connection list (read-only)</para>
+        /// 逻辑连接列表（只读快照；增删连接后下次访问重建，因此在回调里遍历不会因集合被修改而抛异常）
+        /// <para>Logical connection list (read-only snapshot; rebuilt on the next access after an
+        /// add/remove, so enumerating it inside a callback cannot throw when the set changes)</para>
         /// </summary>
-        public IReadOnlyList<NetConnection> Connections => _connectionReadOnly ??= _connections.AsReadOnly();
+        public IReadOnlyList<NetConnection> Connections => _connectionSnapshot ??= _connections.ToArray();
 
         /// <summary>
         /// 当前活跃会话数量（已就绪的连接数）
@@ -131,7 +127,7 @@ namespace EasyFramework.Systems.Net
         }
 
         /// <summary>
-        /// 当前活跃会话列表（只读快照；多会话场景下按 <see cref="NetworkSession.SessionId"/> 区分）
+        /// 当前活跃会话列表（只读快照；与 <see cref="SessionCount"/> 同口径，只含已就绪连接；多会话场景下按 <see cref="NetworkSession.SessionId"/> 区分）
         /// <para>Active session list (read-only snapshot; distinguish by NetworkSession.SessionId
         /// when several sessions exist)</para>
         /// </summary>
@@ -143,7 +139,7 @@ namespace EasyFramework.Systems.Net
                 for (int i = 0; i < _connections.Count; i++)
                 {
                     var session = _connections[i].Session;
-                    if (session != null) list.Add(session);
+                    if (session != null && _connections[i].State == NetConnectionState.Connected) list.Add(session);
                 }
                 return list;
             }

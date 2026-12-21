@@ -95,6 +95,9 @@ namespace Sabresaurus.PlayerPrefsEditor
         // plist 读取失败标记：失败时保留旧缓存并在 UI 提示，不能静默当成"没有数据"
         bool _plistReadFailed;
 
+        // 平台不支持标记：非 Windows/macOS 编辑器读不到存档，列表为空并在 UI 提示
+        bool _unsupportedPlatform;
+
         #region Adding New PlayerPref
 
         // This is the current type of PlayerPref that the user is about to create
@@ -478,7 +481,11 @@ namespace Sabresaurus.PlayerPrefsEditor
             }
             else
             {
-                throw new NotSupportedException("PlayerPrefsEditor doesn't support this Unity Editor platform");
+                // C04-216：原先直接抛 NotSupportedException，而 OnEnable 无兜底，非 Windows/macOS 编辑器
+                // 上一打开窗口就报错；降级为标记 + 空表，由 OnSmartGUI 画出提示条
+                _unsupportedPlatform = true;
+                D.Error(LC.Combine("Ppe_PlatformUnsupported"));
+                return new PlayerPrefPair[0];
             }
         }
 
@@ -1371,6 +1378,9 @@ namespace Sabresaurus.PlayerPrefsEditor
 
             if (_plistReadFailed)
                 EditorGUILayout.HelpBox(LC.Combine("Ppe_PlistReadFailedHint"), MessageType.Error);
+
+            if (_unsupportedPlatform)
+                EditorGUILayout.HelpBox(LC.Combine("Ppe_PlatformUnsupported"), MessageType.Warning);
 
             DrawMainList();
 

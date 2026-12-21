@@ -326,6 +326,12 @@ namespace EasyFramework.Systems.Net
         /// 主动关闭（终态，不再重连）。
         /// <para>Close explicitly (terminal; no more reconnects).</para>
         /// </summary>
+        /// <remarks>
+        /// 本方法不使用 reason，也不广播 NetDisconnected；主动关闭的断开通知由调用方发布
+        /// （NetworkManager.CloseSession / CloseAll 会发布 NetDisconnectedEvent）。
+        /// <para>This method ignores reason and does not raise NetDisconnected; callers publish the
+        /// disconnect notice (NetworkManager.CloseSession / CloseAll publish NetDisconnectedEvent).</para>
+        /// </remarks>
         /// <param name="reason">原因简述<para>Reason</para></param>
         public void Close(string reason)
         {
@@ -474,6 +480,7 @@ namespace EasyFramework.Systems.Net
             if (_session == null) return;
 
             // 载荷携带客户端时间戳，服务端原样回显 → 客户端据此算 RTT
+            // BitConverter 按主机字节序写出 8 字节；Unity 目标平台目前均为小端，服务端须按小端解析并原样回显
             long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             _session.Send(NetOpcode.Ping, BitConverter.GetBytes(timestamp));
         }

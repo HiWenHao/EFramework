@@ -209,9 +209,21 @@ namespace EasyFramework.Localization
         {
             var handle = await AssetsManager.Instance.LoadAsync<TextAsset>(
                 ResolveTableAssetPath(language));
-            var table = handle != null && handle.IsValid
-                ? L10nTableParser.Parse(handle.Asset.bytes, handle.Asset.name)
-                : null;
+
+            Dictionary<string, string> table;
+            try
+            {
+                table = handle != null && handle.IsValid
+                    ? L10nTableParser.Parse(handle.Asset.bytes, handle.Asset.name)
+                    : null;
+            }
+            catch
+            {
+                // U12-06：句柄到手之后抛异常（句柄访问 / 解析门面）时必须释放，否则引用计数泄漏；
+                // 此时代数可能已被新请求抢占，后续流程不会替这里兜底
+                handle?.Dispose();
+                throw;
+            }
 
             if (generation != _loadGeneration || table == null || table.Count == 0)
             {

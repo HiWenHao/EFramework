@@ -655,6 +655,22 @@
         "The specified row {0} already contains content and cannot be overwritten.",
         "指定行 {0} 已有内容，拒绝覆盖"
       ]
+    },
+    {
+      "name": "Datable.AppendFailedColumnIndexOutOfRange",
+      "desc": "[ XlsxRowAppender ] 追加失败：列号超过上限 {0}（OOXML 最大列 XFD）",
+      "array": [
+        "[ XlsxRowAppender ] Append failed: column index exceeds the limit {0} (OOXML max column XFD)",
+        "[ XlsxRowAppender ] 追加失败：列号超过上限 {0}（OOXML 最大列 XFD）"
+      ]
+    },
+    {
+      "name": "Datable.FailedToDeleteTempFile",
+      "desc": "[ XlsxRowAppender ] 清理临时文件失败：{0}\n{1}",
+      "array": [
+        "[ XlsxRowAppender ] Failed to delete the temp file: {0}\n{1}",
+        "[ XlsxRowAppender ] 清理临时文件失败：{0}\n{1}"
+      ]
     }
   ]
 }

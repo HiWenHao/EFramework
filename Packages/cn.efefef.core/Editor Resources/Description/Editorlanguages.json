@@ -2657,22 +2657,6 @@
       ]
     },
     {
-      "name": "Core.AssetsSwitchDirMissing",
-      "desc": "资源开关面板：配置目录不存在",
-      "array": [
-        "[AssetsSwitch] Config directory not found: {0}. The package may be installed via Git UPM / registry, so Packages/cn.efefef.core does not exist physically; saving is skipped.",
-        "[AssetsSwitch] 配置目录不存在：{0}。包可能以 Git UPM / registry 方式安装，Packages/cn.efefef.core 物理路径不存在；已跳过保存。"
-      ]
-    },
-    {
-      "name": "Core.AssetsSwitchSaveFailed",
-      "desc": "资源开关面板：保存配置失败",
-      "array": [
-        "[AssetsSwitch] Failed to save {0}: {1}",
-        "[AssetsSwitch] 保存 {0} 失败：{1}"
-      ]
-    },
-    {
       "name": "Core.ConfigsPanelPathMissing",
       "desc": "配置面板：包内资源目录不存在",
       "array": [
@@ -2758,22 +2742,6 @@
       "array": [
         "[ AnimationsToolkit ] Clip {0}: serialized property {1} was not found; skipped.",
         "[ AnimationsToolkit ] 剪辑 {0}：未找到序列化属性 {1}，已跳过。"
-      ]
-    },
-    {
-      "name": "Core.AssetsSwitchPathRejected",
-      "desc": "资源开关拒绝越界路径",
-      "array": [
-        "[AssetsSwitch] Refusing to operate on a path outside the allowed root: {0} (root: {1})",
-        "[AssetsSwitch] 拒绝操作不在允许根目录内的路径：{0}（根目录：{1}）"
-      ]
-    },
-    {
-      "name": "Core.AssetsSwitchLineUnsafe",
-      "desc": "资源开关拒绝改写不安全的源码行",
-      "array": [
-        "[AssetsSwitch] Refusing to toggle the comment on {0} line {1} ({2}): the line cannot be commented safely. No file was changed.",
-        "[AssetsSwitch] 拒绝改写 {0} 第 {1} 行（{2}）：该行无法安全地注释，文件未被修改。"
       ]
     },
     {
@@ -2966,6 +2934,14 @@
       "array": [
         "[AssetChecker] The folder referenced by rule '{0}' does not exist; skipped: {1}",
         "[AssetChecker] 规则 '{0}' 引用的目录不存在，已跳过：{1}"
+      ]
+    },
+    {
+      "name": "Ppe_PlatformUnsupported",
+      "desc": "存档编辑器 - 平台不受支持提示",
+      "array": [
+        "This Unity Editor platform is not supported: only Windows and macOS editors can read PlayerPrefs.",
+        "当前 Unity 编辑器平台不受支持：仅 Windows 与 macOS 编辑器能读取 PlayerPrefs。"
       ]
     }
   ]

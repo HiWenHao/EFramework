@@ -251,6 +251,10 @@ namespace EasyFramework.Localization.Edit
         private static string CreateAndPick(string name)
         {
             var path = LocalizationData.JsonPath;
+
+            // 读盘时记下磁盘指纹：写盘前必须比对，否则读盘到写盘之间面板或外部工具写入的改动会被整份抹掉
+            var fingerprint = LocalizationKeyPanel.ReadDiskFingerprint();
+
             var state = LocalizationKeyFile.Load(path, out var file);
 
             // 清单 JSON 损坏/读取失败时必须中止创建并给出可读提示（具体异常已由 Load 写入 Console）：
@@ -280,6 +284,15 @@ namespace EasyFramework.Localization.Edit
                 group = "Default",
                 kind = LocalizationKeyKind.Static,
             });
+
+            if (LocalizationKeyPanel.DiskChangedSince(fingerprint))
+            {
+                // 读盘之后磁盘又被改过：这里没有面板可以摆「重新读取 / 覆盖」按钮，直接拒绝写盘并让用户重试
+                EditorUtility.DisplayDialog(LC.Combine("Error"),
+                    LC.Format("Localization.KeyCreateBlockedDiskChanged", path),
+                    LC.Combine("Confirm"));
+                return null;
+            }
 
             if (!file.Save(path))
             {

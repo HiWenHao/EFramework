@@ -132,7 +132,7 @@ namespace EasyFramework.Packages
                 D.Warning(LC.Format("Packages.ConfigBackupFailed", e.Message));
             }
 
-            File.WriteAllText(ConfigPath, packageConfig);
+            FileToolkit.WriteAllTextAtomic(ConfigPath, packageConfig, new UTF8Encoding(false), keepTempOnFailure: false);
         }
 
         #region 官方包目录 (Catalog) — 提交到 Git 的文件
@@ -195,7 +195,7 @@ namespace EasyFramework.Packages
             string dir = Path.GetDirectoryName(CatalogPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
-            File.WriteAllText(CatalogPath, catalog.ToJson());
+            FileToolkit.WriteAllTextAtomic(CatalogPath, catalog.ToJson(), new UTF8Encoding(false), keepTempOnFailure: false);
             
             D.Emphasize($"[EF.Packages] 包目录已保存: {CatalogPath}");
             D.Emphasize($"[EF.Packages] 请将此文件提交到 Git 仓库，开发者即可通过\"更新全部信息\"拉取最新目录。");
@@ -523,7 +523,7 @@ namespace EasyFramework.Packages
 
                 try
                 {
-                    File.WriteAllText(path, replaced);
+                    FileToolkit.WriteAllTextAtomic(path, replaced, new UTF8Encoding(false), keepTempOnFailure: false);
                 }
                 catch (Exception)
                 {
@@ -570,7 +570,7 @@ namespace EasyFramework.Packages
                     string replaced = json.Substring(0, match.Groups[2].Index)
                                       + coreVersion
                                       + json.Substring(match.Groups[2].Index + match.Groups[2].Length);
-                    File.WriteAllText(jsonPath, replaced);
+                    FileToolkit.WriteAllTextAtomic(jsonPath, replaced, new UTF8Encoding(false), keepTempOnFailure: false);
                     updated++;
                 }
                 catch (Exception e)

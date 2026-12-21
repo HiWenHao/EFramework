@@ -18,7 +18,7 @@ namespace EasyFramework.Systems.Net
     /// <remarks>
     /// 分段规则 / Ranges:
     /// <para>1 ~ 999：框架保留（心跳、探测等内置消息）。</para>
-    /// <para>1000 以上：业务消息，由使用方自行扩展（可另建静态类或用 <see cref="NetOpcodeAttribute"/> 标注消息类）。</para>
+    /// <para>1000 及以上：业务消息，由使用方自行扩展（可另建静态类或用 <see cref="NetOpcodeAttribute"/> 标注消息类）。</para>
     /// </remarks>
     public static class NetOpcode
     {
@@ -55,8 +55,8 @@ namespace EasyFramework.Systems.Net
         public const int HandshakeResult = 5;
 
         /// <summary>
-        /// 业务消息起始值，自定义 Opcode 请从该值之后开始
-        /// <para>First business opcode; define custom opcodes after this value</para>
+        /// 业务消息起始值（含），自定义 Opcode 请从该值开始（1000 起）
+        /// <para>First business opcode (inclusive); define custom opcodes from this value (from 1000)</para>
         /// </summary>
         public const int BusinessBegin = 1000;
 

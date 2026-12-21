@@ -439,6 +439,22 @@
         "Failed to read ProjectSettings/EFPackageCache.json; nothing will be written in this session. Fix or delete the file and reopen the panel.",
         "本地配置 ProjectSettings/EFPackageCache.json 读取失败，本次会话不会写盘。请先修复或删除该文件后重新打开面板。"
       ]
+    },
+    {
+      "name": "Packages.UnloadConfirmTip",
+      "desc": "卸载确认提示",
+      "array": [
+        "Uninstall {0}? Unity will rewrite Packages/manifest.json and drop that package's cache. This cannot be undone from the panel.",
+        "确认卸载 {0}？Unity 会改写 Packages/manifest.json 并清理该包缓存，此操作在面板内无法撤销。"
+      ]
+    },
+    {
+      "name": "Packages.ConfirmUnload",
+      "desc": "确认卸载按钮",
+      "array": [
+        "Confirm uninstall",
+        "确认卸载"
+      ]
     }
   ]
 }

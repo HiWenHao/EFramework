@@ -23,6 +23,8 @@ namespace EasyFramework.Systems.Net
     /// 会话不感知 Unity，可在 .NET 侧独立测试；生命周期由 <see cref="NetworkManager"/> 统一驱动。
     /// <para>The session is Unity-agnostic and testable on the .NET side; its lifecycle is
     /// driven by NetworkManager.</para>
+    /// <para>非线程安全：收发缓冲与帧缓冲都是复用的共享数组，全部 API 仅主线程可用。
+    /// <para>Not thread-safe: send/receive and frame buffers are reused shared arrays; all APIs are main-thread only.</para>
     /// </remarks>
     public sealed class NetworkSession
     {
@@ -210,7 +212,7 @@ namespace EasyFramework.Systems.Net
         /// <typeparam name="TResponse">响应消息类型<para>Response message type</para></typeparam>
         /// <param name="opcode">消息操作码<para>Message opcode</para></param>
         /// <param name="payload">载荷字节<para>Payload bytes</para></param>
-        /// <param name="timeoutSeconds">超时秒数<para>Timeout in seconds</para></param>
+        /// <param name="timeoutSeconds">超时秒数（&lt;=0 表示永不超时）<para>Timeout in seconds (&lt;=0 means never)</para></param>
         /// <returns>响应消息<para>Response message</para></returns>
         public UniTask<TResponse> Call<TResponse>(int opcode, byte[] payload, float timeoutSeconds = 10f)
         {
@@ -280,7 +282,8 @@ namespace EasyFramework.Systems.Net
             {
                 int received = _socket.TryReceive(_socketRecvBuffer, 0, _socketRecvBuffer.Length);
                 if (received <= 0) break;
-                if (_kcp.Input(_socketRecvBuffer, 0, received) < 0) break;
+                // 畸形 / 非本 conv 的数据报只跳过自身：break 会让本帧剩余数据报全部不处理，形成队头阻塞
+                if (_kcp.Input(_socketRecvBuffer, 0, received) < 0) continue;
             }
 
             // 2. 推进 KCP（发送 / 重传 / ACK / 探测）

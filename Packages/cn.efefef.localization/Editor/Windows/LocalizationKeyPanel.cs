@@ -259,12 +259,19 @@ namespace EasyFramework.Localization.Edit
             // 清单换了，之前算好的导出计划就作废（计划里的剔除项来自旧清单）
             _pendingExport = null;
 
+            // 清单整份换掉后，折叠 / 重命名 / 待删除指向的都是旧清单里的分组名：
+            // 留着会让「展开全部 / 折叠全部」与实际显示不符，重命名输入框指向已不存在的分组时永远不再出现
+            _collapsedGroups.Clear();
+            _renamingGroup = null;
+            _renamingInput = string.Empty;
+            _pendingDeleteGroup = null;
+
             // 重新读盘后同步失效 Inspector 缓存，保证下拉/搜索窗与清单一致
             LocalizedTextEditor.InvalidateCache();
         }
 
         // 磁盘上清单内容的指纹；文件不存在或读不到时返回 null（读不到一律按「已变化」处理，绝不盲目覆写）
-        private static string ReadDiskFingerprint()
+        internal static string ReadDiskFingerprint()
         {
             string path = LocalizationData.JsonPath;
             if (!File.Exists(path)) return null;
@@ -283,17 +290,20 @@ namespace EasyFramework.Localization.Edit
         }
 
         // 磁盘内容是否与面板上次读盘 / 落盘时不一致
-        private bool DiskChanged()
+        private bool DiskChanged() => DiskChangedSince(_diskFingerprint);
+
+        // 磁盘内容是否与调用方读盘时记下的指纹不一致（搜索窗新建 key 这类外部「读-改-写」路径复用同一闸门）
+        internal static bool DiskChangedSince(string fingerprint)
         {
             // 文件被外部删掉：之前读到过内容就算变化
-            if (!File.Exists(LocalizationData.JsonPath)) return _diskFingerprint != null;
+            if (!File.Exists(LocalizationData.JsonPath)) return fingerprint != null;
 
             string current = ReadDiskFingerprint();
 
             // 读不到磁盘内容一律按「已变化」处理：宁可多一次冲突确认，也不能盲目覆写
             if (current == null) return true;
 
-            return !string.Equals(current, _diskFingerprint, StringComparison.Ordinal);
+            return !string.Equals(current, fingerprint, StringComparison.Ordinal);
         }
 
         // 写盘前的冲突闸门：磁盘被外部改过时不允许直接覆写，返回 true 才允许继续写盘。
@@ -1669,7 +1679,13 @@ namespace EasyFramework.Localization.Edit
             }
 
             var plans = LocalizationValueExporter.PlanAll(_file, _file.GetLanguagesOrDefault());
-            if (plans.Count == 0) return;
+            if (plans.Count == 0)
+            {
+                // U14-15：原先静默 return，用户分不清「已经导完」与「什么都没导出」；与菜单版 ExportValuesFromMenu 同口径
+                EditorUtility.DisplayDialog(LC.Combine("Warning"),
+                    LC.Combine("Localization.LanguageSettingsEmpty"), LC.Combine("Confirm"));
+                return;
+            }
 
             // 会剔除清单里已删除的 key 时先停在面板里等确认，不直接写盘
             if (HasRemovedKeys(plans))

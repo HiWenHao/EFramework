@@ -123,6 +123,8 @@ namespace EasyFramework.Systems.Net
         public int TryReceive(byte[] buffer, int offset, int capacity)
         {
             if (_client == null) return -1;
+            // 契约把 capacity 定义为「剩余容量」：不校验就会在 offset > 0 时让 BlockCopy 越界并被 catch 吞成 IO 错误
+            if (buffer == null || offset < 0 || capacity < 0 || capacity > buffer.Length - offset) return -1;
             try
             {
                 if (_client.Available <= 0) return 0;
