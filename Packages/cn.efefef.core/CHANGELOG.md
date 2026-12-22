@@ -1,11 +1,11 @@
-# Changelog
-All notable changes to this package will be documented in this file.
+# 更新日志
+本文件记录本包的所有重要变更。
 
-The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
-and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
+格式基于 [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)，
+本项目遵循[语义化版本](http://semver.org/spec/v2.0.0.html)。
 
-## [0.1.0] - 2026-03-16
+> English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
-### This is the first release of *\<EF\>*.
+## [1.0.0] - 2026-12-22
 
-*Short description of this release*
+<!-- 1.0.0 内容待补充 -->
