@@ -28,10 +28,13 @@ namespace EasyFramework.Packages
     {
         // 上升成功并已写盘
         Success,
+
         // 包目录下不存在 package.json
         PackageJsonNotFound,
+
         // 版本号为空或含非数字分段
         VersionUnparsable,
+
         // 读/写 package.json 失败
         WriteFailed,
     }
@@ -47,14 +50,16 @@ namespace EasyFramework.Packages
             new Regex("\"version\"\\s*:\\s*\"([^\"]*)\"", RegexOptions.Compiled);
 
         /// <summary> 本地工作状态路径（ProjectSettings 下，自动管理） </summary>
-        private static string ConfigPath => Path.Combine(Application.dataPath, "../ProjectSettings/EFPackageCache.json");
+        private static string ConfigPath =>
+            Path.Combine(Application.dataPath, "../ProjectSettings/EFPackageCache.json");
 
         /// <summary>
         /// 官方包目录路径（Editor Resources 下，应提交到 Git）
         /// <para>Official package catalog path (under Editor Resources; should be committed to Git)</para>
         /// </summary>
         public static string CatalogPath =>
-            Path.GetFullPath(Path.Combine(Application.dataPath, "../Packages/cn.efefef.packages/Editor Resources/EFPackageCache.json"));
+            Path.GetFullPath(Path.Combine(Application.dataPath,
+                "../Packages/cn.efefef.packages/Editor Resources/EFPackageCache.json"));
 
         /// <summary>
         /// 远端目录相对路径（在仓库中的位置）
@@ -122,14 +127,19 @@ namespace EasyFramework.Packages
         /// <param name="packageConfig">包配置 JSON 文本<para>The package configuration JSON text.</para></param>
         public static void SavePackageConfig(string packageConfig)
         {
-            // 覆写前留一份 .bak：配置被误写空时还能手工恢复
+            string backupPath = "";
             try
             {
-                FileToolkit.BackupFile(ConfigPath);
+                backupPath = FileToolkit.BackupFile(ConfigPath);
             }
             catch (Exception e)
             {
                 D.Warning(LC.Format("Packages.ConfigBackupFailed", e.Message));
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(backupPath))
+                    FileToolkit.DeleteTempIfExists(backupPath);
             }
 
             FileToolkit.WriteAllTextAtomic(ConfigPath, packageConfig, new UTF8Encoding(false), keepTempOnFailure: false);
@@ -151,7 +161,7 @@ namespace EasyFramework.Packages
             {
                 string dataPathParent = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
                 string grandParent = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
-                
+
                 // 检查两个层级
                 string[] candidates = { dataPathParent, grandParent };
                 foreach (string dir in candidates)
@@ -161,6 +171,7 @@ namespace EasyFramework.Packages
                         || Directory.Exists(Path.Combine(dir, ".github")))
                         return true;
                 }
+
                 return false;
             }
         }
@@ -180,7 +191,7 @@ namespace EasyFramework.Packages
             }
             catch (Exception e)
             {
-                Debug.LogError($"[ServerToolkit] 读取包目录 {CatalogPath} 失败：{e.Message}");
+                D.Error($"[ServerToolkit] 读取包目录 {CatalogPath} 失败：{e.Message}");
                 return null;
             }
         }
@@ -195,10 +206,10 @@ namespace EasyFramework.Packages
             string dir = Path.GetDirectoryName(CatalogPath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
                 Directory.CreateDirectory(dir);
-            FileToolkit.WriteAllTextAtomic(CatalogPath, catalog.ToJson(), new UTF8Encoding(false), keepTempOnFailure: false);
-            
-            D.Emphasize($"[EF.Packages] 包目录已保存: {CatalogPath}");
-            D.Emphasize($"[EF.Packages] 请将此文件提交到 Git 仓库，开发者即可通过\"更新全部信息\"拉取最新目录。");
+            FileToolkit.WriteAllTextAtomic(CatalogPath, catalog.ToJson(), new UTF8Encoding(false), false);
+
+            D.Emphasize($"[ EF.Packages ] 包目录已保存: {CatalogPath}");
+            D.Emphasize($"[ EF.Packages ] 请将此文件提交到 Git 仓库，开发者即可通过\"更新全部信息\"拉取最新目录。");
         }
 
         /// <summary>
@@ -228,13 +239,14 @@ namespace EasyFramework.Packages
                 {
                     name = packageInfo.name,
                     displayName = string.IsNullOrEmpty(packageInfo.displayName)
-                        ? packageInfo.name : packageInfo.displayName,
+                        ? packageInfo.name
+                        : packageInfo.displayName,
                     description = packageInfo.description,
                     version = version,
                 });
             }
-            
-            D.Emphasize($"[EF.Packages] 已扫描 {catalog.packages.Count} 个 EF 包");
+
+            D.Emphasize($"[ EF.Packages ] 已扫描 {catalog.packages.Count} 个 EF 包");
             return catalog;
         }
 
@@ -379,6 +391,7 @@ namespace EasyFramework.Packages
                     builder.Append('.');
                 builder.Append(numbers[i].ToString(CultureInfo.InvariantCulture));
             }
+
             bumped = builder.ToString();
             return true;
         }
@@ -435,7 +448,8 @@ namespace EasyFramework.Packages
         /// <param name="newVersion">要写入的版本号<para>Version to write.</para></param>
         /// <param name="replaced">替换后的文本<para>Text after replacement.</para></param>
         /// <returns>成功定位并替换返回 true<para>True when located and replaced.</para></returns>
-        private static bool TryReplaceJsonVersion(string json, string oldVersion, string newVersion, out string replaced)
+        private static bool TryReplaceJsonVersion(string json, string oldVersion, string newVersion,
+            out string replaced)
         {
             replaced = null;
 
@@ -475,7 +489,7 @@ namespace EasyFramework.Packages
             }
             catch (Exception)
             {
-                D.Warning($"[EF.Packages] {packageName}/package.json 已写入，但 AssetDatabase 导入失败，请手动刷新工程。");
+                D.Warning($"[ EF.Packages ] {packageName}/package.json 已写入，但 AssetDatabase 导入失败，请手动刷新工程。");
             }
         }
 
@@ -488,7 +502,8 @@ namespace EasyFramework.Packages
         /// <param name="targetVersion">目标版本号（必须是纯数字分段）<para>Target version (numeric segments only).</para></param>
         /// <param name="oldVersion">修改前的版本号<para>Version before the write.</para></param>
         /// <returns>写盘结果<para>The write result.</para></returns>
-        internal static PackageVersionWriteResult TryWritePackageVersion(string packageName, string targetVersion, out string oldVersion)
+        internal static PackageVersionWriteResult TryWritePackageVersion(string packageName, string targetVersion,
+            out string oldVersion)
         {
             oldVersion = null;
 
@@ -532,6 +547,7 @@ namespace EasyFramework.Packages
 
                 ImportPackageJson(packageName);
             }
+
             if (isCore)
                 SyncCoreDependencyVersion(targetVersion);
 
@@ -570,7 +586,8 @@ namespace EasyFramework.Packages
                     string replaced = json.Substring(0, match.Groups[2].Index)
                                       + coreVersion
                                       + json.Substring(match.Groups[2].Index + match.Groups[2].Length);
-                    FileToolkit.WriteAllTextAtomic(jsonPath, replaced, new UTF8Encoding(false), keepTempOnFailure: false);
+                    FileToolkit.WriteAllTextAtomic(jsonPath, replaced, new UTF8Encoding(false),
+                        keepTempOnFailure: false);
                     updated++;
                 }
                 catch (Exception e)
@@ -583,7 +600,7 @@ namespace EasyFramework.Packages
         }
 
         #endregion
-        
+
         /// <summary>
         /// 获取请求链接地址
         /// <para>Get the request URL.</para>
@@ -645,7 +662,7 @@ namespace EasyFramework.Packages
                 _ => throw new NotSupportedException()
             };
         }
-        
+
         /// <summary>
         /// 获取指定平台的请求令牌
         /// <para>Get the request token for a platform.</para>

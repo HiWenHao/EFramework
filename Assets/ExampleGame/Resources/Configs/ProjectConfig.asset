@@ -13,7 +13,8 @@ MonoBehaviour:
   m_Name: ProjectConfig
   m_EditorClassIdentifier: 
   _autoLanguage: 1
-  _displayLanguage: 6
+  _displayLanguage: 22
+  _skipSplashScreen: 0
   _scriptVersion: 0.1
   _scriptNamespace: ExampleGame
   _resourcesArea:
@@ -23,3 +24,5 @@ MonoBehaviour:
     _appPrefix: EF_Unity_
     _uiPath: Prefabs/UI/
     _audioPath: Sources/
+    _uiDesignWidth: 1920
+    _uiDesignHeight: 1080

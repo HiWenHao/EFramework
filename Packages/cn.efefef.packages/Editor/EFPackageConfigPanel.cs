@@ -958,7 +958,7 @@ namespace EasyFramework.Packages
         /// </summary>
         private void MergeCatalogToConfig(EFPackageCatalog catalog)
         {
-            if (catalog == null || catalog.packages == null || catalog.packages.Count == 0)
+            if (catalog?.packages == null || catalog.packages.Count == 0)
                 return;
             // 遍历远端目录
             foreach (var remoteEntry in catalog.packages)
