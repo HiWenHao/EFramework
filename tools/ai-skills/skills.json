@@ -1,0 +1,11 @@
+{
+  "skills": [
+    {
+      "name": "ef-ui",
+      "title": "EF.UI",
+      "source": "ef-ui/SKILL.md",
+      "module": "Packages/cn.efefef.ui",
+      "globs": "Packages/cn.efefef.ui/**/*.cs"
+    }
+  ]
+}
