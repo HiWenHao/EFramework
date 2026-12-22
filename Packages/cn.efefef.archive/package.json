@@ -1,14 +1,14 @@
 {
   "name": "cn.efefef.archive",
   "displayName": "EF.Archive",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "unity": "2022.3",
   "description": "游戏存档系统：多槽位管理、AES加密、HMAC-SHA256完整性校验",
   "author": {
     "name": "Alvin"
   },
   "dependencies": {
-    "cn.efefef.core": "0.1.0",
+    "cn.efefef.core": "1.0.0",
     "com.cysharp.unitask": "2.5.10",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   },

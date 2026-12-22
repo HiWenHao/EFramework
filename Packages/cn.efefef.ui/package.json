@@ -1,7 +1,7 @@
 {
   "name": "cn.efefef.ui",
   "displayName": "EF.UI",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "unity": "2022.3",
   "description": "UI\u7ba1\u7406\u5668\u8d44\u4ea7\u5305",
   "author": {
@@ -12,8 +12,8 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
-    "cn.efefef.analyzers": "0.1.0",
-    "cn.efefef.core": "0.1.0",
+    "cn.efefef.analyzers": "1.0.0",
+    "cn.efefef.core": "1.0.0",
     "com.unity.ugui": "1.0.0",
     "com.unity.textmeshpro": "3.0.9",
     "com.unity.render-pipelines.universal": "14.0.9"

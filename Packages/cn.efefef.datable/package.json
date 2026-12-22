@@ -1,7 +1,7 @@
 {
   "name": "cn.efefef.datable",
   "displayName": "EF.Datable",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "unity": "2022.3",
   "description": "Luban相关包，用来统一相关需求",
   "author": {
@@ -12,7 +12,7 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
-    "cn.efefef.core": "0.1.0"
+    "cn.efefef.core": "1.0.0"
   },
   "samples": null
 }

@@ -1,7 +1,7 @@
 {
   "name": "cn.efefef.http",
   "displayName": "EF.Http",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "unity": "2022.3",
   "description": "EFramework HTTP 请求门面：可替换的发送 / 缓存 / 重试 / 设置接口，门面只做编排，生命周期与持久化边界纪律化。",
   "author": {
@@ -12,7 +12,7 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
-    "cn.efefef.core": "0.1.0",
+    "cn.efefef.core": "1.0.0",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   }
 }
