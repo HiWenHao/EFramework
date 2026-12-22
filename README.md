@@ -3,7 +3,8 @@
 <div align="center">
 
 ![EasyFramework](https://img.shields.io/badge/EasyFramework-Unity%20Framework-blue?style=for-the-badge&logo=unity)
-![Unity](https://img.shields.io/badge/Unity-2021.3%2B-black?style=for-the-badge&logo=unity&logoColor=white)
+![Version](https://img.shields.io/badge/Version-1.0.0-blue?style=for-the-badge)
+![Unity](https://img.shields.io/badge/Unity-2022.3%2B-black?style=for-the-badge&logo=unity&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 ![Status](https://img.shields.io/badge/Status-Active-yellow?style=for-the-badge)
 ![GitHub Stars](https://img.shields.io/github/stars/HiWenHao/EFramework?style=social)
@@ -12,7 +13,7 @@
 
 **一套模块化、可扩展的 Unity 游戏开发框架，帮助研发团队快速部署和交付游戏**
 
-[快速开始](#-快速开始) · [文档](https://github.com/HiWenHao/EFramework/wiki) · [QQ群](https://jq.qq.com/?_wv=1027&k=4GvMJd6w) · [问题反馈](https://github.com/HiWenHao/EFramework/issues)
+[English](README.en.md) · [快速开始](#-快速开始) · [文档](https://github.com/HiWenHao/EFramework/wiki) · [QQ群](https://jq.qq.com/?_wv=1027&k=4GvMJd6w) · [问题反馈](https://github.com/HiWenHao/EFramework/issues)
 
 </div>
 
@@ -50,7 +51,7 @@
 
 ## ✨ 核心特性
 
-- **包化架构**：14 个独立 UPM 包，各自带 README、示例与编辑器工具。
+- **包化架构**：15 个独立 UPM 包；除 `cn.efefef.analyzers`（Roslyn 分析器）外均自带 README。
 - **事件驱动**：`EventManager` 提供零装箱的 struct 事件总线，支持同步 / 异步发布与分组退订。
 - **可替换服务**：HTTP / 音频 / 存档 / 偏好等门面背后都是可注入的接口。
 - **资源门面统一**：`AssetsManager` 用句柄管理引用计数，可切 Resources 与 YooAsset。
@@ -63,22 +64,23 @@
 
 | 包 | 版本 | Unity | 功能 |
 |---|---|---|---|
-| [cn.efefef.core](Packages/cn.efefef.core/README.md) | 0.1.0 | 2021.3+ | 核心底座：单例、事件、对象池、流程、资源门面 |
-| [cn.efefef.archive](Packages/cn.efefef.archive/README.md) | 0.1.0 | 2022.3+ | 多槽位存档、AES 加密、完整性校验、自动保存 |
-| [cn.efefef.audio](Packages/cn.efefef.audio/README.md) | 0.0.1 | 2021.3+ | BGM / 音效、混音器、音量持久化 |
-| [cn.efefef.datable](Packages/cn.efefef.datable/README.md) | 0.0.1 | 2022.3+ | Luban 导表：全量 / 单表生成 |
-| [cn.efefef.gamemaster](Packages/cn.efefef.gamemaster/README.md) | 0.0.1 | 2022.3+ | GM 命令总线 + Editor 面板 |
-| [cn.efefef.http](Packages/cn.efefef.http/README.md) | 0.1.0 | 2021.3+ | HTTP 门面：发送 / 缓存 / 重试可替换 |
-| [cn.efefef.launcher](Packages/cn.efefef.launcher/README.md) | 0.1.0 | 2022.3+ | AOT 启动内核：YooAsset → AOT 元数据 → 热更入口 |
-| [cn.efefef.localization](Packages/cn.efefef.localization/README.md) | 0.0.1 | 2022.3+ | 多语言词条、按需加载与切换回落 |
-| [cn.efefef.net](Packages/cn.efefef.net/README.md) | 0.0.2 | 2022.3+ | UDP + KCP 长连接、会话、RPC、重连 |
-| [cn.efefef.packages](Packages/cn.efefef.packages/README.md) | 0.1.1 | 2021.3+ | 包管理配置中心（仅 Editor） |
-| [cn.efefef.preference](Packages/cn.efefef.preference/README.md) | 0.0.1 | 2022.3+ | 玩家偏好：类型化读写、键级通知、自动落盘 |
-| [cn.efefef.reddot](Packages/cn.efefef.reddot/README.md) | 0.2.0 | 2021.3+ | 树形红点、脏标记批处理、可替换渲染器 |
-| [cn.efefef.ui](Packages/cn.efefef.ui/README.md) | 0.0.1 | 2021.3+ | View 栈、子面板、UGUI 增强控件 |
-| [cn.efefef.yooasset](Packages/cn.efefef.yooasset/README.md) | 0.0.1 | 2022.3+ | YooAsset 版本更新、分包下载与资源加载 |
+| [cn.efefef.core](Packages/cn.efefef.core/README.md) | 1.0.0 | 2022.3+ | 核心底座：单例、事件、对象池、流程、资源门面 |
+| [cn.efefef.archive](Packages/cn.efefef.archive/README.md) | 1.0.0 | 2022.3+ | 多槽位存档、AES 加密、完整性校验、自动保存 |
+| [cn.efefef.audio](Packages/cn.efefef.audio/README.md) | 1.0.0 | 2022.3+ | BGM / 音效、混音器、音量持久化 |
+| [cn.efefef.datable](Packages/cn.efefef.datable/README.md) | 1.0.0 | 2022.3+ | Luban 导表：全量 / 单表生成 |
+| [cn.efefef.gamemaster](Packages/cn.efefef.gamemaster/README.md) | 1.0.0 | 2022.3+ | GM 命令总线 + Editor 面板 |
+| [cn.efefef.http](Packages/cn.efefef.http/README.md) | 1.0.0 | 2022.3+ | HTTP 门面：发送 / 缓存 / 重试可替换 |
+| [cn.efefef.launcher](Packages/cn.efefef.launcher/README.md) | 1.0.0 | 2022.3+ | AOT 启动内核：YooAsset → AOT 元数据 → 热更入口 |
+| [cn.efefef.localization](Packages/cn.efefef.localization/README.md) | 1.0.0 | 2022.3+ | 多语言词条、按需加载与切换回落 |
+| [cn.efefef.net](Packages/cn.efefef.net/README.md) | 1.0.0 | 2022.3+ | UDP + KCP 长连接、会话、RPC、重连 |
+| [cn.efefef.packages](Packages/cn.efefef.packages/README.md) | 1.0.0 | 2022.3+ | 包管理配置中心（仅 Editor） |
+| [cn.efefef.preference](Packages/cn.efefef.preference/README.md) | 1.0.0 | 2022.3+ | 玩家偏好：类型化读写、键级通知、自动落盘 |
+| [cn.efefef.reddot](Packages/cn.efefef.reddot/README.md) | 1.0.0 | 2022.3+ | 树形红点、脏标记批处理、可替换渲染器 |
+| [cn.efefef.ui](Packages/cn.efefef.ui/README.md) | 1.0.0 | 2022.3+ | View 栈、子面板、UGUI 增强控件 |
+| [cn.efefef.yooasset](Packages/cn.efefef.yooasset/README.md) | 1.0.0 | 2022.3+ | YooAsset 版本更新、分包下载与资源加载 |
+| [cn.efefef.analyzers](Packages/cn.efefef.analyzers/package.json) | 1.0.0 | 2022.3+ | Roslyn 分析器（编译期规则） |
 
-> 各包 README 含准确安装地址、依赖、最小示例与关键边界；Unity 列标 2022.3+ 的包需 2022.3 或以上。
+> 各包 README 含准确安装地址、依赖、最小示例与关键边界；`cn.efefef.analyzers` 暂无 README（规则说明见包内源码）。全部包的 `package.json` 均声明 `unity: 2022.3`。
 
 ---
 
@@ -86,7 +88,7 @@
 
 ### 环境要求
 
-- Unity 2021.3.10f1+（部分包要求 2022.3+，见上表）
+- Unity 2022.3+（全部包的 `package.json` 均声明 `unity: 2022.3`；本仓库工程使用 2022.3.62f2）
 - 建议使用 Visual Studio 2022 或 Rider
 
 ### 安装
@@ -113,9 +115,11 @@
 - **锁定版本**：把 `cn.efefef.*` 两行换成 GitHub 源库 + `&ref=` 指定 tag（Gitee 镜像没有 tag）：
 
 ```json
-    "cn.efefef.core": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.core&ref=cn.efefef.core-v0.1.0",
-    "cn.efefef.ui": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.ui&ref=cn.efefef.ui-v0.0.1"
+    "cn.efefef.core": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.core&ref=v1.0.0",
+    "cn.efefef.ui": "https://github.com/HiWenHao/EFramework.git?path=Packages/cn.efefef.ui&ref=v1.0.0"
 ```
+
+`v1.0.0` 是仓库级封板 tag（对应 `release/1.0.0` 的 1.0.0 快照）；CD Release 发布后也可改用包级 tag `cn.efefef.core-v1.0.0` / `cn.efefef.ui-v1.0.0`。
 
 **按需添加 YooAsset**：安装 `cn.efefef.yooasset` 或 `cn.efefef.launcher` 时，还需在 `dependencies` 中加入 `"com.tuyoogame.yooasset": "2.3.19"`，并在 manifest 根对象加入：
 
@@ -132,7 +136,7 @@
 **注意事项**
 
 - `#tag` 锁定了与 EF 包声明一致的版本；不写 `#tag` 会拉默认分支最新版本，可能发生版本漂移。
-- 所有 EF 包都依赖 `cn.efefef.core: 0.1.0`，而 `cn.efefef.*` 同样不在 registry——无论安装哪个 EF 包，manifest 中都要先有 core 的 git URL 条目（示例中已包含）。
+- 所有 EF 包都依赖 `cn.efefef.core: 1.0.0`，而 `cn.efefef.*` 同样不在 registry——无论安装哪个 EF 包，manifest 中都要先有 core 的 git URL 条目（示例中已包含）。
 - `com.unity.nuget.newtonsoft-json`、`com.unity.ugui` 等在 Unity 官方 registry 中，无需手动声明。
 
 **本地引用**：克隆仓库后在 `manifest.json` 中写本地路径（前置依赖仍需声明）：
@@ -176,7 +180,7 @@ handle.Dispose();
 ```
 EFramework/
 ├── Assets/             # 示例工程、配置与资源
-├── Packages/           # 14 个 EF 包，每包独立 README.md
+├── Packages/           # 15 个 EF 包（analyzers 除外均带独立 README.md）
 ├── ProjectSettings/    # Unity 工程设置
 ├── tools/              # L1 静态门禁与 CD 发版脚本
 └── .github/workflows/  # CI 工作流
