@@ -132,6 +132,8 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             // Domain reload may shrink the list; clamp once for every indexed access below
             _panelIndex = Mathf.Clamp(_panelIndex, 0, _settings.Count - 1);
 
+            HandlePanelSwitchKeys();
+
             EditorGUILayout.BeginHorizontal();
 
             #region Left menu
@@ -169,6 +171,33 @@ namespace EasyFramework.Edit.Windows.ConfigPanel
             #endregion
 
             EditorGUILayout.EndHorizontal();
+        }
+
+        /// <summary>
+        /// 方向键切换面板：窗口聚焦时按 ↑ / ↓ 在 _settings 列表中上移 / 下移（到两端即停）；
+        /// 文本框编辑期间不拦截，方向键仍归输入控件。
+        /// <para>Arrow-key panel switching: while the window is focused, ↑ / ↓ move up / down the _settings list
+        /// (stopping at both ends). The keys are not intercepted while a text field is being edited.</para>
+        /// </summary>
+        private void HandlePanelSwitchKeys()
+        {
+            var evt = Event.current;
+            if (evt is not { type: EventType.KeyDown })
+                return;
+            if (evt.keyCode != KeyCode.UpArrow && evt.keyCode != KeyCode.DownArrow)
+                return;
+
+            if (EditorGUIUtility.editingTextField)
+                return;
+
+            int target = evt.keyCode == KeyCode.UpArrow ? _panelIndex - 1 : _panelIndex + 1;
+            evt.Use();
+
+            if (target < 0 || target >= _settings.Count || target == _panelIndex)
+                return;
+
+            _panelIndex = target;
+            _settings[target].OnEnable(_assetsPath);
         }
 
         private void OnDestroy()
