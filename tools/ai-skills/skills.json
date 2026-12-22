@@ -6,6 +6,41 @@
       "source": "ef-ui/SKILL.md",
       "module": "Packages/cn.efefef.ui",
       "globs": "Packages/cn.efefef.ui/**/*.cs"
+    },
+    {
+      "name": "ef-http",
+      "title": "EF.Http",
+      "source": "ef-http/SKILL.md",
+      "module": "Packages/cn.efefef.http",
+      "globs": "Packages/cn.efefef.http/**/*.cs"
+    },
+    {
+      "name": "ef-launcher",
+      "title": "EF.Launcher",
+      "source": "ef-launcher/SKILL.md",
+      "module": "Packages/cn.efefef.launcher",
+      "globs": "Packages/cn.efefef.launcher/**/*.cs"
+    },
+    {
+      "name": "ef-gamemaster",
+      "title": "EF.GameMaster",
+      "source": "ef-gamemaster/SKILL.md",
+      "module": "Packages/cn.efefef.gamemaster",
+      "globs": "Packages/cn.efefef.gamemaster/**/*.cs"
+    },
+    {
+      "name": "ef-datable",
+      "title": "EF.Datable",
+      "source": "ef-datable/SKILL.md",
+      "module": "Packages/cn.efefef.datable",
+      "globs": "Packages/cn.efefef.datable/**/*.cs"
+    },
+    {
+      "name": "ef-audio",
+      "title": "EF.Audio",
+      "source": "ef-audio/SKILL.md",
+      "module": "Packages/cn.efefef.audio",
+      "globs": "Packages/cn.efefef.audio/**/*.cs"
     }
   ]
 }

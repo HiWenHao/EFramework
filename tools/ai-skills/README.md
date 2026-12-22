@@ -8,7 +8,12 @@
 tools/ai-skills/
 ├── skills.json          # 技能清单：名称、模块路径、适用范围 globs
 ├── sync.mjs             # 同步脚本（零依赖，Node.js 18+）
-└── ef-ui/SKILL.md       # 真源，Agent Skills 开放格式（frontmatter: name / description）
+├── ef-ui/SKILL.md       # 真源，Agent Skills 开放格式（frontmatter: name / description）
+├── ef-http/SKILL.md       # EF.Http 网络请求技能真源
+├── ef-launcher/SKILL.md   # EF.Launcher 启动管线技能真源
+├── ef-gamemaster/SKILL.md # EF.GameMaster 调试命令技能真源
+├── ef-datable/SKILL.md    # EF.Datable Luban 导表技能真源
+└── ef-audio/SKILL.md      # EF.Audio 音频播放技能真源
 ```
 
 ## 用法

@@ -12,6 +12,11 @@ Unity 框架工程，业务包位于 `Packages/cn.efefef.*`，命名空间根 `E
 | 模块 | 规则文件 | 适用范围 |
 | --- | --- | --- |
 | EF.UI | `Packages/cn.efefef.ui/AGENTS.md` | `Packages/cn.efefef.ui/**/*.cs` |
+| EF.Http | `Packages/cn.efefef.http/AGENTS.md` | `Packages/cn.efefef.http/**/*.cs` |
+| EF.Launcher | `Packages/cn.efefef.launcher/AGENTS.md` | `Packages/cn.efefef.launcher/**/*.cs` |
+| EF.GameMaster | `Packages/cn.efefef.gamemaster/AGENTS.md` | `Packages/cn.efefef.gamemaster/**/*.cs` |
+| EF.Datable | `Packages/cn.efefef.datable/AGENTS.md` | `Packages/cn.efefef.datable/**/*.cs` |
+| EF.Audio | `Packages/cn.efefef.audio/AGENTS.md` | `Packages/cn.efefef.audio/**/*.cs` |
 
 ## 技能真源
 
@@ -20,5 +25,10 @@ Unity 框架工程，业务包位于 `Packages/cn.efefef.*`，命名空间根 `E
 | 技能 | 真源 |
 | --- | --- |
 | ef-ui | `tools/ai-skills/ef-ui/SKILL.md` |
+| ef-http | `tools/ai-skills/ef-http/SKILL.md` |
+| ef-launcher | `tools/ai-skills/ef-launcher/SKILL.md` |
+| ef-gamemaster | `tools/ai-skills/ef-gamemaster/SKILL.md` |
+| ef-datable | `tools/ai-skills/ef-datable/SKILL.md` |
+| ef-audio | `tools/ai-skills/ef-audio/SKILL.md` |
 
 同步：`node tools/ai-skills/sync.mjs`；只检查是否最新：`node tools/ai-skills/sync.mjs --check`。
