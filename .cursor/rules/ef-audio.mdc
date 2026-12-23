@@ -1,6 +1,6 @@
 ---
 description: "在 Unity 框架工程 EFOrigin_EasyFramework 中开发或排查 EF.Audio 音频播放时使用，覆盖 BGM 与 2D/3D 音效、URL 加载、四类可替换服务、音量静音持久化与混音器接入。输入是 Packages/cn.efefef.audio 下的 C# 代码或音频需求，输出符合门面与失败语义约定的代码与修复方案。不用于非 EF 的 AudioSource 直连或第三方音频中间件任务。"
-globs: Packages/cn.efefef.audio/**/*.cs
+globs: "Packages/cn.efefef.audio/**/*.cs"
 alwaysApply: false
 ---
 
@@ -53,7 +53,7 @@ alwaysApply: false
 - 静音与音量经 `PreferenceManager` 持久化（不写裸 `PlayerPrefs`）；跨会话保留用户设置。
 - `SetAudioMixer(mixer)` 注入项目 AudioMixer，`AudioContext.FindGroup` 按名定位 MixerGroup；未注入时混音器相关操作无效果。
 - `Configure(AudioServices)` 是整体替换；**Init 之前到达会暂存、Init 后回放**，Init 之后调用直接 Swap 生效——**没有「运行中忽略」守卫**，与 Launcher/Http 注入口径不同。未赋值字段：`Loader` / `Player` / `Settings` 回落默认，**`Cache` 未赋值 = 关闭缓存**。传 null 会 `ResetToDefaults()` 恢复默认实现。
-- BGM 淡入淡出期间源被销毁时，`FadeBGM` / `FadeOutBGM` / `FadeVolume` 由**门面转发给 `IAudioSettings`**（`AudioManager.cs:901-933`），默认实现 `DefaultAudioSettings` 在入口与循环内都有 `if (!source) return;` 守卫（`DefaultAudioSettings.cs:188/206/223/235/241`），源被销毁时静默停止；**自定义 `IAudioSettings` 需自行实现守卫**。
+- BGM 淡入淡出期间源被销毁时，`FadeBGM` / `FadeOutBGM` / `FadeVolume` 由**门面转发给 `IAudioSettings`**（`AudioManager.cs`），默认实现 `DefaultAudioSettings` 在入口与循环内都有 `if (!source) return;` 守卫（`DefaultAudioSettings.cs`），源被销毁时静默停止；**自定义 `IAudioSettings` 需自行实现守卫**。
 - 不要给 `AudioManager` 加新的序列化字段锚点——扩展走四类服务接口替换。
 
 ## 4. 标准流程：播放与排查

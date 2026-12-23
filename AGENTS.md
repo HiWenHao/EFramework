@@ -17,6 +17,15 @@ Unity 框架工程，业务包位于 `Packages/cn.efefef.*`，命名空间根 `E
 | EF.GameMaster | `Packages/cn.efefef.gamemaster/AGENTS.md` | `Packages/cn.efefef.gamemaster/**/*.cs` |
 | EF.Datable | `Packages/cn.efefef.datable/AGENTS.md` | `Packages/cn.efefef.datable/**/*.cs` |
 | EF.Audio | `Packages/cn.efefef.audio/AGENTS.md` | `Packages/cn.efefef.audio/**/*.cs` |
+| EF.SourceAnalyzer | `Packages/cn.efefef.analyzers/AGENTS.md` | `Packages/cn.efefef.analyzers/**/*.cs` |
+| EF.Packages | `Packages/cn.efefef.packages/AGENTS.md` | `Packages/cn.efefef.packages/**/*.cs` |
+| EF.Preference | `Packages/cn.efefef.preference/AGENTS.md` | `Packages/cn.efefef.preference/**/*.cs` |
+| EF.YooAsset | `Packages/cn.efefef.yooasset/AGENTS.md` | `Packages/cn.efefef.yooasset/**/*.cs` |
+| EF.Archive | `Packages/cn.efefef.archive/AGENTS.md` | `Packages/cn.efefef.archive/**/*.cs` |
+| EF.Net | `Packages/cn.efefef.net/AGENTS.md` | `Packages/cn.efefef.net/**/*.cs` |
+| EF.RedDot | `Packages/cn.efefef.reddot/AGENTS.md` | `Packages/cn.efefef.reddot/**/*.cs` |
+| EF.Localization | `Packages/cn.efefef.localization/AGENTS.md` | `Packages/cn.efefef.localization/**/*.cs` |
+| EF.Core | `Packages/cn.efefef.core/AGENTS.md` | `Packages/cn.efefef.core/**/*.cs` |
 
 ## 技能真源
 
@@ -30,5 +39,14 @@ Unity 框架工程，业务包位于 `Packages/cn.efefef.*`，命名空间根 `E
 | ef-gamemaster | `tools/ai-skills/ef-gamemaster/SKILL.md` |
 | ef-datable | `tools/ai-skills/ef-datable/SKILL.md` |
 | ef-audio | `tools/ai-skills/ef-audio/SKILL.md` |
+| ef-analyzers | `tools/ai-skills/ef-analyzers/SKILL.md` |
+| ef-packages | `tools/ai-skills/ef-packages/SKILL.md` |
+| ef-preference | `tools/ai-skills/ef-preference/SKILL.md` |
+| ef-yooasset | `tools/ai-skills/ef-yooasset/SKILL.md` |
+| ef-archive | `tools/ai-skills/ef-archive/SKILL.md` |
+| ef-net | `tools/ai-skills/ef-net/SKILL.md` |
+| ef-reddot | `tools/ai-skills/ef-reddot/SKILL.md` |
+| ef-localization | `tools/ai-skills/ef-localization/SKILL.md` |
+| ef-core | `tools/ai-skills/ef-core/SKILL.md` |
 
 同步：`node tools/ai-skills/sync.mjs`；只检查是否最新：`node tools/ai-skills/sync.mjs --check`。

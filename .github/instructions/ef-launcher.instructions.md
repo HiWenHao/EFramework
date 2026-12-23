@@ -65,7 +65,7 @@ applyTo: "Packages/cn.efefef.launcher/**/*.cs"
 
 ### 4.1 场景侧
 
-1. 建 Boot 场景，`Launcher` 组件挂到常驻 GameObject，Inspector 拖入 `LauncherConfig` 资产、三个注入点引用（Hook / View 可选，View 建议必配）。`_dontDestroyOnLoad = true` 默认开启，无父物体时 `Awake` 自动 `DontDestroyOnLoad`（`Launcher.cs:88-89/:172-173`）。
+1. 建 Boot 场景，`Launcher` 组件挂到常驻 GameObject，Inspector 拖入 `LauncherConfig` 资产、三个注入点引用（Hook / View 可选，View 建议必配）。`_dontDestroyOnLoad = true` 默认开启，无父物体时 `Awake` 自动 `DontDestroyOnLoad`（`Launcher.cs`）。
 2. 实现界面：`SampleLauncherView`（`Samples~/BootScene`）可复制改——`OnStateChanged(state)` 更新阶段文案、`OnProgress` 更新进度条、`OnError(code, retry)` 弹失败 + 重试按钮（retry 是现成 Action，但可能为 null，接按钮前判空）。
 3. 需要启动前合规（隐私 / 渠道）就实现 `ILauncherHook.OnBoot(Action onComplete)`；需要「进入热更前最后确认」就实现 `ILauncherEnterConfirm.OnReadyToEnter(Action onComplete)`。
 4. `_runOnStart` 勾上即 `Start()` 自动跑；不勾由外部调 `Run()`。
@@ -131,7 +131,7 @@ public sealed class MyBootHook : MonoBehaviour, ILauncherHook
 
 ## 6. YooAsset 接线要点
 
-- `PlayMode` 直传 `EPlayMode`：`EditorSimulateMode`（`EditorSimulateModeHelper.SimulateBuild`，**仅 `UNITY_EDITOR` 下可用**）/ `HostPlayMode`（远端 CDN，需 `ResourcesArea` 地址）/ `OfflinePlayMode`（内置包）/ `WebPlayMode`（Web 服务器）；`CustomPlayMode` 及未知值**直接抛 `NotSupportedException`**（`Launcher.cs:894-899`），在 `Initializing` 阶段被 catch 成 **`PackageInitFailed`**（不是 `Unexpected`）。
+- `PlayMode` 直传 `EPlayMode`：`EditorSimulateMode`（`EditorSimulateModeHelper.SimulateBuild`，**仅 `UNITY_EDITOR` 下可用**）/ `HostPlayMode`（远端 CDN，需 `ResourcesArea` 地址）/ `OfflinePlayMode`（内置包）/ `WebPlayMode`（Web 服务器）；`CustomPlayMode` 及未知值**直接抛 `NotSupportedException`**（`Launcher.cs`），在 `Initializing` 阶段被 catch 成 **`PackageInitFailed`**（不是 `Unexpected`）。
 - `PackageName` 对应 YooAsset 包名（默认 `"DefaultPackage"`），与 AssetBundleCollector 配置一致。
 - 下载并发 `DownloadingMaxNumber`（默认 10）、失败重试 `FailedTryAgain`（默认 3）由 `LauncherConfig` 直接控制。
 - 远端服务由包内 `internal sealed` 的 `LauncherRemoteServices(mainHost, fallbackHost)` 包装 `IRemoteServices`（主备双地址，构造时只对非 https 打 `D.Warning`、不校验 scheme/host）；该类不对业务程序集开放，业务只通过 `ProjectConfig.ResourcesArea` 配地址。

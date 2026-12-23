@@ -1,6 +1,6 @@
 ---
 description: "在 Unity 框架工程 EFOrigin_EasyFramework 中开发或排查 EF.Datable Luban 导表封装时使用，覆盖全量/单表生成、工程根相对路径、XlsxRowAppender 工作簿维护、bean 登记与菜单入口。输入是 Packages/cn.efefef.datable 下的 C# 代码或导表需求，输出符合 Luban 约定的调用代码与修复方案。不用于非 Luban 的 Excel 处理或第三方导表工具任务。"
-globs: Packages/cn.efefef.datable/**/*.cs
+globs: "Packages/cn.efefef.datable/**/*.cs"
 alwaysApply: false
 ---
 

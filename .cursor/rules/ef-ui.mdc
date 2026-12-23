@@ -1,6 +1,6 @@
 ---
 description: "在 Unity 框架工程 EFOrigin_EasyFramework 中开发或排查 EF.UI 界面时使用，覆盖 UiManager 视图栈、UiBinding 代码生成、子面板、ScrollListPro、CircularScrollList 与 ImagePro/ButtonPro 等增强控件。输入是 Packages/cn.efefef.ui 下的 C# 代码或界面需求，输出符合框架约定的 View/Logic 代码与修复方案。不用于非 EF 的普通 UGUI 或 UI Toolkit 任务。"
-globs: Packages/cn.efefef.ui/**/*.cs
+globs: "Packages/cn.efefef.ui/**/*.cs"
 alwaysApply: false
 ---
 
