@@ -1,0 +1,109 @@
+{
+  "skills": [
+    {
+      "name": "ef-ui",
+      "title": "EF.UI",
+      "source": "ef-ui/SKILL.md",
+      "module": "Packages/cn.efefef.ui",
+      "globs": "Packages/cn.efefef.ui/**/*.cs"
+    },
+    {
+      "name": "ef-http",
+      "title": "EF.Http",
+      "source": "ef-http/SKILL.md",
+      "module": "Packages/cn.efefef.http",
+      "globs": "Packages/cn.efefef.http/**/*.cs"
+    },
+    {
+      "name": "ef-launcher",
+      "title": "EF.Launcher",
+      "source": "ef-launcher/SKILL.md",
+      "module": "Packages/cn.efefef.launcher",
+      "globs": "Packages/cn.efefef.launcher/**/*.cs"
+    },
+    {
+      "name": "ef-gamemaster",
+      "title": "EF.GameMaster",
+      "source": "ef-gamemaster/SKILL.md",
+      "module": "Packages/cn.efefef.gamemaster",
+      "globs": "Packages/cn.efefef.gamemaster/**/*.cs"
+    },
+    {
+      "name": "ef-datable",
+      "title": "EF.Datable",
+      "source": "ef-datable/SKILL.md",
+      "module": "Packages/cn.efefef.datable",
+      "globs": "Packages/cn.efefef.datable/**/*.cs"
+    },
+    {
+      "name": "ef-audio",
+      "title": "EF.Audio",
+      "source": "ef-audio/SKILL.md",
+      "module": "Packages/cn.efefef.audio",
+      "globs": "Packages/cn.efefef.audio/**/*.cs"
+    },
+    {
+      "name": "ef-analyzers",
+      "title": "EF.SourceAnalyzer",
+      "source": "ef-analyzers/SKILL.md",
+      "module": "Packages/cn.efefef.analyzers",
+      "globs": "Packages/cn.efefef.analyzers/**/*.cs"
+    },
+    {
+      "name": "ef-packages",
+      "title": "EF.Packages",
+      "source": "ef-packages/SKILL.md",
+      "module": "Packages/cn.efefef.packages",
+      "globs": "Packages/cn.efefef.packages/**/*.cs"
+    },
+    {
+      "name": "ef-preference",
+      "title": "EF.Preference",
+      "source": "ef-preference/SKILL.md",
+      "module": "Packages/cn.efefef.preference",
+      "globs": "Packages/cn.efefef.preference/**/*.cs"
+    },
+    {
+      "name": "ef-yooasset",
+      "title": "EF.YooAsset",
+      "source": "ef-yooasset/SKILL.md",
+      "module": "Packages/cn.efefef.yooasset",
+      "globs": "Packages/cn.efefef.yooasset/**/*.cs"
+    },
+    {
+      "name": "ef-archive",
+      "title": "EF.Archive",
+      "source": "ef-archive/SKILL.md",
+      "module": "Packages/cn.efefef.archive",
+      "globs": "Packages/cn.efefef.archive/**/*.cs"
+    },
+    {
+      "name": "ef-net",
+      "title": "EF.Net",
+      "source": "ef-net/SKILL.md",
+      "module": "Packages/cn.efefef.net",
+      "globs": "Packages/cn.efefef.net/**/*.cs"
+    },
+    {
+      "name": "ef-reddot",
+      "title": "EF.RedDot",
+      "source": "ef-reddot/SKILL.md",
+      "module": "Packages/cn.efefef.reddot",
+      "globs": "Packages/cn.efefef.reddot/**/*.cs"
+    },
+    {
+      "name": "ef-localization",
+      "title": "EF.Localization",
+      "source": "ef-localization/SKILL.md",
+      "module": "Packages/cn.efefef.localization",
+      "globs": "Packages/cn.efefef.localization/**/*.cs"
+    },
+    {
+      "name": "ef-core",
+      "title": "EF.Core",
+      "source": "ef-core/SKILL.md",
+      "module": "Packages/cn.efefef.core",
+      "globs": "Packages/cn.efefef.core/**/*.cs"
+    }
+  ]
+}
