@@ -24,19 +24,25 @@ namespace EasyFramework.Edit
     {
         #region Open URL
 
-        [MenuItem(MenuItemToolkit.About + "🐧 Join QQ group", false, MenuItemToolkit.AboutPriority + 1)]
-        private static void JoinQQGroup()
+        [MenuItem(MenuItemToolkit.About + "🌏 Join Us", false, MenuItemToolkit.AboutPriority + 1)]
+        private static void JoinUs()
         {
-            Application.OpenURL("https://jq.qq.com/?_wv=1027&k=4GvMJd6w");
+            Application.OpenURL("https://www.eforigin.com/#/careers");
         }
 
-        [MenuItem(MenuItemToolkit.About + "📃 Open git page", false, MenuItemToolkit.AboutPriority + 2)]
+        [MenuItem(MenuItemToolkit.About + "💎 Open Api Page", false, MenuItemToolkit.AboutPriority + 2)]
+        private static void OpenApiPage()
+        {
+            Application.OpenURL("https://www.eforigin.com/#/api");
+        }
+
+        [MenuItem(MenuItemToolkit.About + "📃 Open git page", false, MenuItemToolkit.AboutPriority + 3)]
         private static void OpenGitPage()
         {
             Application.OpenURL("https://github.com/HiWenHao/EFramework");
         }
 
-        [MenuItem(MenuItemToolkit.About + "🪲 Report an issue", false, MenuItemToolkit.AboutPriority + 3)]
+        [MenuItem(MenuItemToolkit.About + "🪲 Report an issue", false, MenuItemToolkit.AboutPriority + 4)]
         private static void ReportAnIssue()
         {
             Application.OpenURL("https://github.com/HiWenHao/EFramework/issues");
