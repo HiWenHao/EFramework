@@ -12,7 +12,7 @@
   "documentationUrl": "https://github.com/HiWenHao/EFramework",
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
-    "cn.efefef.core": "1.0.0",
+    "cn.efefef.core": "1.0.1",
     "com.tuyoogame.yooasset": "2.3.19",
     "com.cysharp.unitask": "2.5.10"
   },

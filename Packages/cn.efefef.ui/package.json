@@ -13,7 +13,7 @@
   "licensesUrl": "https://github.com/HiWenHao/EFramework?tab=MIT-1-ov-file",
   "dependencies": {
     "cn.efefef.analyzers": "1.0.0",
-    "cn.efefef.core": "1.0.0",
+    "cn.efefef.core": "1.0.1",
     "com.unity.ugui": "1.0.0",
     "com.unity.textmeshpro": "3.0.9",
     "com.unity.render-pipelines.universal": "14.0.9"

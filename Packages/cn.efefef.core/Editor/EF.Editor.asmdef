@@ -2,9 +2,7 @@
     "name": "EF.Editor",
     "rootNamespace": "",
     "references": [
-        "EF.Core",
-        "HybridCLR.Editor",
-        "Unity.TextMeshPro"
+        "EF.Core"
     ],
     "includePlatforms": [
         "Editor"

@@ -1,5 +1,5 @@
 {
-    "generatedTimestamp": 1797908136,
+    "generatedTimestamp": 1798007649,
     "packages": [
         {
             "name": "cn.efefef.analyzers",
@@ -23,7 +23,7 @@
             "name": "cn.efefef.core",
             "displayName": "EF.Core",
             "description": "EF框架核心库",
-            "version": "1.0.0"
+            "version": "1.0.1"
         },
         {
             "name": "cn.efefef.datable",
@@ -47,7 +47,7 @@
             "name": "cn.efefef.launcher",
             "displayName": "EF.Launcher",
             "description": "框架启动包：Runtime 为纯 AOT 代码（禁引 cn.efefef.*），负责 YooAsset 初始化/更新 → 补 AOT 元数据 → 加载热更程序集 → 调热更入口；Editor 复用 EF.Editor 的菜单规范与中英双语。",
-            "version": "1.0.0"
+            "version": "1.0.1"
         },
         {
             "name": "cn.efefef.localization",

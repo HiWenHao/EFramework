@@ -11,7 +11,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.cysharp.unitask": "2.5.10",
         "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
@@ -21,7 +21,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "cn.efefef.preference": "1.0.0",
         "com.cysharp.unitask": "2.5.10"
       }
@@ -32,10 +32,8 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.analyzers": "1.0.0",
-        "com.code-philosophy.hybridclr": "8.6.0",
         "com.cysharp.unitask": "2.5.10",
-        "com.unity.nuget.newtonsoft-json": "3.2.1",
-        "com.unity.textmeshpro": "3.0.9"
+        "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
     },
     "cn.efefef.datable": {
@@ -43,7 +41,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0"
+        "cn.efefef.core": "1.0.1"
       }
     },
     "cn.efefef.gamemaster": {
@@ -51,7 +49,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.cysharp.unitask": "2.5.10"
       }
     },
@@ -60,7 +58,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
     },
@@ -69,7 +67,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.tuyoogame.yooasset": "2.3.19",
         "com.code-philosophy.hybridclr": "8.11.0",
         "com.cysharp.unitask": "2.5.10",
@@ -81,7 +79,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "cn.efefef.datable": "1.0.0",
         "cn.efefef.preference": "1.0.0",
         "com.unity.textmeshpro": "3.0.9"
@@ -92,7 +90,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0"
+        "cn.efefef.core": "1.0.1"
       }
     },
     "cn.efefef.packages": {
@@ -100,7 +98,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0"
+        "cn.efefef.core": "1.0.1"
       }
     },
     "cn.efefef.preference": {
@@ -108,7 +106,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
     },
@@ -117,7 +115,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.unity.textmeshpro": "3.0.9"
       }
     },
@@ -127,7 +125,7 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.analyzers": "1.0.0",
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.unity.ugui": "1.0.0",
         "com.unity.textmeshpro": "3.0.9",
         "com.unity.render-pipelines.universal": "14.0.9"
@@ -138,7 +136,7 @@
       "depth": 0,
       "source": "embedded",
       "dependencies": {
-        "cn.efefef.core": "1.0.0",
+        "cn.efefef.core": "1.0.1",
         "com.tuyoogame.yooasset": "2.3.19",
         "com.cysharp.unitask": "2.5.10"
       }

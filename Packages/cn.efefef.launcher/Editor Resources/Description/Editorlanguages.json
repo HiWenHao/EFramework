@@ -1087,6 +1087,110 @@
         "Manifest address and every entry hash were resolved from the YooAsset collector.",
         "清单地址与每个条目的哈希均已按 YooAsset collector 实际解析结果生成。"
       ]
+    },
+    {
+      "name": "Bac_NoPrefabAssets",
+      "desc": "打包时未收集到任何预制体",
+      "array": [
+        "[BuildAssetsCommand] No prefab was found under {0}; the AssetBundle was not built.",
+        "[BuildAssetsCommand] 在 {0} 下没有找到任何预制体，未构建 AssetBundle。"
+      ]
+    },
+    {
+      "name": "Bac_BuildAssetBundlesFailed",
+      "desc": "AssetBundle 构建失败",
+      "array": [
+        "[BuildAssetsCommand] BuildPipeline.BuildAssetBundles returned null; the AssetBundle build failed.",
+        "[BuildAssetsCommand] BuildPipeline.BuildAssetBundles 返回 null，AssetBundle 构建失败。"
+      ]
+    },
+    {
+      "name": "Bac_CopyAssetBundleFailed",
+      "desc": "复制 AssetBundle 到 StreamingAssets 失败",
+      "array": [
+        "[BuildAssetsCommand] Failed to copy the AssetBundle {0} -> {1}.",
+        "[BuildAssetsCommand] 复制 AssetBundle 失败：{0} -> {1}。"
+      ]
+    },
+    {
+      "name": "Bpc_StreamingAssetsMissing",
+      "desc": "打包时 StreamingAssets 目录不存在",
+      "array": [
+        "[BuildPlayerCommand] StreamingAssets directory not found, skipping copy.",
+        "[BuildPlayerCommand] StreamingAssets 目录不存在，跳过拷贝。"
+      ]
+    },
+    {
+      "name": "Bpc_NotWinPlatform",
+      "desc": "未切到 Windows 平台就打包",
+      "array": [
+        "[BuildPlayerCommand] Switch the active build target to Windows before building.",
+        "[BuildPlayerCommand] 请先切到 Windows 平台再打包。"
+      ]
+    },
+    {
+      "name": "Bpc_BuildAppStart",
+      "desc": "开始构建 Player 的进度日志",
+      "array": [
+        "====> Build App",
+        "====> 构建应用"
+      ]
+    },
+    {
+      "name": "Bpc_BuildFailed",
+      "desc": "Player 构建失败",
+      "array": [
+        "[BuildPlayerCommand] Build failed.",
+        "[BuildPlayerCommand] 打包失败。"
+      ]
+    },
+    {
+      "name": "Bpc_CopyHotUpdateStart",
+      "desc": "开始复制热更资源与代码的进度日志",
+      "array": [
+        "====> Copying hot-update assets and code",
+        "====> 复制热更新资源和代码"
+      ]
+    },
+    {
+      "name": "Bpc_DllVerifyFailed",
+      "desc": "StreamingAssets 产物完整性校验失败",
+      "array": [
+        "[Build_Win64] StreamingAssets artifact verification failed; the build was aborted (see the missing list above).",
+        "[Build_Win64] StreamingAssets 产物完整性校验失败，打包终止（详见上方缺失清单）。"
+      ]
+    },
+    {
+      "name": "Bpc_MissingHotfixDll",
+      "desc": "缺失热更 dll 的清单行（{0}=文件名）",
+      "array": [
+        "hotfix: {0}",
+        "热更: {0}"
+      ]
+    },
+    {
+      "name": "Bpc_DllMissingItem",
+      "desc": "逐条列出缺失的 dll（{0}=缺失项）",
+      "array": [
+        "[VerifyStreamingAssetsDlls] missing {0}",
+        "[VerifyStreamingAssetsDlls] 缺失 {0}"
+      ]
+    },
+    {
+      "name": "Bpc_DllMissingSummary",
+      "desc": "缺失 dll 汇总（{0}=缺失数，{1}=AOT 应有数，{2}=热更应有数）",
+      "array": [
+        "[VerifyStreamingAssetsDlls] {0} item(s) missing (AOT expected {1}, hotfix expected {2}). AOT dlls require a BuildPlayer run first to produce the stripped output; hotfix dlls require compiling the hot-update assemblies.",
+        "[VerifyStreamingAssetsDlls] 共缺失 {0} 项（AOT 应有 {1}，热更应有 {2}）。AOT dll 需先 BuildPlayer 生成裁剪产物；热更 dll 需先编译热更新程序集。"
+      ]
+    },
+    {
+      "name": "Bpc_MissingAotDll",
+      "desc": "缺失 AOT dll 的清单行（{0}=文件名）",
+      "array": [
+        "AOT: {0}",
+        "AOT: {0}"
+      ]
     }
   ]
 }

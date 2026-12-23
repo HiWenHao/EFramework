@@ -8,7 +8,7 @@
     "name": "Alvin"
   },
   "dependencies": {
-    "cn.efefef.core": "1.0.0",
+    "cn.efefef.core": "1.0.1",
     "com.cysharp.unitask": "2.5.10",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   },
