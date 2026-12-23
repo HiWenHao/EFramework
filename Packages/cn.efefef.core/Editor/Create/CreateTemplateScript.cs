@@ -25,9 +25,6 @@ namespace EasyFramework.Edit.Create
         [MenuItem("Assets/Create/EF/C# Scripts/TemplateScript", false, 1)]
         public static void CreateScript() => Create("TemplateScript");
 
-        [MenuItem("Assets/Create/EF/C# Scripts/SingleScript", false, 2)]
-        public static void CreateSingleScript() => Create("SingleScript");
-
         [MenuItem("Assets/Create/EF/C# Scripts/MonoSingleScript", false, 3)]
         public static void CreateMonoSingleScript() => Create("MonoSingleScript");
 

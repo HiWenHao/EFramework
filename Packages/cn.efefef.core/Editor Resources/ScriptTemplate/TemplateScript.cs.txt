@@ -12,17 +12,14 @@ namespace PleaseChangeTheNamespace
     {
         void Start()
         {
-        
         }
-    
+
         void Update()
         {
-        
         }
-    
+
         void OnDestroy()
         {
-        
         }
     }
 }

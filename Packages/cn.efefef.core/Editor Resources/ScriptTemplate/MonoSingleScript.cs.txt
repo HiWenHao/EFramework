@@ -12,17 +12,14 @@ namespace PleaseChangeTheNamespace
     {
         void ISingleton.Init()
         {
-
         }
 
         void Update()
         {
-
         }
 
         void ISingleton.Quit()
         {
-
         }
     }
 }

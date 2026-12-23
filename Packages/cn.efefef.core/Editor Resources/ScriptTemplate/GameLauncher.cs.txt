@@ -16,12 +16,14 @@ namespace PleaseChangeTheNamespace
     public class GameLauncher : MonoBehaviour
     {
         public bool StartWebSocket;
+
         private void Start()
         {
             D.Init();
 #if UNITY_EDITOR
             EF.ClearConsole();
 #endif
+
             #region Set the game run time info
 
             //Application.targetFrameRate = 60;
@@ -73,7 +75,7 @@ namespace PleaseChangeTheNamespace
             //具体类型名，找不到加命名空间试试
             //For the specific type name, if you can't find it, try adding the namespace.
             System.Type type = assembly.GetType("EFExample.HotfixTest");
-            
+
             //具体要执行的方法名
             //Specific method name to execute
             System.Reflection.MethodInfo info = type.GetMethod("Init");
