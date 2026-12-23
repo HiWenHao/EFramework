@@ -3,7 +3,7 @@
   "displayName": "EF.Core",
   "version": "1.0.1",
   "unity": "2022.3",
-  "description": "EF\u6846\u67b6\u6838\u5fc3\u5e93",
+  "description": "EF框架核心库 - EF framework core library",
   "author": {
     "name": "Alvin",
     "url": "https://blog.csdn.net/Wenhao_China"
