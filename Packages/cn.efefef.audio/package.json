@@ -14,7 +14,7 @@
   "dependencies": {
     "cn.efefef.core": "1.0.1",
     "cn.efefef.preference": "1.0.0",
-    "com.cysharp.unitask": "2.5.10"
+    "com.cysharp.unitask": "2.2.5"
   },
   "samples": null
 }

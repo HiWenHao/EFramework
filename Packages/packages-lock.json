@@ -12,7 +12,7 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.core": "1.0.1",
-        "com.cysharp.unitask": "2.5.10",
+        "com.cysharp.unitask": "2.2.5",
         "com.unity.nuget.newtonsoft-json": "3.2.1"
       }
     },
@@ -23,7 +23,7 @@
       "dependencies": {
         "cn.efefef.core": "1.0.1",
         "cn.efefef.preference": "1.0.0",
-        "com.cysharp.unitask": "2.5.10"
+        "com.cysharp.unitask": "2.2.5"
       }
     },
     "cn.efefef.core": {
@@ -50,7 +50,7 @@
       "source": "embedded",
       "dependencies": {
         "cn.efefef.core": "1.0.1",
-        "com.cysharp.unitask": "2.5.10"
+        "com.cysharp.unitask": "2.2.5"
       }
     },
     "cn.efefef.http": {
@@ -70,7 +70,7 @@
         "cn.efefef.core": "1.0.1",
         "com.tuyoogame.yooasset": "2.3.19",
         "com.code-philosophy.hybridclr": "8.11.0",
-        "com.cysharp.unitask": "2.5.10",
+        "com.cysharp.unitask": "2.2.5",
         "com.unity.ugui": "1.0.0"
       }
     },
@@ -138,7 +138,7 @@
       "dependencies": {
         "cn.efefef.core": "1.0.1",
         "com.tuyoogame.yooasset": "2.3.19",
-        "com.cysharp.unitask": "2.5.10"
+        "com.cysharp.unitask": "2.2.5"
       }
     },
     "com.code-philosophy.hybridclr": {
@@ -156,11 +156,11 @@
       "hash": "57e577126c4bac9abef927babb848a457ad5d563"
     },
     "com.cysharp.unitask": {
-      "version": "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.5.10",
+      "version": "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.2.5",
       "depth": 0,
       "source": "git",
       "dependencies": {},
-      "hash": "7c0f199fe0d3fc528024488ccd671e6c7b27745b"
+      "hash": "72e620d169841f32bc6110ad0e12ee9eae6f1aaf"
     },
     "com.tuyoogame.yooasset": {
       "version": "2.3.19",

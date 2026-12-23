@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "cn.efefef.core": "1.0.1",
-    "com.cysharp.unitask": "2.5.10",
+    "com.cysharp.unitask": "2.2.5",
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   },
   "samples": [

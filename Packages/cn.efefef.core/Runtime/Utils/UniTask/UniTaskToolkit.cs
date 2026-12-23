@@ -33,7 +33,7 @@ namespace EasyFramework
         public static UniTask Wait(float seconds, bool useUnscaledTime = false, CancellationToken token = default)
         {
             var effective = token.CanBeCanceled ? token : EFC.LifetimeToken;
-            return UniTask.WaitForSeconds(seconds, useUnscaledTime, cancellationToken: effective);
+            return UniTask.Delay((int)(seconds * 1000f), ignoreTimeScale: useUnscaledTime, cancellationToken: effective);
         }
 
         /// <summary>
